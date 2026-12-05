@@ -364,6 +364,226 @@ func TestTradingWalkthrough(t *testing.T) {
 		"(8.485, 9.555]                     yes                  0.4694\n")
 }
 
+func TestFraudWalkthrough(t *testing.T) {
+	d := datasetDir("fraud")
+	in := func(f string) string { return filepath.Join(d, f) }
+	q := readme(t, in("README.md"))
+	flat := strings.Join(strings.Fields(q), " ")
+	says := func(p string) {
+		t.Helper()
+		if !strings.Contains(flat, p) {
+			t.Errorf("the README does not say %q", p)
+		}
+	}
+	b, err := os.ReadFile(in("train.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, "head", string(b), q, strings.SplitAfterN(string(b), "\n", 4)[:3]...)
+	for _, f := range []string{"train", "calib", "test"} {
+		rows := csvRows(t, in(f+".csv"))
+		cards, fraud := map[string]bool{}, 0
+		for _, r := range rows {
+			cards[strings.SplitN(r[0], "/", 2)[0]] = true
+			if r[12] == "yes" {
+				fraud++
+			}
+		}
+		says(fmt.Sprintf("| `%s.csv` | %d | %d | %d |", f, len(cards), len(rows), fraud))
+		if f == "test" {
+			says(fmt.Sprintf("%d of %d purchases are honest: answering `no` every time scores %.2f%% accuracy",
+				len(rows)-fraud, len(rows), 100*float64(len(rows)-fraud)/float64(len(rows))))
+		}
+	}
+
+	tmp := t.TempDir()
+	model := func(name string) string { return filepath.Join(tmp, name) }
+	file := func(name string) string { return filepath.Join(tmp, name) }
+	write := func(name string, rows [][]string) {
+		var sb strings.Builder
+		for _, r := range rows {
+			sb.WriteString(strings.Join(r, ",") + "\n")
+		}
+		if err := os.WriteFile(file(name), []byte(sb.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	header := strings.Split(strings.SplitN(string(b), "\n", 2)[0], ",")
+	clean := "source,chargeback_filed"
+	fit := func(data, out string, extra ...string) string {
+		return run(t, train, append([]string{"-in", data, "-target", "fraud", "-out", model(out)}, extra...)...)
+	}
+
+	// 2. the leaked column, and the same model at decision time
+	wantLines(t, "train leak", fit(in("train.csv"), "leak.json", "-ignore", "source", "-rounds", "200", "-depth", "4"), q,
+		"trained binary model: 10446 rows, 11 features, 2 classes [no yes], 200 trees", "chargeback_filed             5792.7")
+	wantLines(t, "eval leak", run(t, eval, "-model", model("leak.json"), "-in", in("test.csv"), "-target", "fraud"), q,
+		"accuracy: 0.9958 (5165/5187)", "log loss: 0.0194", "yes                    0.958     0.914     0.935      174")
+	now := [][]string{header}
+	for _, r := range csvRows(t, in("test.csv")) {
+		r[11] = "0"
+		now = append(now, r)
+	}
+	write("test-now.csv", now)
+	wantLines(t, "eval leak now", run(t, eval, "-model", model("leak.json"), "-in", file("test-now.csv"), "-target", "fraud"), q,
+		"accuracy: 0.9720 (5042/5187)", "log loss: 0.1511", "yes                    0.968     0.172     0.293      174")
+	says("Recall falls from 91.4% to 17.2%.")
+
+	// 3. every fourth purchase held out, against held-out cards
+	rowsTrain, rowsTest := [][]string{header}, [][]string{header}
+	for i, r := range csvRows(t, in("train.csv")) {
+		if (i+2)%4 == 0 { // file line i+2, as awk's NR
+			rowsTest = append(rowsTest, r)
+		} else {
+			rowsTrain = append(rowsTrain, r)
+		}
+	}
+	write("rows-train.csv", rowsTrain)
+	write("rows-test.csv", rowsTest)
+	wantLines(t, "train rows", fit(file("rows-train.csv"), "rows.json", "-ignore", clean, "-rounds", "200", "-depth", "4"), q,
+		"trained binary model: 7835 rows, 10 features, 2 classes [no yes], 200 trees")
+	wantLines(t, "eval rows", run(t, eval, "-model", model("rows.json"), "-in", file("rows-test.csv"), "-target", "fraud"), q,
+		"log loss: 0.0247", "yes                    0.902     0.775     0.833       71")
+	wantLines(t, "eval rows on cards", run(t, eval, "-model", model("rows.json"), "-in", in("calib.csv"), "-target", "fraud"), q,
+		"log loss: 0.0566", "yes                    0.879     0.460     0.604      126")
+	says("Recall 77.5% on held-out purchases, 46.0% on held-out cards")
+	fit(file("rows-train.csv"), "rows-nocard.json", "-ignore", clean+",card_age_days,credit_limit", "-rounds", "200", "-depth", "4")
+	wantLines(t, "eval rows without card columns", run(t, eval, "-model", model("rows-nocard.json"), "-in", file("rows-test.csv"), "-target", "fraud"), "",
+		"log loss: 0.0275", "yes                    0.869     0.746")
+	wantLines(t, "eval rows without card columns on cards", run(t, eval, "-model", model("rows-nocard.json"), "-in", in("calib.csv"), "-target", "fraud"), "",
+		"log loss: 0.0464", "yes                    0.841     0.548")
+	says("Without those two columns the gap narrows but stays (log loss 0.0275 against 0.0464, recall 74.6% against 54.8%).")
+
+	// 4. rounds, early stopping and the other knobs
+	logLoss := func(m string) string {
+		out := run(t, eval, "-model", m, "-in", in("calib.csv"), "-target", "fraud")
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "log loss") {
+				return l
+			}
+		}
+		t.Fatalf("no log loss in\n%s", out)
+		return ""
+	}
+	for _, c := range []struct {
+		label string
+		args  []string
+	}{
+		{"25 rounds", []string{"-rounds", "25"}}, {"50 rounds", []string{"-rounds", "50"}},
+		{"100 rounds", []string{"-rounds", "100"}}, {"200 rounds", []string{"-rounds", "200"}},
+		{"400 rounds", []string{"-rounds", "400"}}, {"800 rounds", []string{"-rounds", "800"}},
+		{"lr 0.03, 150 rounds", []string{"-rounds", "150", "-lr", "0.03"}}, {"lr 0.03, 300 rounds", []string{"-rounds", "300", "-lr", "0.03"}},
+		{"subsample 0.7, 50 rounds", []string{"-rounds", "50", "-subsample", "0.7"}}, {"subsample 0.5, 50 rounds", []string{"-rounds", "50", "-subsample", "0.5"}},
+	} {
+		fit(in("train.csv"), "r.json", append([]string{"-ignore", clean, "-depth", "4"}, c.args...)...)
+		l := c.label + ": " + logLoss(model("r.json"))
+		wantLines(t, "knobs", l+"\n", q, l+"\n")
+	}
+	wantLines(t, "train earlystop", fit(in("train.csv"), "es.json", "-ignore", clean, "-rounds", "3000", "-depth", "4", "-earlystop", "30", "-valfrac", "0.2"), q,
+		"2 classes [no yes], 279 trees")
+	wantLines(t, "eval earlystop", logLoss(model("es.json")), q, "log loss: 0.0569")
+	says("It kept 279 trees, worse on new cards than 50.")
+	for _, c := range []struct{ flags, trees, quoted string }{
+		{"-earlystop 10", "250", "`-earlystop 10` kept 250 trees"},
+		{"-valfrac 0.1", "325", "`-valfrac 0.1` kept 325"},
+		{"-earlystop 100", "517", "`-earlystop 100` kept 517"},
+	} {
+		args := map[string][]string{
+			"-earlystop 10":  {"-earlystop", "10", "-valfrac", "0.2"},
+			"-valfrac 0.1":   {"-earlystop", "30", "-valfrac", "0.1"},
+			"-earlystop 100": {"-earlystop", "100", "-valfrac", "0.2"},
+		}[c.flags]
+		out := fit(in("train.csv"), "esx.json", append([]string{"-ignore", clean, "-rounds", "3000", "-depth", "4"}, args...)...)
+		wantLines(t, "earlystop "+c.flags, out, "", ", "+c.trees+" trees")
+		says(c.quoted)
+		if l := logLoss(model("esx.json")); l <= "log loss: 0.0445" {
+			t.Errorf("earlystop %s: %s, the README says worse than 50 rounds (0.0445)", c.flags, l)
+		}
+	}
+
+	// the model for steps 5 and 6
+	wantLines(t, "train", fit(in("train.csv"), "model.json", "-ignore", clean, "-rounds", "50", "-depth", "4"), q,
+		"trained binary model: 10446 rows, 10 features, 2 classes [no yes], 50 trees")
+	wantLines(t, "eval", run(t, eval, "-model", model("model.json"), "-in", in("test.csv"), "-target", "fraud"), q,
+		"accuracy: 0.9809 (5088/5187)", "log loss: 0.0535", "yes                    0.912     0.477     0.626      174")
+
+	// 5. block: the precision floor, and the cut applied to the test cards
+	wantLines(t, "tune", run(t, tune, "-model", model("model.json"), "-in", in("calib.csv"), "-target", "fraud", "-metric", "precision", "-min-precision", "0.9"), q,
+		"best cut for precision: predict yes when P(yes) >= 0.536785 (log-odds 0.147408)",
+		"at the best cut          TP 69  FP 6  TN 4979  FN 57   precision 0.9200  recall 0.5476",
+		"at 0.5, for comparison   TP 71  FP 8  TN 4977  FN 55   precision 0.8987")
+	says("The cut is barely above 0.5, where precision was 0.8987")
+	labels := csvRows(t, in("test.csv"))
+	var blocked, caught, fraud int
+	for i, r := range outputRows(t, run(t, predict, "-model", model("model.json"), "-in", in("test.csv"))) {
+		p, err := strconv.ParseFloat(r[2], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r[1] != "yes" {
+			p = 1 - p
+		}
+		yes := labels[i][12] == "yes"
+		if yes {
+			fraud++
+		}
+		if p >= 0.536785 {
+			blocked++
+			if yes {
+				caught++
+			}
+		}
+	}
+	says(fmt.Sprintf("that cut blocks %d purchases, %d of them fraud: %.1f%% precision, %.0f%% of the fraud",
+		blocked, caught, 100*float64(caught)/float64(blocked), 100*float64(caught)/float64(fraud)))
+
+	// 5. review: marginal coverage misses the rare class, class coverage holds
+	if err := os.WriteFile(model("marginal.json"), mustRead(t, model("model.json")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(t, calibrate, "-model", model("marginal.json"), "-in", in("calib.csv"), "-target", "fraud", "-alpha", "0.1", "-mode", "marginal")
+	wantLines(t, "coverage marginal", run(t, coverage, "-model", model("marginal.json"), "-in", in("test.csv"), "-target", "fraud"), q,
+		"all rows                 5187     4676    90.15%\n",
+		"yes                       174        6    3.448%  < marginal mode does not promise per-class coverage; use -mode class",
+		"sets: 4685 with one class, 0 with two or more, 502 empty; mean size 0.903")
+	wantLines(t, "calibrate class", run(t, calibrate, "-model", model("model.json"), "-in", in("calib.csv"), "-target", "fraud", "-alpha", "0.1"), q,
+		"no                       4985  0.984856\n", "yes                       126  0.0140649\n")
+	wantLines(t, "coverage class", run(t, coverage, "-model", model("model.json"), "-in", in("test.csv"), "-target", "fraud"), q,
+		"yes                       174      169    97.13%\n",
+		"sets: 5154 with one class, 33 with two or more, 0 empty; mean size 1.006",
+		"{no} alone               4540 rows, 4535 truly no (99.89%)",
+		"{yes} alone               614 rows, 167 truly yes (27.2%)")
+	says("647 purchases (614 `{yes}` plus 33 with both) go to review: one in eight, to catch 169 of the 174 frauds")
+	fraudCards := map[string]bool{}
+	for _, r := range labels {
+		if r[12] == "yes" {
+			fraudCards[strings.SplitN(r[0], "/", 2)[0]] = true
+		}
+	}
+	says(fmt.Sprintf("The %d test frauds come from only %d cards", fraud, len(fraudCards)))
+	says("The `{no}` sets, 4540 purchases, are the ones safe to let through untouched, and 5 frauds slipped through among them.")
+
+	// 6. the review rows
+	wantLines(t, "predict review", run(t, predict, "-model", model("model.json"), "-in", in("review.csv"), "-assess", "-set"), q,
+		"everyday,no,0.9980,determined,{no}\n", "traveler,no,0.9523,determined,{yes}\n",
+		"burst,yes,0.9886,determined,{yes}\n", "tester,yes,0.9524,determined,{yes}\n")
+	w := run(t, why, "-model", model("model.json"), "-in", in("review.csv"), "-top", "3")
+	wantLines(t, "why traveler", rowBlock(w, "traveler"), q, "(traveler): predicted no, P(yes) = 0.0477, cut 0.5",
+		"why (Shapley values, log-odds of yes: bias -3.7291, total -2.9936):", "    +1.6068  distance_km = 6200\n")
+	says("at P(yes) = 0.048 it is above the 0.014 that review needs, and its P(no) of 0.952 is below the 0.985 that `no` needs")
+	wantLines(t, "why tester", rowBlock(w, "tester"), q, "(tester): predicted yes, P(yes) = 0.9524, cut 0.5", "    +2.3929  amount_ratio = 0.06\n")
+}
+
+// mustRead returns a file's bytes.
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 // Every command that refuses a bad cell says where it is the same way: the
 // line of the file and the column's name, as example/data/README.md shows.
 func TestBadCellMessages(t *testing.T) {
