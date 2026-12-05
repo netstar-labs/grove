@@ -1131,6 +1131,18 @@ func TestLoanWalkthrough(t *testing.T) {
 	says(fmt.Sprintf("Constrain `debt_ratio` the wrong way (rising) and the calibration log loss jumps to %s. Constrain `savings_k` the wrong way and it improves, to %s:",
 		strings.TrimPrefix(logLoss(model("wrongdebt.json")), "log loss: "), strings.TrimPrefix(logLoss(model("wrongsav.json")), "log loss: ")))
 	says(fmt.Sprintf("dropping the column scores about the same, %s.", strings.TrimPrefix(logLoss(model("nosav.json")), "log loss: ")))
+	// "right, wrong or dropped, the three scores are within 0.005"
+	var three []float64
+	for _, f := range []string{"mono.json", "wrongsav.json", "nosav.json"} {
+		v, err := strconv.ParseFloat(strings.TrimPrefix(logLoss(model(f)), "log loss: "), 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		three = append(three, v)
+	}
+	if d := slices.Max(three) - slices.Min(three); d >= 0.005 {
+		t.Errorf("log losses %v span %g; the README says within 0.005", three, d)
+	}
 	ws, err := grove.LoadFile(model("wrongsav.json"))
 	if err != nil {
 		t.Fatal(err)

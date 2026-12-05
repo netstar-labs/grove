@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"slices"
@@ -211,6 +212,13 @@ func TestGainMonoMatchesGainOf(t *testing.T) {
 	if _, wL, wR, ok := b.gainMono(-10, 5, 0, 20, -inf, inf, -1); !ok || wL != 10.0/6 || wR != -10.0/16 {
 		t.Errorf("-1: ok %v, values %g %g", ok, wL, wR)
 	}
+	// mirrored, left 10/5 and right -10/15 rise: -1 refuses, +1 takes it
+	if _, _, _, ok := b.gainMono(10, 5, 0, 20, -inf, inf, -1); ok {
+		t.Error("-1 took a split whose left value is below its right")
+	}
+	if _, _, _, ok := b.gainMono(10, 5, 0, 20, -inf, inf, 1); !ok {
+		t.Error("+1 refused a rising split")
+	}
 	// clamping holds the values inside the node's range, and the gain is the
 	// loss reduction at the clamped values
 	g, wL, wR, ok := b.gainMono(-10, 5, 0, 20, -0.5, 0.5, 0)
@@ -221,6 +229,42 @@ func TestGainMonoMatchesGainOf(t *testing.T) {
 	g, _, _, _ = b.gainMono(-10, 5, -30, 20, -0.5, 0.5, 0)
 	if want := b.lossAt(-30, 20, 0.5) - b.lossAt(-10, 5, 0.5) - b.lossAt(-20, 15, 0.5); g != want {
 		t.Errorf("clamped parent: gain %g, want %g", g, want)
+	}
+}
+
+// Subnormal values: half of 5e-324 rounds to 0, so the midpoint of two equal
+// child values can leave the range between them. With a negative Gamma,
+// zero-gain splits are taken and such fits used to break the constraint.
+func TestMonotoneSubnormal(t *testing.T) {
+	s := math.SmallestNonzeroFloat64
+	for seed := int64(0); seed < 200; seed++ {
+		r := rand.New(rand.NewSource(seed))
+		n := 40 + r.Intn(60)
+		var X [][]float64
+		var y []float64
+		for range n {
+			x := float64(r.Intn(12))
+			X = append(X, []float64{x, float64(r.Intn(3))})
+			y = append(y, (math.Floor(x/3)+float64(r.Intn(3))-1)*s*float64(1+r.Intn(3)))
+		}
+		for _, c := range []int{1, -1} {
+			p := Params{Objective: Regression, Rounds: 10, MaxDepth: 6, Gamma: -1, Lambda: -1, LearningRate: 1, MinChildWeight: 1e-300}
+			m, err := FitWith(X, y, Options{Params: p, Monotone: []int{c, 0}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v := violation(m, X, 0, c); v != "" {
+				t.Fatalf("seed %d, %+d: %s", seed, c, v)
+			}
+			if err := m.Save(io.Discard); err != nil {
+				t.Fatalf("seed %d, %+d: %v", seed, c, err)
+			}
+			for _, rd := range m.Rounds {
+				if err := monotoneTree(rd[0], m.Monotone); err != nil {
+					t.Fatalf("seed %d, %+d: %v", seed, c, err)
+				}
+			}
+		}
 	}
 }
 

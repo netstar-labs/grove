@@ -211,7 +211,7 @@ var tools = []map[string]any{
 			"labels":        arr(num()),
 			"groups":        arr(num()),
 			"weights":       arr(num()),
-			"monotone":      arr(num()),
+			"monotone":      arr(integer()),
 			"feature_names": arr(str()),
 			"classes":       arr(str()),
 			"save":          str(),
@@ -235,7 +235,7 @@ var tools = []map[string]any{
 	},
 	{
 		"name":        "grove_model_info",
-		"description": "Report the current model's objective, classes, tree count, feature importance, content hash, what it was trained on (each feature's range and missing count; rows, data fingerprint, parameters), and its conformal calibration if any.",
+		"description": "Report the current model's objective, classes, tree count, feature importance, content hash, what it was trained on (each feature's range and missing count; rows, data fingerprint, parameters), its monotone constraints if any, and its conformal calibration if any.",
 		"inputSchema": obj(map[string]any{}),
 	},
 	{

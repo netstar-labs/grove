@@ -201,9 +201,10 @@ func (b *builder) grow(idx []int, depth int, hg, hh []float64, lo, hi float64) i
 		bestF, bestBin, bestGain, defaultLeft, wL, wR = b.bestSplitMono(hg, hh, G, H, lo, hi)
 		// a constrained split divides the range at the midpoint of its
 		// children's values, so every leaf on the lower side stays at or
-		// below every leaf on the upper side
+		// below every leaf on the upper side. Halving a subnormal rounds, so
+		// the midpoint is held between the two values.
 		if bestF >= 0 && b.p.mono[bestF] != 0 {
-			mid := wL/2 + wR/2
+			mid := clamp(wL/2+wR/2, min(wL, wR), max(wL, wR))
 			if b.p.mono[bestF] > 0 {
 				hiL, loR = mid, mid
 			} else {

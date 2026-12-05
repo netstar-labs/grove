@@ -318,8 +318,7 @@ search complete: 9 changed rows scored
 ```
 
 Directions keep advice sensible; they do not make the model monotone (step 12
-does). An
-applicant 0.006 from the cut is flipped by changes too small to mean anything,
+does). An applicant 0.006 from the cut is flipped by changes too small to mean anything,
 in either direction: the honest answer is that this one is a coin toss for the
 model. A score this close to the cut is a case for a person to review.
 
@@ -445,7 +444,8 @@ Step 7's trees were not monotone, and `-up` and `-down` only kept that out of
 the advice. **`-increasing`** and **`-decreasing`** constrain the fit itself:
 with every other feature held, P(yes) may only rise with the features in the
 first list and only fall with those in the second, at every value, not only
-the values in training. The directions here come from the rule (`z` above);
+the values in training (a missing value has no order: it takes the direction
+the trees learned for it). The directions here come from the rule (`z` above);
 `utilization` (a symptom, step 8) and `credit_years` (not in `z`) stay free:
 
 ```
@@ -463,7 +463,7 @@ log loss: 0.3798
 ```
 
 Loading the model checks that every tree keeps the constraints, so a file
-edited to break them is refused. They cost nothing measurable here: log loss
+whose trees break them is refused even when its hash is right. They cost nothing measurable here: log loss
 0.3601 on the calibration rows and 0.3798 on the test rows, against 0.3597 and
 0.3811 for `model.json`. For `nearcut`, savings now only raise P(yes):
 
@@ -500,9 +500,12 @@ costs, by step 2's `tune`, is 0.809562 (log-odds 1.44717), and at that cut
 `debt_ratio` the wrong way (rising) and the calibration log loss jumps to
 0.3975. Constrain `savings_k` the wrong way and it improves, to 0.3557:
 allowed only to fall, the trees ignore savings altogether (gain 0), and
-dropping the column scores about the same, 0.3562. The rule's effect of
-savings, 0.3·ln(1 + savings_k), is small next to the noise in 3000 rows, so
-held-out loss cannot tell its direction. The direction has to come from what
+dropping the column scores about the same, 0.3562. Savings moves the rule's
+log-odds as much as some other terms do, but it is worth little held-out
+loss: right, wrong or dropped, the three scores are within 0.005 of each
+other, about what a different seed moves a fit by at 3000 rows, so held-out
+loss cannot tell its direction. Dropping a feature the trees could fit noise
+with may even help, as it does here. The direction has to come from what
 you know about the world, as it came here from the rule.
 
 ## What this does not tell you

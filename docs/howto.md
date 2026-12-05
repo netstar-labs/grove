@@ -105,8 +105,8 @@ m, _ := grove.FitWith(X, y, grove.Options{
 ```
 
 The prediction then moves only one way with that feature, everything else
-held, at every value; advice from `Counterfactuals` and regimes from `Sweep`
-follow suit. Binary and Regression only. Over HTTP and MCP, send `monotone`
+held, at every value; `Sweep` shows it moving one way, so advice from
+`Counterfactuals` moves a constrained feature only the way that helps. Binary and Regression only. Over HTTP and MCP, send `monotone`
 beside `params`; on the CLI, `-increasing savings_k -decreasing debt_ratio`
 ([example/data/loan](../example/data/loan/README.md#12-a-monotone-model)).
 

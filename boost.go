@@ -32,8 +32,9 @@ type Options struct {
 	// 1 keep the defaults meaningful. Nil weighs every row 1.
 	Weights []float64
 	// Monotone constrains each feature's effect, one entry per feature: +1
-	// makes the prediction never fall as the feature rises (other features
-	// held), -1 never rise, 0 leaves it free. It holds for every value the
+	// makes the raw score (for Binary, the log-odds) never fall as the
+	// feature rises (other features held), -1 never rise, 0 leaves it free;
+	// P(class 1), its sigmoid, follows to within one rounding step. It holds for every value the
 	// feature can take, not only those seen in training; a missing value is
 	// not ordered and follows its learned direction. Binary and Regression
 	// only. The model records the constraints (Model.Monotone), and Load

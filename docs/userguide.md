@@ -111,7 +111,8 @@ or later to load.
 feature held, `-1` never rises, `0` is free. The constraint holds at every
 value, not only those seen in training; a missing value has no order and
 follows its learned direction. Binary and Regression only (for Binary it is on
-the log-odds, so on P(class 1) too). Use it for directions you know (a risk
+the log-odds, so on P(class 1) too, to within one rounding step of the
+sigmoid). Use it for directions you know (a risk
 that can only grow with debt, a premium that can only grow with cover); the
 held-out score cannot always confirm a weak one
 ([example/data/loan](../example/data/loan/README.md#12-a-monotone-model)). The
@@ -157,7 +158,7 @@ grove predict -model model.json -in data.csv
 # actual→predicted confusion, against a labelled column
 grove eval -model model.json -in data.csv -target type
 
-# info — content hash (verified), training provenance, per-feature training range and gain
+# info — content hash (verified), training provenance, monotone constraints, per-feature training range and gain
 grove info -model model.json
 
 # why — per row: prediction, whether the model can speak to it, what drove it,
@@ -274,7 +275,7 @@ HTTP endpoints (the unix socket serves the same mux):
 | `POST /coverage` | `{features, labels}` | `coverage` overall and `per_class` (with `alone` / `right` singletons), `empty` / `single` / `multi`, `mean_size`, `calibration_rows`, `overlap` |
 | `POST /save?name=` | — | `{saved}` |
 | `POST /load?name=` | — | model metadata (reloads from disk) |
-| `GET /model` | — | current model metadata: also `hash`, `ranges`, `provenance`, `conformal` |
+| `GET /model` | — | current model metadata: also `hash`, `ranges`, `provenance`, `monotone`, `conformal` |
 
 `params` mirrors the `Params` struct (fields by name, e.g. `MaxDepth`; an
 unknown field is ignored). Model names must be plain base names — no path
