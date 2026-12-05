@@ -217,7 +217,7 @@ func TestConformalCommandErrors(t *testing.T) {
 	recs, _ := csv.NewReader(strings.NewReader(out)).ReadAll()
 	header, rows0, _ := readCSV(test)
 	cols, _ := alignFeatures(header, rm.FeatureNames)
-	x0, _ := features(rows0[0], cols)
+	x0, _ := features(header, rows0[0], cols)
 	lo, hi, _ := rm.PredictInterval(x0)
 	if want := []string{rows0[0][0], strconv.FormatFloat(rm.PredictValue(x0), 'g', -1, 64), "", "[" + fmtNum(lo) + ", " + fmtNum(hi) + "]"}; !slices.Equal(recs[1], want) {
 		t.Errorf("regression predict row 1: %v, want %v", recs[1], want)

@@ -171,7 +171,7 @@ func TestWhyMethod(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		x, _ := featuresMissing(rows[0], cols)
+		x, _ := featuresMissing(header, rows[0], cols)
 		explain, head := m.SHAP, "why (Shapley values, log-odds of benign: "
 		if method == "saabas" {
 			explain, head = m.Explain, "why (log-odds of benign: "
