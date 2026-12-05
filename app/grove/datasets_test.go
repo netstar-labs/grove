@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/csv"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -572,6 +574,302 @@ func TestFraudWalkthrough(t *testing.T) {
 		"why (Shapley values, log-odds of yes: bias -3.7291, total -2.9936):", "    +1.6068  distance_km = 6200\n")
 	says("at P(yes) = 0.048 it is above the 0.014 that review needs, and its P(no) of 0.952 is below the 0.985 that `no` needs")
 	wantLines(t, "why tester", rowBlock(w, "tester"), q, "(tester): predicted yes, P(yes) = 0.9524, cut 0.5", "    +2.3929  amount_ratio = 0.06\n")
+}
+
+func TestLoanWalkthrough(t *testing.T) {
+	d := datasetDir("loan")
+	in := func(f string) string { return filepath.Join(d, f) }
+	q := readme(t, in("README.md"))
+	flat := strings.Join(strings.Fields(q), " ")
+	says := func(p string) {
+		t.Helper()
+		if !strings.Contains(flat, p) {
+			t.Errorf("the README does not say %q", p)
+		}
+	}
+	b := mustRead(t, in("train.csv"))
+	wantLines(t, "head", string(b), q, strings.SplitAfterN(string(b), "\n", 4)[:3]...)
+	for _, f := range []string{"train", "calib", "test"} {
+		rows := csvRows(t, in(f+".csv"))
+		no := 0
+		for _, r := range rows {
+			if r[10] == "no" {
+				no++
+			}
+		}
+		says(fmt.Sprintf("| `%s.csv` | %d | %d | %d |", f, len(rows), no, len(rows)-no))
+	}
+	var big, emptyJob int
+	lo, hi := map[int]float64{1: 1e9, 7: 1e9}, map[int]float64{}
+	for _, f := range []string{"train", "calib", "test"} {
+		for _, r := range csvRows(t, in(f+".csv")) {
+			if r[2] == "" {
+				emptyJob++
+			}
+			if f != "train" {
+				continue
+			}
+			for _, c := range []int{1, 7} { // income_k, savings_k
+				v, err := strconv.ParseFloat(r[c], 64)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lo[c], hi[c] = min(lo[c], v), max(hi[c], v)
+				if c == 7 && v > 200 {
+					big++
+				}
+			}
+		}
+	}
+	says(fmt.Sprintf("7 have more than 200, one has %g.", hi[7]))
+	if big != 7 {
+		t.Errorf("%d training applicants have savings above 200, the README says 7", big)
+	}
+	if emptyJob != 0 {
+		t.Errorf("%d applicants left employment_years empty; the README says none did", emptyJob)
+	}
+	says("No training applicant left `employment_years` empty")
+	// step 4's costs, as shares of the training ranges
+	says(fmt.Sprintf("The income range is %g to %g, so earning 31.5 thousand more costs %.3f.", lo[1], hi[1], 31.5/(hi[1]-lo[1])))
+	says(fmt.Sprintf("The savings range is %g to %g, so 18.85 thousand more costs only %.3f.", lo[7], hi[7], 18.85/(hi[7]-lo[7])))
+	var emp, cred []float64
+	for _, r := range csvRows(t, in("train.csv")) {
+		e, _ := strconv.ParseFloat(r[2], 64)
+		c, _ := strconv.ParseFloat(r[3], 64)
+		emp, cred = append(emp, e), append(cred, c)
+	}
+	says(fmt.Sprintf("follows `employment_years` (correlation %.2f)", correlation(emp, cred)))
+
+	tmp := t.TempDir()
+	model := func(name string) string { return filepath.Join(tmp, name) }
+	fit := func(out string, extra ...string) string {
+		return run(t, train, append([]string{"-in", in("train.csv"), "-target", "repaid", "-out", model(out)}, extra...)...)
+	}
+	logLoss := func(m string) string {
+		out := run(t, eval, "-model", m, "-in", in("calib.csv"), "-target", "repaid")
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "log loss") {
+				return l
+			}
+		}
+		t.Fatalf("no log loss in\n%s", out)
+		return ""
+	}
+
+	// 1. depth and rounds, the model, and its test score
+	for _, depth := range []string{"3", "4"} {
+		for _, n := range []string{"50", "100", "200", "400"} {
+			fit("r.json", "-rounds", n, "-depth", depth)
+			l := "depth " + depth + ", " + n + " rounds: " + logLoss(model("r.json")) + "\n"
+			wantLines(t, "rounds", l, q, l)
+		}
+	}
+	wantLines(t, "train", fit("model.json", "-rounds", "100", "-depth", "3"), q,
+		"trained binary model: 3000 rows, 9 features, 2 classes [no yes], 100 trees",
+		"top features by gain:\n  debt_ratio                   1477.8\n  loan_k                       812.7\n  term_months                  661.1\n"+
+			"  income_k                     620.7\n  utilization                  317.1\n  late_2y                      296.9\n"+
+			"  savings_k                    261.1\n  employment_years             41.5\n  credit_years                 34.8\n")
+	wantLines(t, "eval", run(t, eval, "-model", model("model.json"), "-in", in("test.csv"), "-target", "repaid"), q,
+		"in-sample check: no training rows found (of 127 sampled rows)\naccuracy: 0.8260 (1239/1500)\nlog loss: 0.3811\n")
+
+	// 2. the cut from costs, and what it declines on the test applicants
+	wantLines(t, "tune", run(t, tune, "-model", model("model.json"), "-in", in("calib.csv"), "-target", "repaid", "-metric", "cost", "-fp-cost", "4", "-fn-cost", "1"), q,
+		"in-sample check: no training rows found (of 139 sampled rows)\nbest cut for cost: predict yes when P(yes) >= 0.839659 (log-odds 1.65569)\n",
+		"  every cut in (0.839507, 0.839811] gives the same counts; 0 other interval(s) tie\n",
+		"  at the best cut          TP 785  FP 45  TN 364  FN 306   precision 0.9458  recall 0.7195  F1 0.8173  FPR 0.1100\n",
+		"  at 0.5, for comparison   TP 1023  FP 174  TN 235  FN 68   precision 0.8546  recall 0.9377  F1 0.8942  FPR 0.4254\n")
+	// just above the break-even, the model overstates: why the cut is above 0.8
+	var nb, repaid int
+	var sumP float64
+	calib := csvRows(t, in("calib.csv"))
+	for i, r := range outputRows(t, run(t, predict, "-model", model("model.json"), "-in", in("calib.csv"))) {
+		p, _ := strconv.ParseFloat(r[2], 64)
+		if r[1] != "yes" {
+			p = 1 - p
+		}
+		if p >= 0.80 && p < 0.84 {
+			nb++
+			sumP += p
+			if calib[i][10] == "yes" {
+				repaid++
+			}
+		}
+	}
+	says(fmt.Sprintf("of the %d calibration applicants with P(yes) from 0.80 to 0.84, the mean P is %.3f and %.3f repaid.",
+		nb, sumP/float64(nb), float64(repaid)/float64(nb)))
+	// the calibration table is not quoted, only its widest gap between mean P
+	// and the observed rate
+	var gap float64
+	for _, l := range strings.Split(run(t, tune, "-model", model("model.json"), "-in", in("calib.csv"), "-target", "repaid", "-metric", "cost", "-fp-cost", "4", "-fn-cost", "1"), "\n") {
+		if f := strings.Fields(l); len(f) == 5 && strings.HasPrefix(l, "  [") {
+			p, err1 := strconv.ParseFloat(f[3], 64)
+			o, err2 := strconv.ParseFloat(f[4], 64)
+			if err1 != nil || err2 != nil {
+				t.Fatalf("band line %q", l)
+			}
+			gap = max(gap, math.Abs(p-o))
+		}
+	}
+	if gap < 0.085 || gap > 0.095 {
+		t.Errorf("widest calibration gap %.4f, the README says about 0.09", gap)
+	}
+	says("within about 0.09 of the observed rates in every band")
+	labels := csvRows(t, in("test.csv"))
+	var declined, defaulted, declinedDefault int
+	for i, r := range outputRows(t, run(t, predict, "-model", model("model.json"), "-in", in("test.csv"))) {
+		p, err := strconv.ParseFloat(r[2], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r[1] != "yes" {
+			p = 1 - p
+		}
+		no := labels[i][10] == "no"
+		if no {
+			defaulted++
+		}
+		if p < 0.839659 {
+			declined++
+			if no {
+				declinedDefault++
+			}
+		}
+	}
+	says(fmt.Sprintf("this cut declines %d of %d. They are %d of the %d who defaulted, and %d of the %d who would have repaid.",
+		declined, len(labels), declinedDefault, defaulted, declined-declinedDefault, len(labels)-defaulted))
+
+	// 3. why the four applicants were declined
+	const margin = "1.65569"
+	w := run(t, why, "-model", model("model.json"), "-in", in("review.csv"), "-margin", margin, "-top", "3")
+	wantLines(t, "why stretched", rowBlock(w, "stretched"), q, "(stretched): predicted no, P(yes) = 0.4075, cut at log-odds 1.65569\n"+
+		"status: determined (every feature this row's paths read is inside the training data)\n"+
+		"why (Shapley values, log-odds of yes: bias +1.0663, total -0.3743):\n    -0.8121  loan_k = 30\n    -0.7595  debt_ratio = 0.22\n    +0.3013  late_2y = 0\n")
+	wantLines(t, "why strained", rowBlock(w, "strained"), q, "(strained): predicted no, P(yes) = 0.4314, cut at log-odds 1.65569\n",
+		"    -0.8171  debt_ratio = 0.18\n    -0.5133  late_2y = 2\n    -0.4854  utilization = 0.72\n")
+	wantLines(t, "why selfemployed", rowBlock(w, "selfemployed"), q, "(selfemployed): predicted no, P(yes) = 0.5786, cut at log-odds 1.65569\n"+
+		"status: unresolved; the model has no evidence for this row:\n"+
+		"  employment_years = missing: missing, and training never saw it missing where this path reads it\n")
+	wantLines(t, "why nearcut", rowBlock(w, "nearcut"), q, "(nearcut): predicted no, P(yes) = 0.8341, cut at log-odds 1.65569\n")
+	wantLines(t, "why nearcut flips", rowBlock(w, "nearcut"), "", "savings_k            1.3: down to 0.45 -> yes (0.8498) for (-inf, 0.45]; up past 3.95 -> yes")
+	says(fmt.Sprintf("is %.3f below the cut", 0.839659-0.8341))
+	// the savings reversal belongs to this fit
+	for _, c := range []struct{ rounds, want string }{{"50", "(nearcut): predicted yes"}, {"200", "(nearcut): predicted no"}} {
+		fit("r.json", "-rounds", c.rounds, "-depth", "3")
+		out := run(t, counterfactual, "-model", model("r.json"), "-in", in("review.csv"), "-source", "nearcut", "-margin", margin,
+			"-fixed", "income_k,employment_years,credit_years,late_2y", "-n", "3")
+		if !strings.Contains(out, c.want) || strings.Contains(out, "savings_k 1.3 -> 0") {
+			t.Errorf("%s rounds: the README says no answer lowers savings (and approval at 50):\n%s", c.rounds, out)
+		}
+	}
+	says("with 50 rounds instead of 100, `nearcut` is approved outright, and with 200 no answer lowers savings.")
+
+	// 4 to 11: counterfactuals, each answer line whole
+	held := "income_k,employment_years,credit_years,late_2y"
+	cf := func(step, source string, args []string, lines ...string) {
+		t.Helper()
+		out := run(t, counterfactual, append([]string{"-model", model("model.json"), "-in", in("review.csv"), "-source", source}, args...)...)
+		wantLines(t, step, out, q, lines...)
+	}
+	// slices.Concat copies, so no two argument lists share an array
+	m := []string{"-margin", margin}
+	fixed := slices.Concat(m, []string{"-fixed", held})
+	capped := slices.Concat(fixed, []string{"-max", "savings_k=10"})
+	weighted := slices.Concat(capped, []string{"-weight", "debt_ratio=3,term_months=0.25"})
+	with := func(base []string, extra ...string) []string { return slices.Concat(base, extra) }
+	cf("plain", "stretched", with(m, "-n", "3"),
+		"row 1 (stretched): predicted no, P(yes) = 0.4075, cut at log-odds 1.65569; status determined\n",
+		"  1. cost 0.1717: income_k 48 -> just above 79.5 (any of (79.5, 81.5]) and savings_k 4 -> just above 22.85 (any of (22.85, 24.55]) -> yes, P(yes) = 0.8435\n",
+		"  2. cost 0.253: income_k 48 -> just above 67.5 (any of (67.5, 68.5]) and debt_ratio 0.22 -> 0.135 (any of (0.115, 0.135]) -> yes, P(yes) = 0.8430\n",
+		"  3. cost 0.2704: savings_k 4 -> just above 22.85 (any of (22.85, 24.55]) and loan_k 30 -> 16.5 (any of (14.5, 16.5]) -> yes, P(yes) = 0.8570\n",
+		"search complete: ") // 7515 rows scored on arm64, 7516 on amd64
+	says("search complete: 7515 changed rows scored")
+	says("except step 4's count of changed rows scored: 7516 on amd64")
+	cf("fixed", "stretched", with(fixed, "-n", "3"),
+		"  1. cost 0.2704: savings_k 4 -> just above 22.85 (any of (22.85, 24.55]) and loan_k 30 -> 16.5 (any of (14.5, 16.5]) -> yes, P(yes) = 0.8570\n",
+		"  2. cost 0.3557: debt_ratio 0.22 -> 0.055 (any of (0.005, 0.055]) and savings_k 4 -> just above 16.85 (any of (16.85, 17.05]) -> yes, P(yes) = 0.8472\n",
+		"  3. cost 0.375: debt_ratio 0.22 -> 0.095 (any of (0.085, 0.095]) and term_months 24 -> just above 30 (any of (30, 42]) -> yes, P(yes) = 0.8823\n",
+		"search complete: 5050 changed rows scored\n")
+	cf("max", "stretched", with(capped, "-n", "3"),
+		"  1. cost 0.375: debt_ratio 0.22 -> 0.095 (any of (0.085, 0.095]) and term_months 24 -> just above 30 (any of (30, 42]) -> yes, P(yes) = 0.8823\n",
+		"  2. cost 0.3828: debt_ratio 0.22 -> 0.145 (any of (0.135, 0.145]) and loan_k 30 -> 16.5 (any of (14.5, 16.5]) -> yes, P(yes) = 0.8548\n",
+		"  3. cost 0.3879: loan_k 30 -> 7.5 (any of (6.5, 7.5]) -> yes, P(yes) = 0.8623\n",
+		"search complete: 3916 changed rows scored\n")
+	cf("weight", "stretched", with(weighted, "-n", "3"),
+		"  1. cost 0.3847: loan_k 30 -> 9.5 (any of (8.5, 9.5]) and term_months 24 -> just above 30 (any of (30, 42]) -> yes, P(yes) = 0.8536\n",
+		"  2. cost 0.3879: loan_k 30 -> 7.5 (any of (6.5, 7.5]) -> yes, P(yes) = 0.8623\n",
+		"  3. cost 0.6038: debt_ratio 0.22 -> 0.135 (any of (0.115, 0.135]) and term_months 24 -> just above 42 (any of (42, 54]) -> yes, P(yes) = 0.8593\n",
+		"search complete: 3916 changed rows scored\n")
+	cf("min", "stretched", with(weighted, "-min", "loan_k=20", "-n", "3"),
+		"  1. cost 0.6038: debt_ratio 0.22 -> 0.135 (any of (0.115, 0.135]) and term_months 24 -> just above 42 (any of (42, 54]) -> yes, P(yes) = 0.8593\n",
+		"  2. cost 1.015: debt_ratio 0.22 -> 0.095 (any of (0.085, 0.095]) and utilization 0.35 -> 0.085 (any of (0.065, 0.085]) -> yes, P(yes) = 0.8441\n",
+		"  3. cost 1.05: debt_ratio 0.22 -> 0.055 (any of (0.005, 0.055]) and loan_k 30 -> 26.5 (any of (25.5, 26.5]) -> yes, P(yes) = 0.8684\n",
+		"search complete: 1751 changed rows scored\n")
+	cf("features 1", "stretched", with(weighted, "-features", "1"),
+		"  1. cost 0.3879: loan_k 30 -> 7.5 (any of (6.5, 7.5]) -> yes, P(yes) = 0.8623\nsearch complete: 105 changed rows scored\n")
+	cf("cut 0.5", "stretched", append([]string{"-fixed", held, "-max", "savings_k=10", "-weight", "debt_ratio=3,term_months=0.25"}, "-n", "3"),
+		"row 1 (stretched): predicted no, P(yes) = 0.4075, cut 0.5; status determined\n",
+		"  1. cost 0.03125: term_months 24 -> just above 30 (any of (30, 42]) -> yes, P(yes) = 0.5915\n",
+		"  2. cost 0.1121: loan_k 30 -> 23.5 (any of (22.5, 23.5]) -> yes, P(yes) = 0.5111\n",
+		"  3. cost 0.255: debt_ratio 0.22 -> 0.215 (any of (0.195, 0.215]) and utilization 0.35 -> 0.125 (any of (0.115, 0.125]) -> yes, P(yes) = 0.5158\n",
+		"search complete: 3972 changed rows scored\n")
+	review := csvRows(t, in("review.csv"))
+	header := strings.Split(strings.SplitN(string(mustRead(t, in("review.csv"))), "\n", 2)[0], ",")
+	advised := strings.Join(header, ",") + "\n"
+	for _, r := range review {
+		if r[0] == "stretched" {
+			r[0], r[9] = "stretched36", "36"
+			advised += strings.Join(r, ",") + "\n"
+		}
+	}
+	if err := os.WriteFile(model("advised.csv"), []byte(advised), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, "predict advised", run(t, predict, "-model", model("model.json"), "-in", model("advised.csv")), q,
+		"source,predicted,probability\nstretched36,yes,0.5915\n")
+	cf("nearcut", "nearcut", with(fixed, "-n", "3"),
+		"row 4 (nearcut): predicted no, P(yes) = 0.8341, cut at log-odds 1.65569; status determined\n",
+		"  1. cost 0.001698: savings_k 1.3 -> 0.45 (any of (0.25, 0.45]) -> yes, P(yes) = 0.8498\n",
+		"  2. cost 0.005: utilization 0.07 -> 0.065 (any of (0.055, 0.065]) -> yes, P(yes) = 0.8451\n",
+		"  3. cost 0.01: debt_ratio 0.14 -> 0.135 (any of (0.115, 0.135]) -> yes, P(yes) = 0.8703\n",
+		"search complete: 8 changed rows scored\n")
+	cf("nearcut directions", "nearcut", with(fixed, "-up", "savings_k,term_months", "-down", "debt_ratio,utilization,loan_k", "-n", "3"),
+		"  1. cost 0.005: utilization 0.07 -> 0.065 (any of (0.055, 0.065]) -> yes, P(yes) = 0.8451\n"+
+			"  2. cost 0.005294: savings_k 1.3 -> just above 3.95 (any of (3.95, 4.25]) -> yes, P(yes) = 0.8440\n"+
+			"  3. cost 0.01: debt_ratio 0.14 -> 0.135 (any of (0.115, 0.135]) -> yes, P(yes) = 0.8703\n"+
+			"search complete: 9 changed rows scored\n")
+	cf("nearcut symptom held", "nearcut", with(m, "-fixed", held+",utilization", "-up", "savings_k,term_months", "-down", "debt_ratio,loan_k", "-n", "3"),
+		"  1. cost 0.005294: savings_k 1.3 -> just above 3.95 (any of (3.95, 4.25]) -> yes, P(yes) = 0.8440\n",
+		"  2. cost 0.01: debt_ratio 0.14 -> 0.135 (any of (0.115, 0.135]) -> yes, P(yes) = 0.8703\n",
+		"  3. cost 0.02586: loan_k 25 -> 23.5 (any of (22.5, 23.5]) -> yes, P(yes) = 0.8417\nsearch complete: 9 changed rows scored\n")
+	fit("noutil.json", "-ignore", "source,utilization", "-rounds", "100", "-depth", "3")
+	wantLines(t, "without utilization", logLoss(model("noutil.json")), q, "log loss: 0.3647")
+	wantLines(t, "with utilization", logLoss(model("model.json")), q, "log loss: 0.3597")
+	says("calibration log loss rises from 0.3597 to 0.3647")
+	wantLines(t, "without utilization, calib accuracy", run(t, eval, "-model", model("noutil.json"), "-in", in("calib.csv"), "-target", "repaid"), "", "accuracy: 0.8413")
+	wantLines(t, "with utilization, calib accuracy", run(t, eval, "-model", model("model.json"), "-in", in("calib.csv"), "-target", "repaid"), "", "accuracy: 0.8387")
+	wantLines(t, "without utilization, test", run(t, eval, "-model", model("noutil.json"), "-in", in("test.csv"), "-target", "repaid"), "", "log loss: 0.3849")
+	says("On the test rows log loss rises from 0.3811 to 0.3849, though calibration accuracy is slightly higher without it (0.8413 against 0.8387).")
+	cf("missing", "selfemployed", with(fixed, "-n", "3"),
+		"row 3 (selfemployed): predicted no, P(yes) = 0.5786, cut at log-odds 1.65569; status unresolved\n",
+		"no change to at most 2 feature(s) reaches any other class inside the training range and the rules (with evidence; -any-status relaxes that)\n",
+		"search complete: 6226 changed rows scored\n")
+	cf("any-status", "selfemployed", with(fixed, "-n", "3", "-any-status"),
+		"  1. cost 0.1531: debt_ratio 0.15 -> 0.095 (any of (0.085, 0.095]) and loan_k 35 -> 32.5 (any of (30.5, 32.5]) -> yes, P(yes) = 0.8463; status unresolved\n",
+		"  2. cost 0.1732: savings_k 6 -> just above 19.35 (any of (19.35, 20.05]) and loan_k 35 -> 26.5 (any of (25.5, 26.5]) -> yes, P(yes) = 0.8457; status unresolved\n",
+		"  3. cost 0.2117: debt_ratio 0.15 -> 0.055 (any of (0.005, 0.055]) and savings_k 6 -> just above 16.85 (any of (16.85, 17.05]) -> yes, P(yes) = 0.8468; status unresolved\n",
+		"search complete: 6081 changed rows scored\n")
+	cf("budget", "stretched", with(capped, "-n", "3", "-max-eval", "500"),
+		"  1. cost 0.3879: loan_k 30 -> 7.5 (any of (6.5, 7.5]) -> yes, P(yes) = 0.8623\nsearch stopped after 105 changed rows scored; cheaper changes may exist\n")
+}
+
+// correlation is Pearson's r.
+func correlation(a, b []float64) float64 {
+	var sa, sb, saa, sbb, sab float64
+	for i := range a {
+		sa, sb, saa, sbb, sab = sa+a[i], sb+b[i], saa+a[i]*a[i], sbb+b[i]*b[i], sab+a[i]*b[i]
+	}
+	n := float64(len(a))
+	return (n*sab - sa*sb) / math.Sqrt((n*saa-sa*sa)*(n*sbb-sb*sb))
 }
 
 // mustRead returns a file's bytes.
