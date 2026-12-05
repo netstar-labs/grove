@@ -5,7 +5,8 @@
 ```go
 import "github.com/netstar-labs/grove"
 
-// X is row-major n×d float64; y is 0/1 (Binary) or class indices (Multiclass).
+// X is row-major n×d float64 (NaN = missing); y is 0/1 (Binary), class indices
+// (Multiclass) or finite values (Regression).
 m, err := grove.Fit(X, y, grove.Params{
     Objective:    grove.Binary, // or grove.Multiclass with NumClass
     Rounds:       120,
@@ -30,7 +31,7 @@ explained, with its exactness and limits, in [why.md](why.md).
 ```go
 a, _   := m.Assess(x)               // Determined, Unresolved (missing where never learned) or OutsideScope (outside training range)
 p, a, _ := m.PredictChecked(x)      // Predict and Assess together
-e, _   := m.Explain(x, class)       // raw score = e.Bias + sum of e.Contribs[i].Delta
+e, _   := m.Explain(x, class)       // raw score = e.Bias + sum of e.Contribs[i].Delta, to float rounding
 s, _   := m.Sweep(x, f, margin)     // exact output along feature f, other features fixed
 fl, _  := m.Flips(x, margin)        // nearest single-feature change that changes the class, per feature
 res, _ := grove.TuneCut(raw, y, grove.Metric{Kind: "f1"}) // exact best Binary cut; res.Margin feeds Sweep/Flips
@@ -41,7 +42,9 @@ sum, _ := m.Sum()                   // content hash
 
 `margin` is the Binary decision threshold on the raw score (class 1 when
 raw >= margin); 0 is P(class 1) >= 0.5, what `PredictClass` uses, and
-`grove.Margin(cut)` converts a probability cut.
+`grove.Margin(cut)` converts a probability cut. The CLI (`why`, `sweep`,
+`tune`, `info`) and the connectors (`/why`, `/sweep`, `/tune`, `/model`, and
+the MCP tools) expose the same tools.
 
 ### Params
 
@@ -201,7 +204,7 @@ as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
 ```sh
 GOWORK=off go build ./...          # standalone (grove has no workspace siblings)
 GOWORK=off go test ./...           # unit tests + validation
-build/test                         # full gauntlet: fmt, vet, race, fuzz, harness
+build/test                         # full gauntlet: fmt, vet, race, fuzz (library, CLI, connectors), harness
 build/grove                        # cross-compile + package the CLI (build/install/)
 build/grove user@host              # also scp + install on a host
 ```
