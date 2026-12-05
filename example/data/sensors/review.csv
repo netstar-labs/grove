@@ -1,0 +1,7 @@
+source,ambient_c,current_amps,rpm,hours_since_service,temperature_c,vibration_rms,state
+steady,22.0,35.0,1800,400,56.0,2.10,normal
+hot,33.0,64.0,2000,500,97.0,2.50,overheat
+worn,20.0,30.0,3400,3900,54.0,5.80,bearing_wear
+unclear,25.0,58.0,2400,3400,86.0,4.70,
+dropout,24.0,40.0,2000,1500,63.0,,
+furnace,35.0,60.0,2000,800,140.0,2.80,overheat
