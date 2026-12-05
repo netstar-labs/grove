@@ -132,6 +132,8 @@ default the answer must be one the model has evidence for (`determined`).
 - **Recourse** for decisions that affect people (credit, fraud holds, account
   flags): "approved if income were 8% higher", not just "denied". Mark age and
   history as fixed or up-only so the advice is something a person can do.
+  [example/data/loan](../example/data/loan/README.md) works through every rule
+  on declined applicants, and checks the advice against the known truth.
 - **Remediation** for owners of a flagged site or domain, once ownership is
   verified: "it would score as clean with these two settings". Mark what an
   owner cannot control as fixed, and settings they can add but should not remove

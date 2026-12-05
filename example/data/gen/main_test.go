@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -40,8 +43,8 @@ func TestCommittedFilesMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 22 {
-		t.Errorf("checked %d files, want 22", n)
+	if n != 26 {
+		t.Errorf("checked %d files, want 26", n)
 	}
 }
 
@@ -140,5 +143,102 @@ func TestFraudSplit(t *testing.T) {
 	}
 	if ratio := float64(rows) / float64(frauds); ratio < 34.5 || ratio > 36.5 {
 		t.Errorf("one purchase in %.1f is fraud; the README says one in 35", ratio)
+	}
+}
+
+// The loan README scores advice by the rule: each row of its table, from the
+// review applicants as gen writes them, and the claims that utilization does
+// not move z and that strain only adds to it.
+func TestLoanRule(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "loan", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := strings.Join(strings.Fields(string(b)), " ")
+	files := map[string]string{}
+	loan(files)
+	app := map[string]loanApp{}
+	for _, line := range strings.Split(strings.TrimSpace(files["loan/review.csv"]), "\n")[1:] {
+		f := strings.Split(line, ",")
+		num := func(i int) float64 {
+			v, err := strconv.ParseFloat(f[i], 64)
+			if err != nil {
+				t.Fatalf("review %s column %d: %v", f[0], i, err)
+			}
+			return v
+		}
+		if f[0] == "selfemployed" {
+			continue // employment_years is empty
+		}
+		app[f[0]] = loanApp{income: num(1), employment: int(num(2)), credit: int(num(3)), late: int(num(4)),
+			debt: num(5), util: num(6), savings: num(7), loan: num(8), term: int(num(9))}
+	}
+	sig := func(z float64) float64 { return 1 / (1 + math.Exp(-z)) }
+	// given averages P(repaid) for the advised a over the strains the
+	// applicant's own debt_ratio, utilization and late_2y (in seen, before any
+	// advice: paying down debt does not lower strain) make likely: the
+	// generator's normal prior, normal noise on the first two (their rounding
+	// and clamps ignored) and a Poisson count for the third.
+	given := func(a, seen loanApp) float64 {
+		var w, p float64
+		for s := -6.0; s <= 6; s += 0.001 {
+			lam := math.Exp(-1.2 + 0.8*s)
+			d, u := (seen.debt-0.12-0.08*s)/0.08, (seen.util-0.3-0.18*s)/0.15
+			wt := math.Exp(-(s*s+d*d+u*u)/2) * math.Exp(-lam) * math.Pow(lam, float64(seen.late))
+			b := a
+			b.stress = s
+			w += wt
+			p += wt * sig(loanZ(b))
+		}
+		return p / w
+	}
+	signed := func(v float64) string { return strings.Replace(fmt.Sprintf("%+.3f", v), "-", "−", 1) }
+	for _, c := range []struct {
+		row    string
+		change func(*loanApp)
+	}{
+		{"`stretched`, none | 0.4075 |", nil},
+		{"`stretched`, term 36 (step 6, aimed at 0.5) | 0.5915", func(a *loanApp) { a.term = 36 }},
+		{"`stretched`, loan 7 (`-features 1`) | 0.8623", func(a *loanApp) { a.loan = 7 }},
+		{"`stretched`, loan 9, term 36 (weighted, answer 1) | 0.8536", func(a *loanApp) { a.loan, a.term = 9, 36 }},
+		{"`stretched`, debt ratio 0.13, term 48 (`-min loan_k=20`) | 0.8593", func(a *loanApp) { a.debt, a.term = 0.13, 48 }},
+		{"`nearcut`, none | 0.8341 |", nil},
+		{"`nearcut`, savings 0.45 (step 7, answer 1) | 0.8498", func(a *loanApp) { a.savings = 0.45 }},
+		{"`nearcut`, savings 4 (step 7, with directions) | 0.8440", func(a *loanApp) { a.savings = 4 }},
+	} {
+		name := strings.Trim(strings.SplitN(c.row, ",", 2)[0], "`")
+		a0 := app[name]
+		a := a0
+		dz := ""
+		if c.change != nil {
+			c.change(&a)
+			dz = " " + signed(loanZ(a)-loanZ(a0))
+			s1, s2 := a, a0
+			s1.stress, s2.stress = 1.7, 1.7 // strain adds to z: the change is the same at any strain
+			if math.Abs((loanZ(s1)-loanZ(s2))-(loanZ(a)-loanZ(a0))) > 1e-12 {
+				t.Errorf("%s: the change in z depends on strain", c.row)
+			}
+		}
+		want := fmt.Sprintf("%s |%s | %.3f | %.3f |", c.row, dz, sig(loanZ(a)), given(a, a0))
+		if c.change == nil {
+			want = fmt.Sprintf("%s | %.3f | %.3f |", c.row, sig(loanZ(a)), given(a, a0))
+		}
+		if !strings.Contains(flat, want) {
+			t.Errorf("the README lacks %q", want)
+		}
+	}
+	n := app["nearcut"]
+	a := n
+	a.savings = 0.45
+	if want := fmt.Sprintf("lowers `z` by %.3f", loanZ(n)-loanZ(a)); !strings.Contains(flat, want) {
+		t.Errorf("the README lacks %q", want)
+	}
+	a = n
+	a.util = 0.065
+	if loanZ(a) != loanZ(n) {
+		t.Error("utilization moves z; the README says it does not")
+	}
+	if want := fmt.Sprintf("0.834, against %.3f by the rule", given(n, n)); !strings.Contains(flat, want) {
+		t.Errorf("the README lacks %q", want)
 	}
 }

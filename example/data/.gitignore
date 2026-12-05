@@ -7,3 +7,5 @@ trading/*.json
 fraud/*.json
 fraud/rows-*.csv
 fraud/test-now.csv
+loan/*.json
+loan/advised.csv

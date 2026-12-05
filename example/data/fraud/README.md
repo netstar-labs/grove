@@ -358,7 +358,7 @@ why (Shapley values, log-odds of yes: bias -3.7291, total +2.9953):
 `grove counterfactual` is left out on purpose. For a blocked purchase, "what
 would have let it through" is a recipe for the fraudster, not help for the
 cardholder; use counterfactuals where the person asking is the one the model
-should help (see the phishing walkthrough for the mechanics).
+should help, as in [the loan walkthrough](../loan/README.md).
 
 ## What carries over to real data
 
