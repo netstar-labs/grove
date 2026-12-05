@@ -37,7 +37,9 @@ host, no Python, no native library.
 - **Use cases** — [docs/usecases.md](docs/usecases.md) (patterns, a worked
   pipeline, a tour by domain, comparison with other tools, and where grove is
   not enough).
-- **Examples** — [example/README.md](example/README.md) (runnable programs).
+- **Examples** — [example/README.md](example/README.md) (runnable programs) ·
+  [example/data/README.md](example/data/README.md) (synthetic datasets, how to
+  format data, and the whole process walked through on each).
 - **How-to** — [docs/howto.md](docs/howto.md) (step-by-step: library, CLI, and the HTTP/unix/MCP connectors).
 
 ## Quick start
@@ -93,7 +95,13 @@ grove coverage  -model model.json -in test.csv -target type
 ## Notes
 
 - Go module `github.com/netstar-labs/grove` (Go 1.26), **standard library only**.
-- Deterministic: a fit with a fixed `Seed` reproduces exactly.
+- Deterministic: a fit with a fixed `Seed` reproduces exactly on the same
+  platform. Across architectures (arm64, amd64) floating-point rounding differs
+  in the last bits, which can tip a near-tie between two splits: a retrain on
+  the other architecture can grow some different trees, with a different hash,
+  slightly different gains and probabilities (by about 0.01 in one example
+  dataset). A saved model predicts the same everywhere, so deploy the file, not
+  a retrain.
 - Build standalone with `GOWORK=off go build ./...`.
 
 ## License

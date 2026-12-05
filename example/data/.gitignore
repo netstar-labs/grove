@@ -1,0 +1,5 @@
+# made by the walkthroughs
+model.json
+models/
+log-*.json
+pred.json
