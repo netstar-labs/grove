@@ -85,6 +85,17 @@ func (p *Params) fill() error {
 	if p.Objective == Multiclass && p.NumClass > maxNumClass {
 		return errors.New("grove: NumClass exceeds the maximum of 10000")
 	}
+	// A NaN or infinite knob gives a meaningless model, and one that cannot
+	// be saved: its parameters are recorded in the model's JSON.
+	for _, kv := range []struct {
+		name string
+		v    float64
+	}{{"LearningRate", p.LearningRate}, {"Lambda", p.Lambda}, {"Gamma", p.Gamma},
+		{"MinChildWeight", p.MinChildWeight}, {"Subsample", p.Subsample}, {"ValFraction", p.ValFraction}} {
+		if math.IsNaN(kv.v) || math.IsInf(kv.v, 0) {
+			return errors.New("grove: " + kv.name + " must be finite")
+		}
+	}
 	d := Default(p.Objective, p.NumClass)
 	if p.Rounds <= 0 {
 		p.Rounds = d.Rounds

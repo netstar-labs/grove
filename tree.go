@@ -2,6 +2,7 @@ package grove
 
 import (
 	"runtime"
+	"strconv"
 	"sync"
 )
 
@@ -17,6 +18,14 @@ type node struct {
 	Value       float64 `json:"v,omitempty"`
 	Gain        float64 `json:"g,omitempty"`  // split gain, for feature importance
 	DefaultLeft bool    `json:"dl,omitempty"` // route missing (NaN) features left
+	// Cover is the summed training hessian that reached the node: the weight
+	// Explain uses to compute a subtree's expected value. Zero in models saved
+	// before it existed.
+	Cover float64 `json:"c,omitempty"`
+	// MissLearned reports that training rows with this feature missing reached
+	// the node, so DefaultLeft was learned from data rather than defaulted.
+	// Assess treats a missing value at a node without it as unresolved.
+	MissLearned bool `json:"ml,omitempty"`
 }
 
 // tree is a flat, index-linked node array. Node 0 is the root.
@@ -42,6 +51,14 @@ func (t *tree) predict(x []float64) float64 {
 		}
 	}
 	return t.Nodes[i].Value
+}
+
+// coverOf rounds a node's hessian sum to 6 significant digits for storage. It
+// only weights Explain's expected values, where that precision is ample, and
+// full precision would grow a saved model's JSON by roughly a further tenth.
+func coverOf(h float64) float64 {
+	v, _ := strconv.ParseFloat(strconv.FormatFloat(h, 'g', 6, 64), 64)
+	return v
 }
 
 // treeParams are the per-tree hyperparameters the builder needs.
@@ -155,7 +172,7 @@ func (b *builder) grow(idx []int, depth int, hg, hh []float64) int {
 	b.t.Nodes = append(b.t.Nodes, node{}) // reserve; filled below
 
 	leaf := func() int {
-		b.t.Nodes[self] = node{Leaf: true, Value: b.leafValue(G, H)}
+		b.t.Nodes[self] = node{Leaf: true, Value: b.leafValue(G, H), Cover: coverOf(H)}
 		b.ar.put(hg, hh)
 		return self
 	}
@@ -182,10 +199,15 @@ func (b *builder) grow(idx []int, depth int, hg, hh []float64) int {
 	// buffer from both ends, each side keeping its original relative order
 	// (required — buildHist's accumulation is float summation, not order-
 	// independent, and a seeded fit must stay bit-for-bit reproducible).
-	nLeft := 0
+	// Count rows, not histogram mass: a histogram derived by subtraction can
+	// leave float residue in an empty missing bin.
+	nLeft, missLearned := 0, false
 	for _, i := range idx {
 		if goesLeft(i) {
 			nLeft++
+		}
+		if int(b.bt[bestF][i]) == missBin {
+			missLearned = true
 		}
 	}
 	buf := make([]int, len(idx))
@@ -231,6 +253,8 @@ func (b *builder) grow(idx []int, depth int, hg, hh []float64) int {
 		Right:       rIdx,
 		Gain:        bestGain,
 		DefaultLeft: defaultLeft,
+		Cover:       coverOf(H),
+		MissLearned: missLearned,
 	}
 	return self
 }

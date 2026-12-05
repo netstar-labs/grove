@@ -4,6 +4,10 @@
 //	grove train   -in data.csv -target type [-ignore source,rule_score] -out model.json
 //	grove predict -model model.json -in data.csv
 //	grove eval    -model model.json -in data.csv -target type
+//	grove info    -model model.json
+//	grove why     -model model.json -in rows.csv [-row N | -source S] [-cut 0.5]
+//	grove sweep   -model model.json -in rows.csv -row N -feature name [-cut 0.5]
+//	grove tune    -model model.json -in heldout.csv -target type [-metric f1]
 //	grove serve   -http 127.0.0.1:8080 [-unix /run/grove.sock] -dir models
 //	grove mcp     -dir models
 //	grove version
@@ -50,6 +54,14 @@ func main() {
 		err = predict(os.Args[2:])
 	case "eval":
 		err = eval(os.Args[2:])
+	case "info":
+		err = info(os.Args[2:])
+	case "why":
+		err = why(os.Args[2:])
+	case "sweep":
+		err = sweep(os.Args[2:])
+	case "tune":
+		err = tune(os.Args[2:])
 	case "serve":
 		err = serveCmd(os.Args[2:])
 	case "mcp":
@@ -66,7 +78,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: grove <train|predict|eval|serve|mcp|version> [flags]  (see -h on each)")
+	fmt.Fprintln(os.Stderr, "usage: grove <train|predict|eval|info|why|sweep|tune|serve|mcp|version> [flags]  (see -h on each)")
 	os.Exit(2)
 }
 
@@ -217,6 +229,7 @@ func predict(args []string) error {
 	fs := flagset("predict")
 	modelPath := fs.String("model", "model.json", "model path")
 	in := fs.String("in", "", "input CSV with header (required)")
+	assess := fs.Bool("assess", false, "add a status column: determined, unresolved or outsideScope, with reasons")
 	fs.Parse(args)
 	if *in == "" {
 		return fmt.Errorf("predict needs -in")
@@ -229,7 +242,11 @@ func predict(args []string) error {
 
 	w := csv.NewWriter(os.Stdout)
 	defer w.Flush()
-	if err := w.Write([]string{"source", "predicted", "probability"}); err != nil {
+	head := []string{"source", "predicted", "probability"}
+	if *assess {
+		head = append(head, "status")
+	}
+	if err := w.Write(head); err != nil {
 		return err
 	}
 	for _, r := range rows {
@@ -242,7 +259,19 @@ func predict(args []string) error {
 		if srcCol >= 0 {
 			src = r[srcCol]
 		}
-		if err := w.Write([]string{src, className(m, cls), strconv.FormatFloat(p, 'f', 4, 64)}); err != nil {
+		rec := []string{src, className(m, cls), strconv.FormatFloat(p, 'f', 4, 64)}
+		if *assess {
+			a, err := m.Assess(x)
+			if err != nil {
+				return err
+			}
+			st := a.Status.String()
+			for _, is := range a.Issues {
+				st += "; " + is.Name + ": " + is.Reason
+			}
+			rec = append(rec, st)
+		}
+		if err := w.Write(rec); err != nil {
 			return err
 		}
 	}
@@ -326,6 +355,13 @@ func eval(args []string) error {
 	}
 
 	n := len(rows)
+	if !named {
+		fmt.Println("in-sample check: not available (the model stores no class names to match labels against)")
+	} else if X, y, err := labelled(m, header, rows, cols, *target); err != nil {
+		fmt.Printf("in-sample check: not available (%v)\n", err)
+	} else {
+		printOverlap(m, X, y)
+	}
 	fmt.Printf("accuracy: %.4f (%d/%d)\n", float64(correct)/float64(n), correct, n)
 	fmt.Printf("log loss: %.4f\n", logloss/float64(n))
 	fmt.Printf("%-18s %9s %9s %9s %8s\n", "class", "precision", "recall", "f1", "support")

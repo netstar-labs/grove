@@ -1,6 +1,8 @@
 package grove
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +27,41 @@ type Model struct {
 	Rounds       [][]tree  `json:"rounds"`
 	FeatureNames []string  `json:"feature_names,omitempty"` // column order Predict expects
 	Classes      []string  `json:"classes,omitempty"`       // label for each class index (optional)
+
+	// Ranges holds, per feature, what training saw: the observed minimum and
+	// maximum and how many values were present or missing. Assess uses it to
+	// refuse inputs outside the training range. Nil in models saved before it
+	// existed.
+	Ranges []Range `json:"ranges,omitempty"`
+	// Provenance records how the model was made: the data fingerprint, a
+	// sample of row hashes for overlap checks, and the parameters. Nil in
+	// models saved before it existed.
+	Provenance *Provenance `json:"provenance,omitempty"`
+	// Hash is the SHA-256 of the model's compact JSON with Hash itself empty,
+	// written by Save and checked by Load. Empty in models never saved by a
+	// version that sets it.
+	Hash string `json:"hash,omitempty"`
+}
+
+// Range is what training saw for one feature. Lo and Hi are meaningless when
+// Seen is 0 (every training value was missing).
+type Range struct {
+	Lo      float64 `json:"lo"`
+	Hi      float64 `json:"hi"`
+	Seen    int     `json:"seen"`
+	Missing int     `json:"missing"`
+}
+
+// Provenance describes the fit that produced a model.
+type Provenance struct {
+	Rows      int    `json:"rows"`       // rows passed to Fit
+	TrainRows int    `json:"train_rows"` // rows that grew trees (Rows minus the early-stopping hold-out)
+	DataHash  string `json:"data_hash"`  // order-independent fingerprint of every (x, y) row; see DataHash
+	// Sketch is the bottom-k of the distinct row hashes (hex), sorted. A row
+	// whose hash is at most the largest entry is in the training data exactly
+	// when its hash is listed, which makes Overlap's estimate unbiased.
+	Sketch []string `json:"sketch,omitempty"`
+	Params Params   `json:"params"`
 }
 
 // rawScores returns the accumulated per-class score (base + every tree).
@@ -210,11 +247,32 @@ func (m *Model) Importance() []float64 {
 func (m *Model) TreeCount() int { return len(m.Rounds) * m.NumClass }
 
 // Save writes the model as indented JSON, so a retrain produces a readable
-// git diff rather than one changed line.
+// git diff rather than one changed line. It stamps the content hash (see
+// Sum) into the written copy; m itself is not modified.
 func (m *Model) Save(w io.Writer) error {
+	c := *m
+	sum, err := c.Sum()
+	if err != nil {
+		return err
+	}
+	c.Hash = sum
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", " ")
-	return enc.Encode(m)
+	return enc.Encode(&c)
+}
+
+// Sum returns the SHA-256 (hex) of the model's compact JSON encoding with the
+// Hash field empty. It identifies the model's content: two models with the
+// same Sum score every input identically. A model needs no Save to have one.
+func (m *Model) Sum() (string, error) {
+	c := *m
+	c.Hash = ""
+	b, err := json.Marshal(&c)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:]), nil
 }
 
 // SaveFile writes m to path (created/truncated), the file-based counterpart
@@ -250,6 +308,15 @@ func Load(r io.Reader) (*Model, error) {
 	if err := m.validate(); err != nil {
 		return nil, err
 	}
+	if m.Hash != "" {
+		sum, err := m.Sum()
+		if err != nil {
+			return nil, err
+		}
+		if sum != m.Hash {
+			return nil, fmt.Errorf("grove: model hash mismatch: file says %s, content is %s", m.Hash, sum)
+		}
+	}
 	return &m, nil
 }
 
@@ -271,6 +338,9 @@ func (m *Model) validate() error {
 	}
 	if m.NumFeature < 0 {
 		return fmt.Errorf("grove: num_feature %d < 0", m.NumFeature)
+	}
+	if m.Ranges != nil && len(m.Ranges) != m.NumFeature {
+		return fmt.Errorf("grove: ranges has %d entries, want num_feature %d", len(m.Ranges), m.NumFeature)
 	}
 	for r, round := range m.Rounds {
 		if len(round) != m.NumClass {
