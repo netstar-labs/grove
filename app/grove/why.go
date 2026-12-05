@@ -80,10 +80,10 @@ func why(args []string) error {
 	cut := fs.Float64("cut", 0, "binary decision cut on P(class 1) (default 0.5)")
 	marginF := fs.String("margin", "", "binary decision cut as a log-odds margin, exact (overrides -cut; tune prints it)")
 	top := fs.Int("top", 8, "how many contributions and flips to list")
-	method := fs.String("method", "saabas", "how to split the score: saabas (path attribution, fast) or shap (Shapley values, fair to features deep in the trees)")
+	method := fs.String("method", "shap", "how to split the score: shap (Shapley values, a fair division) or saabas (path attribution, faster; favours features split near the roots)")
 	fs.Parse(args)
 	if *method != "saabas" && *method != "shap" {
-		return fmt.Errorf("-method %q: want saabas or shap", *method)
+		return fmt.Errorf("-method %q: want shap or saabas", *method)
 	}
 	m, header, rows, cols, err := whyInput(*modelPath, *in)
 	if err != nil {

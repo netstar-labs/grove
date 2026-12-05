@@ -139,7 +139,7 @@ Why a row scored as it did (a binary model over `age`, `ips`, classes
 curl -s localhost:8080/predict -d '{"features":[[50,30],[5000,30],[50,null]],"assess":true}'
 # → {..., "status":["determined","outsideScope","determined"]}
 
-curl -s localhost:8080/why -d '{"features":[[50,null]]}'
+curl -s localhost:8080/why -d '{"features":[[50,null]],"method":"saabas"}'
 # → {"rows":[{"class":0,"label":"benign","probabilities":[0.2416],"status":"determined",
 #     "explanation":{"method":"saabas","class":0,"raw":-1.1437,"bias":-2.4331,
 #       "contribs":[{"feature":0,"name":"age","value":50,"delta":2.9956},
@@ -149,8 +149,8 @@ curl -s localhost:8080/why -d '{"features":[[50,null]]}'
 #              {"name":"ips","value":null,"fills":[{"lo":20.5,"hi":"+Inf","to":1,"label":"bad",...}],
 #               "distance":null,...}]}]}
 
-# the same contributions as Shapley values (TreeSHAP): same bias and total, a fair split
-curl -s localhost:8080/why -d '{"features":[[50,null]],"method":"shap"}'
+# without "method", the default: the same row as Shapley values (TreeSHAP), same bias and total, a fair split
+curl -s localhost:8080/why -d '{"features":[[50,null]]}'
 # → "explanation":{"method":"shap", the same raw and bias, each delta a Shapley value}
 
 curl -s localhost:8080/sweep -d '{"row":[50,30],"feature_name":"ips"}'

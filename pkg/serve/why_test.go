@@ -360,7 +360,7 @@ func TestWhyMatchesLibrary(t *testing.T) {
 	for i, margin := range []float64{0, -1.5, 2} {
 		var wr WhyResponse
 		body := map[string]any{"features": rows(X), "margin": margin}
-		want := []string{"saabas", "shap", "saabas"}[i]
+		want := []string{"shap", "saabas", "shap"}[i]
 		if i > 0 {
 			body["method"] = want
 		}
@@ -447,10 +447,11 @@ func TestWhyOtherObjectives(t *testing.T) {
 	if c := checkWhy(t, "multiclass", m, probe, 0, wr); c.contribs == 0 || c.downs+c.ups == 0 {
 		t.Errorf("multiclass fixture exercises too little: %+v", c)
 	}
+	wantMethod(t, "multiclass", wr, "shap")
 	var ws WhyResponse
-	mustCall(t, h, "/why", map[string]any{"features": rows(probe), "method": "shap"}, &ws)
-	checkWhy(t, "multiclass shap", m, probe, 0, ws)
-	wantMethod(t, "multiclass", ws, "shap")
+	mustCall(t, h, "/why", map[string]any{"features": rows(probe), "method": "saabas"}, &ws)
+	checkWhy(t, "multiclass saabas", m, probe, 0, ws)
+	wantMethod(t, "multiclass", ws, "saabas")
 	explained := map[int]bool{}
 	for _, r := range wr.Rows {
 		explained[r.Explanation.Class] = true
@@ -466,10 +467,11 @@ func TestWhyOtherObjectives(t *testing.T) {
 	wr = WhyResponse{}
 	mustCall(t, h, "/why", map[string]any{"features": rows(probe)}, &wr)
 	checkWhy(t, "regression", m, probe, 0, wr)
-	wr = WhyResponse{}
-	mustCall(t, h, "/why", map[string]any{"features": rows(probe), "method": "shap"}, &wr)
-	checkWhy(t, "regression shap", m, probe, 0, wr)
 	wantMethod(t, "regression", wr, "shap")
+	wr = WhyResponse{}
+	mustCall(t, h, "/why", map[string]any{"features": rows(probe), "method": "saabas"}, &wr)
+	checkWhy(t, "regression saabas", m, probe, 0, wr)
+	wantMethod(t, "regression", wr, "saabas")
 	if code, body := send(t, h, "/counterfactual", map[string]any{"row": rows(probe)[0]}); code != 400 || !strings.Contains(string(body), "regression") {
 		t.Errorf("counterfactual on a regression model: %d %s, want 400", code, body)
 	}
@@ -683,7 +685,7 @@ func TestWhyErrors(t *testing.T) {
 		{"/why", map[string]any{"features": [][]float64{row, {1, 2}}}, "row 1 has 2 features, model needs 3"},
 		{"/why", map[string]any{"features": [][]float64{}}, "no rows"},
 		{"/why", map[string]any{"features": tooMany}, "at most 3333 per request"},
-		{"/why", map[string]any{"features": [][]float64{row}, "method": "lime"}, "want saabas or shap"},
+		{"/why", map[string]any{"features": [][]float64{row}, "method": "lime"}, "want shap or saabas"},
 		{"/sweep", map[string]any{"row": row}, "give feature or feature_name"},
 		{"/sweep", map[string]any{"row": row, "feature_name": "zz"}, "no feature named"},
 		{"/sweep", map[string]any{"row": row, "feature_name": "f1"}, "no feature named"}, // the model has names

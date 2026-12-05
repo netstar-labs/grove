@@ -150,8 +150,8 @@ func TestWhyCommandErrors(t *testing.T) {
 	}
 }
 
-// why prints the contributions of the method asked for: Explain's by default,
-// SHAP's with -method shap, each line as the library computes it.
+// why prints the contributions of the method asked for: SHAP's by default,
+// Explain's with -method saabas, each line as the library computes it.
 func TestWhyMethod(t *testing.T) {
 	dir, model := whyFixture(t)
 	review := filepath.Join(dir, "review.csv")
@@ -172,9 +172,9 @@ func TestWhyMethod(t *testing.T) {
 			t.Fatal(err)
 		}
 		x, _ := featuresMissing(rows[0], cols)
-		explain, head := m.Explain, "why (log-odds of benign: "
-		if method == "shap" {
-			explain, head = m.SHAP, "why (Shapley values, log-odds of benign: "
+		explain, head := m.SHAP, "why (Shapley values, log-odds of benign: "
+		if method == "saabas" {
+			explain, head = m.Explain, "why (log-odds of benign: "
 		}
 		e, _ := explain(x, 0)
 		if want := fmt.Sprintf("%sbias %s, total %s):\n", head, fmtSigned(e.Bias), fmtSigned(e.Raw)); !strings.Contains(out, want) {
@@ -185,14 +185,14 @@ func TestWhyMethod(t *testing.T) {
 				t.Errorf("method %q: output lacks %q:\n%s", method, want, out)
 			}
 		}
-		if s, _ := m.SHAP(x, 0); method != "shap" && fmt.Sprint(s.Contribs) != fmt.Sprint(e.Contribs) {
+		if s, _ := m.Explain(x, 0); method != "saabas" && fmt.Sprint(s.Contribs) != fmt.Sprint(e.Contribs) {
 			differ++ // the two methods disagree here, so the test can tell them apart
 		}
 	}
 	if differ == 0 {
 		t.Error("fixture: Saabas and SHAP agree on this row")
 	}
-	if _, err := capture(t, func() error { return why([]string{"-model", model, "-in", review, "-method", "lime"}) }); err == nil || !strings.Contains(err.Error(), "want saabas or shap") {
+	if _, err := capture(t, func() error { return why([]string{"-model", model, "-in", review, "-method", "lime"}) }); err == nil || !strings.Contains(err.Error(), "want shap or saabas") {
 		t.Errorf("-method lime: %v", err)
 	}
 }

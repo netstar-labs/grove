@@ -230,8 +230,8 @@ const maxWhyWork = 10000
 // 10000 / NumFeature rows.
 type WhyRequest struct {
 	Features Matrix `json:"features"`
-	// Method splits the score: "saabas" (the default; the path attribution,
-	// fast) or "shap" (Shapley values, path-dependent TreeSHAP).
+	// Method splits the score: "shap" (the default; Shapley values,
+	// path-dependent TreeSHAP) or "saabas" (the path attribution, faster).
 	Method string `json:"method,omitempty"`
 	Decision
 }
@@ -277,9 +277,9 @@ type IssueOut struct {
 // score is the log-odds of class 1 for Binary (so class is 0 there, whatever
 // the decided class), the decided class's softmax input for Multiclass, and
 // the value for Regression (class 0, meaningless). Method says how it was
-// split: saabas (the path attribution) or shap (Shapley values).
+// split: shap (Shapley values) or saabas (the path attribution).
 type Explanation struct {
-	Method   string         `json:"method"` // saabas or shap
+	Method   string         `json:"method"` // shap or saabas
 	Class    int            `json:"class"`
 	Raw      float64        `json:"raw"`
 	Bias     float64        `json:"bias"`
@@ -340,13 +340,13 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 	if err := checkRows(m, req.Features); err != nil {
 		return WhyResponse{}, err
 	}
-	explain, method := m.Explain, "saabas"
+	explain, method := m.SHAP, "shap"
 	switch req.Method {
-	case "", "saabas":
-	case "shap":
-		explain, method = m.SHAP, "shap"
+	case "", "shap":
+	case "saabas":
+		explain, method = m.Explain, "saabas"
 	default:
-		return WhyResponse{}, badInput("method %q: want saabas or shap", req.Method)
+		return WhyResponse{}, badInput("method %q: want shap or saabas", req.Method)
 	}
 	if limit := max(1, maxWhyWork/m.NumFeature); len(req.Features) > limit {
 		return WhyResponse{}, badInput("%d rows; at most %d per request for a %d-feature model (use /predict with assess for many rows)", len(req.Features), limit, m.NumFeature)

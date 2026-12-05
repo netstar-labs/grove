@@ -9,7 +9,7 @@ minimal flips), applied to a tree ensemble.
 | Question | Library | CLI | Exact? |
 |---|---|---|---|
 | Can the model speak to this input at all? | `Assess`, `PredictChecked` | `why` (status line), `predict -assess` | yes, by construction |
-| Which features moved this score? | `Explain`, `SHAP` | `why` (`-method shap`) | additive (to float rounding); `SHAP` gives exact Shapley values, `Explain` a faster path attribution |
+| Which features moved this score? | `SHAP`, `Explain` | `why` (`-method saabas` for `Explain`) | additive (to float rounding); `SHAP` gives exact Shapley values, `Explain` a faster path attribution |
 | How does the output change along one feature? | `Sweep` | `sweep` | yes |
 | What is the smallest change that flips the class? | `Flips` | `why` | yes, one feature at a time |
 | What is the cheapest change, to one or two features, that flips the class? | `Counterfactuals` | `counterfactual` | yes, inside the training range and the rules given |
@@ -29,7 +29,7 @@ and `grove_model_info`. Each reply carries the
 library's answer (`/why` lists only the features that have a flip, and takes at
 most 10000 / features rows a request); see
 [howto.md](howto.md#8-connectors--http--unix--mcp). `/why` and `grove_why` take
-`method`: `saabas` (the default) or `shap`.
+`method`: `shap` (the default) or `saabas`.
 
 ## Assess: determined, unresolved, outsideScope
 
@@ -58,7 +58,9 @@ affect this prediction.
 
 `Explain(x, class)` splits a raw score into a bias and one contribution per
 feature, and they add up: `Raw == Bias + sum(Delta)`, to float rounding (a
-difference of order 1e-15).
+difference of order 1e-15). It is what `why -method saabas` and `method:
+"saabas"` give; the default is `SHAP`, below, which splits the same score
+fairly.
 
 - The raw score is the log-odds of class 1 for Binary (pass class 0, whatever
   the decided class), the class's softmax input for Multiclass, and the
@@ -89,8 +91,8 @@ Saabas, a feature's credit does not depend on how deep the trees split on it,
 and two features that matter equally get equal credit. A missing value counts
 as known and follows the split's default direction, as in `Predict`.
 
-The same phishing row as in the counterfactual example, both ways (`grove why
--method shap`; the default is `saabas`):
+The same phishing row as in the counterfactual example, both ways (`grove why`, Shapley
+values by default, and `grove why -method saabas`):
 
 | feature | value | Saabas | SHAP |
 |---|---|---|---|
@@ -107,8 +109,9 @@ SHAP costs about the square of the depth times the leaves, per tree. On a
 50-feature model of 300 trees of depth 6 whose labels depend on 20 features,
 it takes 3.4 ms a row against 0.12 ms for `Explain`, about 28 times; with a
 two-feature signal the trees are smaller, 1.6 ms against 0.09 ms, about 17
-times. Use it when the numbers will be read by someone who needs the
-credit divided fairly, such as a reviewer or an outside party. Its "unknown"
+times. In `why` and `/why` the flips cost far more (about 40 ms a row), so
+SHAP is the default there; use `Explain` (`-method saabas`) where every
+fraction of a millisecond counts, or to see which paths the input took. Its "unknown"
 follows the training cover, not independent feature values (the
 interventional variant), so a feature correlated with another can share its
 credit.

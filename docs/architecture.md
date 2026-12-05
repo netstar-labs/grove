@@ -308,10 +308,12 @@ smaller additional win on top.
 - **Self-describing models cost size and a little fit time.** Covers,
   MissLearned flags, ranges, provenance and the hash make a saved model 27–47%
   larger (more for deep trees) and `Fit` 1–3% slower; prediction is unchanged.
-- **Saabas by default, Shapley on request.** `Explain` is exact, additive and
-  cheap, but a feature split near the root can be credited with effects it
-  shares with features below it. `SHAP` divides credit fairly for about 15 to
-  30 times the cost, and is what to show outside parties. It is path-dependent
+- **Shapley by default, Saabas on request.** `SHAP` divides credit fairly for
+  about 15 to 30 times the cost of `Explain`, which is still small beside the
+  flips `why` computes for each row (milliseconds against tens of
+  milliseconds). `Explain` is exact, additive and cheaper, but a feature split
+  near the root can be credited with effects it shares with features below it;
+  it stays available as `-method saabas`. It is path-dependent
   (unknown features follow the training cover), not interventional, which
   would need background data and cost more again.
 - **Two features, not more.** Counterfactuals are exact over one or two
