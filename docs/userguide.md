@@ -158,15 +158,25 @@ HTTP endpoints (the unix socket serves the same mux):
 
 | Method + path | Body / query | Returns |
 |---|---|---|
-| `POST /train` | `{params, features, labels, feature_names?, classes?, save?}` | model summary + importance |
-| `POST /predict` | `{features:[[...]]}` | `{classes,labels,probabilities}` or `{values}` (regression) |
+| `POST /train` | `{params, features, labels, feature_names?, classes?, save?}` | model summary, importance, hash |
+| `POST /predict` | `{features:[[...]], assess?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row |
+| `POST /why` | `{features:[[...]], margin? \| cut?}` | per row: prediction, `status` + `issues`, `explanation`, `flips` |
+| `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |
+| `POST /tune` | `{features, labels, metric?, fp_cost?, fn_cost?, min_precision?, bins?}` | `best` cut and exact `margin`, counts, `at_half`, `calibration`, `brier`, `overlap` |
 | `POST /save?name=` | — | `{saved}` |
 | `POST /load?name=` | — | model metadata (reloads from disk) |
-| `GET /model` | — | current model metadata |
+| `GET /model` | — | current model metadata: also `hash`, `ranges`, `provenance` |
 
 `params` mirrors the `Params` struct (fields by name). Model names must be plain
-base names — no path separators. MCP exposes the same operations as tools
-`grove_train` / `grove_predict` / `grove_save` / `grove_load` / `grove_model_info`.
+base names — no path separators. A missing feature value is sent as `null` in
+any `features` or `row`; replies write a missing value as `null` and an open end
+of a range as `"+Inf"` / `"-Inf"`. An error is a 400 when the request must
+change and a 409 when the server's state is the problem (no model loaded, or a
+model saved before the why tools, which has no ranges or covers; `/why` still
+answers for one, and lists what it cannot do in `notes`). See
+[why.md](why.md) for what each why tool answers. MCP exposes the same operations
+as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
+`grove_model_info` / `grove_why` / `grove_sweep` / `grove_tune`.
 
 ## Building
 

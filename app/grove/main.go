@@ -83,7 +83,7 @@ func usage() {
 }
 
 // serveCmd runs the HTTP and/or unix-socket connector: POST /train, /predict,
-// /save, /load and GET /model over the shared serve core.
+// /why, /sweep, /tune, /save, /load and GET /model over the shared serve core.
 func serveCmd(args []string) error {
 	fs := flagset("serve")
 	httpAddr := fs.String("http", "127.0.0.1:8080", "HTTP listen address (loopback by default — it has no auth; use :8080 to expose)")

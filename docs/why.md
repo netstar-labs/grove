@@ -16,6 +16,13 @@ minimal flips), applied to a tree ensemble.
 | Are these evaluation rows the training rows? | `Overlap` | `eval`, `tune` (warning line) | exact for every row it samples |
 | Which model is this, and what was it trained on? | `Sum`, `Provenance`, `Ranges` | `info` | yes |
 
+Over the network, `grove serve` answers the same questions at `POST /why`
+(assess, explain and flips per row), `POST /sweep`, `POST /tune`,
+`POST /predict` with `assess`, and `GET /model`; `grove mcp` has them as the
+tools `grove_why`, `grove_sweep` and `grove_tune`. Each reply carries the
+library's answer (`/why` lists only the features that have a flip); see
+[howto.md](howto.md#8-connectors--http--unix--mcp).
+
 ## Assess: determined, unresolved, outsideScope
 
 A tree ensemble always returns a number, even for an input it has no evidence

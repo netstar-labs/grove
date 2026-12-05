@@ -1,7 +1,8 @@
 // Package mcp is a minimal Model Context Protocol stdio server exposing grove to
-// AI agents: they can train a model from raw features, save/load it, and score
-// rows through the tools grove_train / grove_predict / grove_save / grove_load /
-// grove_model_info. It speaks newline-delimited JSON-RPC 2.0 over stdin/stdout
+// AI agents: they can train a model from raw features, save/load it, score rows,
+// and ask why a row scored as it did, through the tools grove_train /
+// grove_predict / grove_save / grove_load / grove_model_info / grove_why /
+// grove_sweep / grove_tune. It speaks newline-delimited JSON-RPC 2.0 over stdin/stdout
 // and is backed by the same serve.Server core as the HTTP/unix transport.
 package mcp
 
@@ -137,6 +138,12 @@ func (s *Server) callTool(req *rpcReq) rpcResp {
 		})
 	case "grove_model_info":
 		payload, err = s.core.Info()
+	case "grove_why":
+		payload, err = bind(call.Arguments, s.core.Why)
+	case "grove_sweep":
+		payload, err = bind(call.Arguments, s.core.Sweep)
+	case "grove_tune":
+		payload, err = bind(call.Arguments, s.core.Tune)
 	default:
 		return fail(req.ID, -32602, "unknown tool: "+call.Name)
 	}
@@ -144,8 +151,17 @@ func (s *Server) callTool(req *rpcReq) rpcResp {
 	if err != nil {
 		return result(req.ID, toolText(fmt.Sprintf("error: %v", err), true))
 	}
-	body, _ := json.Marshal(payload)
-	return result(req.ID, toolText(string(body), false))
+	return toolResult(req.ID, payload)
+}
+
+// toolResult wraps a payload as a tool result, or as a tool error if it
+// cannot be encoded: an agent must never get an empty success.
+func toolResult(id json.RawMessage, payload any) rpcResp {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return result(id, toolText(fmt.Sprintf("error: encoding the result: %v", err), true))
+	}
+	return result(id, toolText(string(body), false))
 }
 
 // bind unmarshals a tool's arguments into Req and calls the core method — the
@@ -175,14 +191,16 @@ func fail(id json.RawMessage, code int, msg string) rpcResp {
 }
 
 // tools is the advertised tool set. Schemas are intentionally light: features is
-// an array of numeric rows; params mirrors grove.Params.
+// an array of numeric rows, with null for a missing value; params mirrors
+// grove.Params. Results write a missing value as null and an open end of a
+// range as "+Inf" or "-Inf".
 var tools = []map[string]any{
 	{
 		"name":        "grove_train",
 		"description": "Train a grove model from raw feature rows and labels; makes it current and optionally saves it.",
 		"inputSchema": obj(map[string]any{
 			"params":        obj(nil),
-			"features":      arr(arr(num())),
+			"features":      rows(),
 			"labels":        arr(num()),
 			"feature_names": arr(str()),
 			"classes":       arr(str()),
@@ -191,8 +209,8 @@ var tools = []map[string]any{
 	},
 	{
 		"name":        "grove_predict",
-		"description": "Score feature rows with the current model; returns class labels/probabilities or regression values.",
-		"inputSchema": obj(map[string]any{"features": arr(arr(num()))}, "features"),
+		"description": "Score feature rows with the current model; returns class labels/probabilities or regression values. With assess, also each row's status: determined, unresolved (a feature the model reads is missing where training never saw it missing) or outsideScope (a value past the training range).",
+		"inputSchema": obj(map[string]any{"features": rows(), "assess": boolean()}, "features"),
 	},
 	{
 		"name":        "grove_save",
@@ -206,8 +224,28 @@ var tools = []map[string]any{
 	},
 	{
 		"name":        "grove_model_info",
-		"description": "Report the current model's objective, classes, tree count, and feature importance.",
+		"description": "Report the current model's objective, classes, tree count, feature importance, content hash, and what it was trained on (each feature's range and missing count; rows, data fingerprint, parameters).",
 		"inputSchema": obj(map[string]any{}),
+	},
+	{
+		"name": "grove_why",
+		"description": "Explain the current model's verdict on each row, for a dispute or review: the prediction; status (determined, unresolved, outsideScope) with the reasons; which features moved the score (contributions that add up exactly to the raw score: a path attribution, not Shapley); and the nearest single-feature changes that change the class. " +
+			"Binary decides class 1 when log-odds >= margin; give margin (exact, from grove_tune) or cut (a probability), default 0.5.",
+		"inputSchema": obj(map[string]any{"features": rows(), "margin": num(), "cut": num()}, "features"),
+	},
+	{
+		"name":        "grove_sweep",
+		"description": "Show exactly how the current model's output changes along one feature for one row, the other features fixed: every interval (lo, hi] with constant output, its class and score, and the missing-value regime. Name the feature by feature_name or index feature. margin/cut as for grove_why.",
+		"inputSchema": obj(map[string]any{"row": arr(nullableNum()), "feature": num(), "feature_name": str(), "margin": num(), "cut": num()}, "row"),
+	},
+	{
+		"name": "grove_tune",
+		"description": "Find the binary decision cut that maximizes a metric on labelled rows (labels 0/1), exactly: metric f1 (default), youden, accuracy, cost (fp_cost, fn_cost) or precision (max recall with precision >= min_precision). " +
+			"Returns the cut and its exact margin, counts at it and at 0.5, a calibration table (bins, default 10) with the Brier score, and whether the rows are training rows. Use rows the model was not trained on.",
+		"inputSchema": obj(map[string]any{
+			"features": rows(), "labels": arr(num()), "metric": str(),
+			"fp_cost": num(), "fn_cost": num(), "min_precision": num(), "bins": num(),
+		}, "features", "labels"),
 	},
 }
 
@@ -224,3 +262,6 @@ func obj(props map[string]any, required ...string) map[string]any {
 func arr(items any) map[string]any { return map[string]any{"type": "array", "items": items} }
 func num() map[string]any          { return map[string]any{"type": "number"} }
 func str() map[string]any          { return map[string]any{"type": "string"} }
+func boolean() map[string]any      { return map[string]any{"type": "boolean"} }
+func nullableNum() map[string]any  { return map[string]any{"type": []string{"number", "null"}} }
+func rows() map[string]any         { return arr(arr(nullableNum())) }

@@ -1,6 +1,7 @@
 // Package serve exposes grove over a network: receive raw feature data, train a
-// model, save/load it to a model directory, and score rows — returning a model
-// response. It holds one current model, swapped atomically under a lock. The
+// model, save/load it to a model directory, score rows, and answer why a row
+// scored as it did (why, sweep, tune; see why.go). A missing feature value is
+// sent as null. It holds one current model, swapped atomically under a lock. The
 // same core methods back both the HTTP handler (also mountable on a unix socket)
 // and the MCP server, so the three transports share one implementation.
 package serve
@@ -32,7 +33,7 @@ func New(dir string) *Server { return &Server{dir: dir} }
 // TrainRequest carries the raw training matrix and hyperparameters.
 type TrainRequest struct {
 	Params       grove.Params `json:"params"`   // objective, rounds, depth, …
-	Features     [][]float64  `json:"features"` // n×d row-major
+	Features     Matrix       `json:"features"` // n×d row-major; null is a missing value
 	Labels       []float64    `json:"labels"`   // n: 0/1, class index, or continuous
 	FeatureNames []string     `json:"feature_names,omitempty"`
 	Classes      []string     `json:"classes,omitempty"` // class-index → label
@@ -46,12 +47,15 @@ type TrainResponse struct {
 	Trees      int       `json:"trees"`
 	Classes    []string  `json:"classes,omitempty"`
 	Importance []float64 `json:"importance"`
+	Hash       string    `json:"hash"` // the model's content hash; pin it next to any cut tuned against it
 	Saved      string    `json:"saved,omitempty"`
 }
 
 // PredictRequest is a batch of feature rows to score with the current model.
+// With assess set, each row also gets its Assess status.
 type PredictRequest struct {
-	Features [][]float64 `json:"features"`
+	Features Matrix `json:"features"` // null is a missing value
+	Assess   bool   `json:"assess,omitempty"`
 }
 
 // PredictResponse holds classification or regression outputs (whichever fits
@@ -61,6 +65,7 @@ type PredictResponse struct {
 	Labels        []string    `json:"labels,omitempty"`        // predicted class label (if named)
 	Probabilities [][]float64 `json:"probabilities,omitempty"` // full distribution
 	Values        []float64   `json:"values,omitempty"`        // regression predictions
+	Status        []string    `json:"status,omitempty"`        // with assess: determined, unresolved or outsideScope
 }
 
 // ModelInfo describes the current (or just-loaded) model.
@@ -72,6 +77,12 @@ type ModelInfo struct {
 	Classes      []string  `json:"classes,omitempty"`
 	FeatureNames []string  `json:"feature_names,omitempty"`
 	Importance   []float64 `json:"importance"`
+	Hash         string    `json:"hash"`
+	// Ranges and Provenance are what training saw: each feature's range and
+	// missing count, and the rows, data fingerprint and parameters. Absent for
+	// a model saved before grove recorded them. The overlap sketch is omitted.
+	Ranges     []grove.Range     `json:"ranges,omitempty"`
+	Provenance *grove.Provenance `json:"provenance,omitempty"`
 }
 
 var errNoModel = errors.New("serve: no model loaded")
@@ -89,9 +100,13 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 
 	s.setModel(m)
 
+	hash, err := m.Sum()
+	if err != nil {
+		return TrainResponse{}, err
+	}
 	resp := TrainResponse{
 		Objective: m.Objective, NumClass: m.NumClass, Trees: m.TreeCount(),
-		Classes: m.Classes, Importance: m.Importance(),
+		Classes: m.Classes, Importance: m.Importance(), Hash: hash,
 	}
 	if req.Save != "" {
 		if err := s.persist(req.Save, m); err != nil {
@@ -109,6 +124,16 @@ func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
 		return PredictResponse{}, errNoModel
 	}
 	var resp PredictResponse
+	if req.Assess {
+		resp.Status = make([]string, len(req.Features))
+		for i, x := range req.Features {
+			a, err := m.Assess(x)
+			if err != nil {
+				return PredictResponse{}, err
+			}
+			resp.Status[i] = a.Status.String()
+		}
+	}
 	if m.Objective == grove.Regression {
 		resp.Values = make([]float64, len(req.Features))
 		for i, x := range req.Features {
@@ -154,7 +179,7 @@ func (s *Server) Load(name string) (ModelInfo, error) {
 		return ModelInfo{}, err
 	}
 	s.setModel(m)
-	return info(m), nil
+	return info(m)
 }
 
 // Info returns metadata about the current model.
@@ -163,7 +188,7 @@ func (s *Server) Info() (ModelInfo, error) {
 	if m == nil {
 		return ModelInfo{}, errNoModel
 	}
-	return info(m), nil
+	return info(m)
 }
 
 func (s *Server) current() *grove.Model {
@@ -178,12 +203,22 @@ func (s *Server) setModel(m *grove.Model) {
 	s.mu.Unlock()
 }
 
-func info(m *grove.Model) ModelInfo {
-	return ModelInfo{
+func info(m *grove.Model) (ModelInfo, error) {
+	hash, err := m.Sum()
+	if err != nil {
+		return ModelInfo{}, err
+	}
+	mi := ModelInfo{
 		Objective: m.Objective, NumClass: m.NumClass, NumFeature: m.NumFeature,
 		Trees: m.TreeCount(), Classes: m.Classes, FeatureNames: m.FeatureNames,
-		Importance: m.Importance(),
+		Importance: m.Importance(), Hash: hash, Ranges: m.Ranges,
 	}
+	if m.Provenance != nil {
+		pv := *m.Provenance
+		pv.Sketch = nil
+		mi.Provenance = &pv
+	}
+	return mi, nil
 }
 
 // persist writes m to dir/<safe name>.json.
@@ -220,7 +255,10 @@ func (s *Server) path(name string) (string, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /train", post(s.Train, http.StatusBadRequest))
-	mux.HandleFunc("POST /predict", post(s.Predict, http.StatusConflict))
+	mux.HandleFunc("POST /predict", post(s.Predict, http.StatusBadRequest))
+	mux.HandleFunc("POST /why", post(s.Why, http.StatusBadRequest))
+	mux.HandleFunc("POST /sweep", post(s.Sweep, http.StatusBadRequest))
+	mux.HandleFunc("POST /tune", post(s.Tune, http.StatusBadRequest))
 	mux.HandleFunc("POST /save", s.hSave)
 	mux.HandleFunc("POST /load", s.hLoad)
 	mux.HandleFunc("GET /model", s.hInfo)
@@ -228,7 +266,9 @@ func (s *Server) Handler() http.Handler {
 }
 
 // post decodes a JSON body of type Req, calls a core method, and writes its
-// response — the shared shape of the body-taking handlers.
+// response — the shared shape of the body-taking handlers. An error is a 409
+// when it is the server's state (no model, or a model too old for the tool),
+// a 400 when it is the request's, and errCode otherwise.
 func post[Req, Resp any](fn func(Req) (Resp, error), errCode int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req Req
@@ -237,11 +277,22 @@ func post[Req, Resp any](fn func(Req) (Resp, error), errCode int) http.HandlerFu
 		}
 		resp, err := fn(req)
 		if err != nil {
-			writeErr(w, errCode, err)
+			writeErr(w, statusOf(err, errCode), err)
 			return
 		}
 		writeJSON(w, resp)
 	}
+}
+
+func statusOf(err error, def int) int {
+	switch {
+	case errors.Is(err, errNoModel), errors.Is(err, grove.ErrNoSchema),
+		errors.Is(err, grove.ErrNoCover), errors.Is(err, grove.ErrNoProvenance):
+		return http.StatusConflict
+	case errors.Is(err, errBadInput):
+		return http.StatusBadRequest
+	}
+	return def
 }
 
 func (s *Server) hSave(w http.ResponseWriter, r *http.Request) {
@@ -292,9 +343,16 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// writeJSON writes v, or a 500 if it cannot be encoded: the client must never
+// get a 200 with an empty body.
 func writeJSON(w http.ResponseWriter, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(append(b, '\n'))
 }
 
 func writeErr(w http.ResponseWriter, code int, err error) {

@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"math/rand"
 	"strings"
 	"testing"
@@ -69,8 +70,8 @@ func TestMCPFlow(t *testing.T) {
 	if m, _ := resps[0].Result.(map[string]any); m["protocolVersion"] == nil {
 		t.Errorf("initialize missing protocolVersion: %v", resps[0].Result)
 	}
-	// tools/list — 5 tools
-	if m, _ := resps[1].Result.(map[string]any); len(m["tools"].([]any)) != 5 {
+	// tools/list — 8 tools
+	if m, _ := resps[1].Result.(map[string]any); len(m["tools"].([]any)) != 8 {
 		t.Errorf("tools/list = %v", resps[1].Result)
 	}
 	// train — content text mentions trees
@@ -167,4 +168,100 @@ func toolResultText(t *testing.T, r rpcResp) string {
 	}
 	content := m["content"].([]any)
 	return content[0].(map[string]any)["text"].(string)
+}
+
+// The why tools over MCP: a missing value goes in as null and comes back as
+// null, open ends come back as "+Inf"/"-Inf", and a bad call is a tool error,
+// not a protocol error.
+func TestMCPWhyTools(t *testing.T) {
+	rng := rand.New(rand.NewSource(3))
+	const n = 600
+	X := make([]any, n)
+	y := make([]float64, n)
+	for i := range X {
+		a, b := rng.Float64(), rng.Float64()
+		if a > 0.5 && b > 0.3 {
+			y[i] = 1
+		}
+		if i%10 == 0 {
+			X[i] = []any{a, nil}
+		} else {
+			X[i] = []any{a, b}
+		}
+	}
+	tool := func(id int, name string, args map[string]any) string {
+		return req(id, "tools/call", map[string]any{"name": name, "arguments": args})
+	}
+	stream := strings.Join([]string{
+		tool(1, "grove_train", map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 30, "MaxDepth": 3}, "features": X, "labels": y, "feature_names": []string{"a", "b"}}),
+		tool(2, "grove_why", map[string]any{"features": []any{[]any{0.9, nil}, []any{5.0, 0.9}}, "cut": 0.5}),
+		tool(3, "grove_sweep", map[string]any{"row": []any{0.9, 0.9}, "feature_name": "a"}),
+		tool(4, "grove_tune", map[string]any{"features": X[:300], "labels": y[:300], "metric": "youden"}),
+		tool(5, "grove_predict", map[string]any{"features": []any{[]any{0.9, 0.9}}, "assess": true}),
+		tool(6, "grove_sweep", map[string]any{"row": []any{0.9, 0.9}}),
+		tool(7, "grove_model_info", map[string]any{}),
+	}, "\n")
+	var out bytes.Buffer
+	if err := New(t.TempDir()).Serve(strings.NewReader(stream), &out); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var resps []rpcResp
+	for dec.More() {
+		var r rpcResp
+		if err := dec.Decode(&r); err != nil {
+			t.Fatal(err)
+		}
+		resps = append(resps, r)
+	}
+	if len(resps) != 7 {
+		t.Fatalf("got %d responses, want 7", len(resps))
+	}
+	parse := func(i int) map[string]any {
+		var v map[string]any
+		if err := json.Unmarshal([]byte(toolResultText(t, resps[i])), &v); err != nil {
+			t.Fatalf("response %d is not JSON: %v", i+1, err)
+		}
+		return v
+	}
+
+	why := parse(1)["rows"].([]any)
+	r0, r1 := why[0].(map[string]any), why[1].(map[string]any)
+	if r1["status"] != "outsideScope" || r0["explanation"] == nil {
+		t.Errorf("why rows: %v / %v", r0, r1)
+	}
+	for _, c := range r0["explanation"].(map[string]any)["contribs"].([]any) {
+		if c := c.(map[string]any); c["name"] == "b" && c["value"] != nil {
+			t.Errorf("missing b came back as %v, want null", c["value"])
+		}
+	}
+
+	regs := parse(2)["regimes"].([]any)
+	if regs[0].(map[string]any)["lo"] != "-Inf" {
+		t.Errorf("sweep first regime %v", regs[0])
+	}
+
+	tune := parse(3)
+	if best := tune["best"].(map[string]any); best["metric"] != "youden" || tune["overlap"] == nil {
+		t.Errorf("tune: %v", tune)
+	}
+
+	if st := parse(4)["status"].([]any); len(st) != 1 || st[0] != "determined" {
+		t.Errorf("predict assess: %v", st)
+	}
+
+	if m, _ := resps[5].Result.(map[string]any); m["isError"] != true || resps[5].Error != nil {
+		t.Errorf("sweep with no feature should be a tool error: %+v", resps[5])
+	}
+
+	if info := parse(6); info["hash"] == "" || info["ranges"] == nil || info["provenance"] == nil {
+		t.Errorf("model info: %v", info)
+	}
+}
+
+func TestToolResultUnencodable(t *testing.T) {
+	r := toolResult(json.RawMessage(`1`), map[string]float64{"v": math.NaN()})
+	if m, _ := r.Result.(map[string]any); m["isError"] != true {
+		t.Errorf("an unencodable payload should be a tool error: %+v", r)
+	}
 }

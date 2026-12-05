@@ -125,11 +125,54 @@ curl -s -XPOST 'localhost:8080/load?name=demo'
 curl -s localhost:8080/predict -d '{"features":[[0.9,0.2]]}'
 # → {"classes":[2],"labels":["high"],"probabilities":[[...]]}
 
-curl -s localhost:8080/model     # metadata: objective, classes, trees, importance
+curl -s localhost:8080/model     # metadata: objective, classes, trees, importance, hash, ranges, provenance
 ```
 
-Endpoints: `POST /train`, `POST /predict`, `POST /save?name=`, `POST /load?name=`,
-`GET /model`. Model names must be plain base names (no path separators).
+A missing value is `null`, in training rows and in rows to score. Without it
+there is no way to send one: JSON has no NaN.
+
+Why a row scored as it did (a binary model over `age`, `ips`, classes
+`["benign","bad"]`; [why.md](why.md) explains each part):
+
+```sh
+curl -s localhost:8080/predict -d '{"features":[[50,30],[5000,30],[50,null]],"assess":true}'
+# → {..., "status":["determined","outsideScope","determined"]}
+
+curl -s localhost:8080/why -d '{"features":[[50,null]]}'
+# → {"rows":[{"class":0,"label":"benign","probabilities":[0.2416],"status":"determined",
+#     "explanation":{"class":0,"raw":-1.1437,"bias":-2.4331,
+#       "contribs":[{"feature":0,"name":"age","value":50,"delta":2.9956},
+#                   {"feature":1,"name":"ips","value":null,"delta":-1.7061}]},
+#     "flips":[{"name":"age","value":50,"down":{"lo":41.5,"hi":46.5,"to":1,"label":"bad",...},
+#               "missing":1,"missing_label":"bad","distance":0.0035,...},
+#              {"name":"ips","value":null,"fills":[{"lo":20.5,"hi":"+Inf","to":1,"label":"bad",...}],
+#               "distance":null,...}]}]}
+
+curl -s localhost:8080/sweep -d '{"row":[50,30],"feature_name":"ips"}'
+# → {"feature":1,"name":"ips","value":30,"current":9,
+#    "regimes":[{"lo":"-Inf","hi":4.5,"class":0,...}, ..., {"lo":21.5,"hi":"+Inf","class":1,...},
+#               {"lo":null,"hi":null,"missing":true,"class":0,...}]}
+
+curl -s localhost:8080/tune -d '{"features":[...held-out rows...],"labels":[...],"metric":"f1"}'
+# → {"overlap":{"same_data":false,"rows":600,"sampled":86,"found":8,...},
+#    "best":{"metric":"f1","cut":0.5578,"margin":0.2323,"margin_lo":-1.8226,"margin_hi":2.2872,
+#            "cut_exact":true,"value":0.8364,"confusion":{"tp":46,"fp":0,"tn":536,"fn":18,...}},
+#    "at_half":{...}, "brier":0.0292, "calibration":[...]}
+
+# then decide at the tuned cut, exactly
+curl -s localhost:8080/why -d '{"features":[[50,null]],"margin":0.2323055764813753}'
+```
+
+`margin` is the binary decision threshold on the log-odds; `cut` is the same as
+a probability (give one, not both; neither means 0.5). Pass `tune`'s `margin`
+rather than its rounded `cut`. Pin the model's `hash` next to any cut you keep:
+a retrained model needs a new one.
+
+Endpoints: `POST /train`, `POST /predict`, `POST /why`, `POST /sweep`,
+`POST /tune`, `POST /save?name=`, `POST /load?name=`, `GET /model`. Model names
+must be plain base names (no path separators). Errors are a 400 when the request
+must change and a 409 when the server's state is the problem: no model loaded,
+or a model too old for the tool asked.
 
 ### MCP (for AI agents)
 
@@ -138,8 +181,10 @@ grove mcp -dir models
 ```
 
 Newline-delimited JSON-RPC 2.0 on stdin/stdout, tools: `grove_train`,
-`grove_predict`, `grove_save`, `grove_load`, `grove_model_info`. Arguments mirror
-the HTTP request bodies; results come back as a JSON text content block.
+`grove_predict`, `grove_save`, `grove_load`, `grove_model_info`, `grove_why`,
+`grove_sweep`, `grove_tune`. Arguments mirror the HTTP request bodies; results
+come back as a JSON text content block, and an error as a tool result with
+`isError` set.
 
 ## 9. Scale — how big before this stops fitting in memory
 
