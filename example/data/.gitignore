@@ -4,3 +4,6 @@ models/
 log-*.json
 pred.json
 trading/*.json
+fraud/*.json
+fraud/rows-*.csv
+fraud/test-now.csv

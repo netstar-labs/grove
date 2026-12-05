@@ -40,8 +40,8 @@ func TestCommittedFilesMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 18 {
-		t.Errorf("checked %d files, want 18", n)
+	if n != 22 {
+		t.Errorf("checked %d files, want 22", n)
 	}
 }
 
@@ -112,5 +112,33 @@ func TestTradeRules(t *testing.T) {
 		if got := tradeSignal(c.rsi, c.sup, c.res); got != c.want {
 			t.Errorf("tradeSignal%+v = %v", c, got)
 		}
+	}
+}
+
+// Every card's purchases are in one fraud file, and about one purchase in 35
+// is fraud, as the README says.
+func TestFraudSplit(t *testing.T) {
+	files := map[string]string{}
+	fraud(files)
+	seen := map[string]string{}
+	var rows, frauds int
+	for _, name := range []string{"train", "calib", "test"} {
+		for _, line := range strings.Split(strings.TrimSpace(files["fraud/"+name+".csv"]), "\n")[1:] {
+			card := strings.SplitN(line, "/", 2)[0]
+			if f, ok := seen[card]; ok && f != name {
+				t.Fatalf("card %s is in %s and %s", card, f, name)
+			}
+			seen[card] = name
+			rows++
+			if strings.HasSuffix(line, ",yes") {
+				frauds++
+			}
+		}
+	}
+	if len(seen) != fraudCards {
+		t.Errorf("%d cards, want %d", len(seen), fraudCards)
+	}
+	if ratio := float64(rows) / float64(frauds); ratio < 34.5 || ratio > 36.5 {
+		t.Errorf("one purchase in %.1f is fraud; the README says one in 35", ratio)
 	}
 }
