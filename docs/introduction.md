@@ -28,6 +28,17 @@ carry the same static binary either way.
 shrug. A boosted forest is usually a black box; grove keeps the lights on,
 because a score you can't explain is a score you can't trust.
 
+**Down to the single verdict.** Point at one record and ask *why*. grove walks
+the exact paths that record took and tells you whether the wood had ever seen
+anything like it — or was guessing past the edge of its data. It splits the
+score into what each feature pushed, and the pushes add up to the score. It lays out, exactly,
+how the verdict moves as one feature slides, and names the nearest change that
+would have flipped it. Ask it where to draw the line, and it finds the best cut
+on your held-out rows exactly — and calls you out if those rows were training
+data all along. Every model carries a hash and a record of what it grew from,
+so "which model said this?" is a fact, not a memory. From the command line, over
+HTTP, or to an agent over MCP.
+
 **It picks its fights.** grove is small on purpose. It trades the last point of
 accuracy and the last microsecond for legibility and reproducible, seeded fits.
 Training over a billion rows across a cluster? Go call the C++ giants. A few dozen

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build/test — the full test gauntlet for grove. Standalone module, so GOWORK=off.
 # Runs formatting, vet, build, race tests, a fuzz smoke on the parsing/model
-# surfaces, and the runnable validation harness (which recovers a known decision
+# surfaces and the connectors, and the runnable validation harness (which recovers a known decision
 # boundary and exits non-zero on regression).
 #
 #   build/test            # full run
@@ -29,6 +29,8 @@ echo "== fuzz smoke (${FUZZTIME} each) =="
 go test -run '^$' -fuzz FuzzFit -fuzztime "$FUZZTIME" .
 go test -run '^$' -fuzz FuzzLoadPredict -fuzztime "$FUZZTIME" .
 go test -run '^$' -fuzz FuzzFeatures -fuzztime "$FUZZTIME" ./app/grove
+go test -run '^$' -fuzz FuzzWhyBody -fuzztime "$FUZZTIME" ./pkg/serve # no panic, no 500
+go test -run '^$' -fuzz FuzzServe -fuzztime "$FUZZTIME" ./pkg/mcp     # no panic behind withRecover
 
 echo "== validation harness (known-boundary recovery) =="
 go run ./example/validate

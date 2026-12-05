@@ -18,18 +18,37 @@ model fit offline drops onto any host — including a locked-down, no-outbound b
 feature extractor produces a CSV of numeric features per record, grove turns that
 into a classifier, and the trained model scores new records inline — beside, or in
 place of, a hand-written rule score. The CSV/CLI path is classification; regression
-is available through the library and the connectors.
+is available through the library and the connectors. When a verdict is
+challenged, by a site owner, a reviewer or an auditor, the same model answers
+for it: whether it had evidence, what drove the score, and what would have
+changed it.
 
 **What you get.**
 - Binary (logistic), multiclass (softmax), and regression (squared-error) objectives.
 - Early stopping, missing-value handling, and HTTP/unix/MCP connectors.
 - Histogram-based training that's fast enough for corpora that fit in memory.
-- A JSON model you can serialize, embed, diff, and read.
+- A JSON model you can serialize, embed, diff, and read. It carries a content
+  hash that loading verifies, and a record of what it was trained on (rows, data
+  fingerprint, parameters, each feature's range), so "which model made this
+  call?" has a checkable answer.
 - **Interpretability by default** — per-feature gain importance, so every model
   can answer "what did you actually use?"
+- **Answers for one verdict.** For any input: whether the model can speak to it
+  at all (inside the training data, or an extrapolation it should not be
+  trusted on); which features moved its score, adding up to the score; the exact
+  output along any one feature; and the nearest single-feature change that
+  would flip the class.
+- **Threshold setting you can defend.** The exact best cut for f1, cost or a
+  precision floor on held-out rows, the counts at it, a calibration table, and
+  a warning when the "held-out" rows are training rows.
+- All of it from the CLI (`why`, `sweep`, `tune`, `info`), over HTTP, and to AI
+  agents over MCP.
 - Reproducibility — a seeded fit is bit-for-bit repeatable.
 
 **What it is not.** Not a distributed trainer, not a GPU engine, not a kitchen
 sink of objectives and callbacks. For billions of rows or leaderboard-chasing
 accuracy, use the C++ giants. For a few dozen features scored inline with no
-dependencies, grove is the right-sized tool.
+dependencies, grove is the right-sized tool. Its explanations are a fast path
+attribution, not Shapley values, and its "what would flip it" searches one
+feature at a time, not combinations; see [why.md](why.md) for each tool's
+exactness and limits.

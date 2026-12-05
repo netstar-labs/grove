@@ -3,7 +3,9 @@
 grove is a flat library at the repo root (`package grove`), a thin CLI under
 `app/grove`, and two connector sub-packages (`pkg/serve` for HTTP/unix, `pkg/mcp`
 for MCP). The root is one concern per file. This doc walks the pipeline from raw
-features to a scored prediction.
+features to a scored prediction, then the layer that explains a prediction
+(`why.go`, `tune.go`, `provenance.go`) and the connectors that carry it all over
+a network.
 
 ## Data flow
 
@@ -20,7 +22,14 @@ y []float64 ──────────────────────�
             buildTree(bt, edges, g, h, idx) ─▶ tree    (histogram split finding)
             raw[i][c] += tree.predict(X[i])            (add the correction)
                               │
-        Model{Base, Rounds:[][]tree} ─▶ Predict / PredictClass / PredictValue / Importance
+        finite check (no NaN/Inf base or leaf, else Fit errors)
+        newRanges, newProvenance (training range per feature; rows, data hash, sketch, params)
+                              │
+        Model{Base, Rounds:[][]tree, Ranges, Provenance}
+              ├─▶ Predict / PredictClass / PredictValue / Importance
+              ├─▶ Assess / Explain / Sweep / Flips            (why.go: one input)
+              ├─▶ TuneCut / ConfusionAt / Calibration         (tune.go: a labelled set)
+              └─▶ Overlap / Sum                               (provenance.go, model.go)
 ```
 
 ## Binning (`bins.go`)
@@ -55,6 +64,15 @@ If no split clears the bar, the node becomes a leaf with the regularized optimal
 weight `−G/(H+λ)`, shrunk by the learning rate. The gain of each split is recorded
 on the node — that's what powers `Importance()`.
 
+Each node also records two facts the why layer needs. Its **cover** (`c`) is the
+hessian sum of the training rows that reached it, rounded to 6 significant
+digits to keep the file small; `Explain` weights subtrees by it. **MissLearned**
+(`ml`) says that at least one training row with the split feature missing reached
+the node, so its default direction was learned rather than assumed; `Assess`
+reads it. MissLearned is counted from the rows routed in the split loop, not
+read off the histogram: a subtracted histogram can leave a tiny nonzero residue
+in the missing bin when no missing row is there.
+
 **Histogram subtraction.** On a split, only the *smaller* child's histogram is
 built from its samples; the *larger* child's is derived by subtracting it from
 the parent's (`large = parent − small`). Since the smaller child holds ≤ half the
@@ -86,6 +104,95 @@ per round; one per round for binary), plus optional feature/class names.
 across the ensemble. Models serialize to compact JSON (`Save`/`Load`) — inspect
 them, embed them, diff them across retrains.
 
+A model also describes itself. `Ranges` holds each feature's training minimum,
+maximum, seen and missing counts (±Inf bounds are written as the strings
+`"+Inf"`/`"-Inf"`, since JSON has none). `Provenance` holds the row counts, the
+fit's `Params`, an order-independent `DataHash` of the training rows (SHA-256 of
+the sorted 64-bit row hashes and their count) and a **sketch**: the 256 smallest
+distinct row hashes. `Save` writes a SHA-256 content `hash` of the compact JSON
+(computed with the hash field empty), and `Load` refuses a file whose content no
+longer matches it; `Sum` computes it without saving. All of these fields are
+optional, so older models load and predict unchanged, and the format version
+stays 1.
+
+`Fit` refuses non-finite parameters and Regression labels, and checks the
+finished model: if any base score or leaf overflowed (finite labels near
+±1e308), it returns an error instead of a model that could not be saved or
+served.
+
+## Why this prediction (`why.go`, `tune.go`, `provenance.go`)
+
+Everything here reads the trees; nothing retrains or approximates. The decision
+threshold is a raw-score **margin** throughout (class 1 when the log-odds is at
+least the margin), so a cut tuned by `TuneCut` passes to `Sweep` and `Flips`
+exactly; `Margin(cut)` converts a probability.
+
+- **Assess** walks the path the input takes through every tree. A feature on
+  the path outside its training range makes the input OutsideScope; a missing
+  feature at a node without MissLearned makes it Unresolved; OutsideScope wins.
+  Features the paths never read cannot matter, so they are not checked.
+- **Explain** is the path attribution of Saabas. One backward pass over a
+  tree's node array gives every node's expected value (the cover-weighted mean
+  of its children; children always follow their parent in the array). Each step
+  of the input's path credits the split feature with the change in expected
+  value. The bias plus the contributions equals the raw score, to float
+  rounding.
+- **Sweep** collects every threshold any tree uses on one feature. Between two
+  adjacent thresholds every tree routes the input the same way, so scoring one
+  point per interval `(lo, hi]`, plus the missing case, gives the output along
+  that feature exactly. Neighbouring intervals with identical raw scores merge.
+- **Flips** sweeps each feature and reports the nearest interval each way whose
+  class differs, whether making the feature missing changes it, and (for a
+  missing value) every interval that would. It ranks by distance as a share of
+  the training range. One feature at a time: the smallest joint change is not
+  searched.
+- **TuneCut** sorts the raw scores once and walks the cut down through every
+  gap between distinct scores, the only places the counts change, keeping the
+  best interval for the metric (f1, youden, accuracy, cost, precision floor);
+  O(n log n), exact. `Calibration` bins probabilities and returns the Brier
+  score.
+- **Overlap** hashes each labelled row the same way as training and checks the
+  rows whose hash falls at or below the sketch's largest entry against the
+  sketch (every row, when training had fewer than 256 distinct rows): exact for
+  those, and an unbiased sample of the rest, because hashes are uniform. It also compares the whole set's `DataHash`.
+
+Cost, measured on a 50-feature, 300-round, depth-6 binary model: Assess about
+7 µs and Explain about 80 µs a row; one Sweep about 1.2 ms (one ensemble pass per
+interval); Flips, a Sweep per feature, about 40 ms a row. Prediction is
+unchanged at microseconds.
+
+## Connectors (`pkg/serve`, `pkg/mcp`)
+
+`serve.Server` holds one current model and its content hash under a read-write
+lock. The hash is computed once, before a model becomes current (or taken from
+the file `Load` just verified), because the model never changes afterwards; a
+`/train` that fails leaves the current model in place. Every request takes one
+snapshot of the model and works on it, so a concurrent `/train` or `/load`
+cannot tear a reply.
+
+One method per operation (`Train`, `Predict`, `Why`, `Sweep`, `Tune`, `Save`,
+`Load`, `Info`) backs both transports: an HTTP mux, also served on a unix socket,
+and the MCP stdio server, which binds each tool's JSON arguments to the same
+request types. The wire types carry what JSON cannot:
+
+- `Matrix` / `Row` decode a feature `null` as a missing value (NaN); plain
+  `[]float64` would read it as 0, silently. A body without `null` decodes on the
+  fast path.
+- `Labels` refuse a `null`: a label cannot be missing.
+- `Num` writes NaN as `null` and ±Inf as `"+Inf"` / `"-Inf"`, for missing values
+  and the open ends of regimes and cut intervals.
+
+A reply that still cannot be encoded is a 500 (HTTP) or a tool error (MCP),
+never an empty success. Errors map to 400 when the request must change and 409
+when no model is loaded or `/predict` asks to assess a model without ranges;
+`/why` on an older model answers what it can and lists the rest in `notes`.
+`/why` costs a Sweep per feature per row, so a request is limited to
+10000 / features rows; `/predict` with `assess` is the bulk path. The HTTP server
+has no authentication and no per-request deadline: keep it on loopback or a unix
+socket, or behind a proxy. The MCP loop recovers a panic in a tool into an
+internal-error response so one bad call cannot end the session; the fuzz target
+treats such a response as a failure.
+
 ## Parallel histogram building
 
 For a large node (≥2048 samples) on a wide feature set (≥16 features), the
@@ -113,6 +220,19 @@ smaller additional win on top.
   no missing bin.
 - **Single-machine, in-memory.** No distribution, no out-of-core. Deliberate: the
   target is inline scoring and modest corpora, not leaderboard scale.
+- **Self-describing models cost size and a little fit time.** Covers,
+  MissLearned flags, ranges, provenance and the hash make a saved model 27–47%
+  larger (more for deep trees) and `Fit` 1–3% slower; prediction is unchanged.
+- **Saabas, not Shapley.** `Explain` is exact, additive and cheap, but a feature
+  split near the root can be credited with effects it shares with features below
+  it. TreeSHAP would divide credit fairly at more cost; it is the obvious next
+  step if outside parties lean on the numbers.
+- **One feature at a time.** Sweep and Flips are exact along a single feature.
+  The smallest change across several features is a much harder search (MILP or
+  SAT territory for an ensemble) and is not attempted.
+- **Evidence, not guarantees.** Assess says whether training data supports an
+  input (inside the range, missing values learned); it is not a statistical
+  coverage guarantee like conformal prediction.
 
 ## Scale
 
