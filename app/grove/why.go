@@ -44,7 +44,10 @@ func info(args []string) error {
 		p := pv.Params
 		grew := fmt.Sprintf("%d grew trees", pv.TrainRows)
 		if pv.Weighted {
-			grew += fmt.Sprintf(", weighted; %d weighed 0", pv.ZeroWeightRows)
+			grew += ", weighted"
+		}
+		if pv.ZeroWeightRows > 0 {
+			grew += fmt.Sprintf("; %d weighed 0", pv.ZeroWeightRows)
 		}
 		fmt.Printf("trained:   %d rows (%s), data hash %s\n", pv.Rows, grew, pv.DataHash)
 		es := "off"

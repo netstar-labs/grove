@@ -230,6 +230,49 @@ func TestZeroWeightRangeIsUnseen(t *testing.T) {
 	}
 }
 
+// Rows of weight 0 still shape the bin edges: every split threshold is an edge
+// of all the rows, and here those differ from the edges of the weighted rows.
+func TestZeroWeightShapesBins(t *testing.T) {
+	X, y := gridData(400, Binary, 5)
+	w := make([]float64, len(X))
+	var kept [][]float64
+	for i := range X {
+		w[i] = 1
+		if i%2 == 0 { // weigh 0, with x0 between the grid's values
+			X[i] = []float64{float64(i%11) + 0.5, X[i][1], X[i][2]}
+			w[i] = 0
+		} else {
+			kept = append(kept, X[i])
+		}
+	}
+	p := paramsFor(Binary)
+	p.MaxBins = 6
+	m, err := FitWith(X, y, Options{Params: p, Weights: w})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, some := fitBinner(X, 6).edges[0], fitBinner(kept, 6).edges[0]
+	if slices.Equal(all, some) {
+		t.Fatalf("x0 edges %v either way; the test needs them to differ", all)
+	}
+	splits := 0
+	for _, round := range m.Rounds {
+		for _, tr := range round {
+			for _, n := range tr.Nodes {
+				if !n.Leaf && n.Feature == 0 {
+					splits++
+					if !slices.Contains(all, n.Threshold) {
+						t.Errorf("x0 split at %g; edges of all rows %v, of the weighted rows %v", n.Threshold, all, some)
+					}
+				}
+			}
+		}
+	}
+	if splits == 0 {
+		t.Fatal("no split on x0")
+	}
+}
+
 // With early stopping, rows of weight 0 can be held out and count for nothing
 // there, and the hold-out's loss is the weighted mean.
 func TestWeightedHoldout(t *testing.T) {
@@ -266,6 +309,80 @@ func TestWeightedHoldout(t *testing.T) {
 	got = valLoss(prob, []float64{1, 1}, []int{0, 1}, 2, Multiclass, []float64{1, 1})
 	if want := (math.Log(2) - math.Log(0.75)) / 2; math.Abs(got-want) > 1e-12 {
 		t.Errorf("weighted multiclass loss %v, want %v", got, want)
+	}
+}
+
+// Early stopping reads the weighted hold-out loss: hold-out rows with flipped
+// labels stop the fit early at weight 1 and are ignored at weight 0. The
+// training rows weigh 1 in both fits, so only the stopping round can differ.
+func TestWeightedHoldoutStops(t *testing.T) {
+	X, y := gridData(400, Binary, 6)
+	p := paramsFor(Binary)
+	p.Rounds, p.EarlyStop, p.ValFraction = 300, 10, 0.25
+	bad := slices.Clone(y)
+	ones := make([]float64, len(X))
+	for i := range ones {
+		ones[i] = 1
+	}
+	ignore := slices.Clone(ones)
+	for j, i := range holdoutRows(len(X), p) {
+		if j%2 == 0 {
+			bad[i] = 1 - bad[i]
+			ignore[i] = 0
+		}
+	}
+	counted, err := FitWith(X, bad, Options{Params: p, Weights: ones})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ignored, err := FitWith(X, bad, Options{Params: p, Weights: ignore})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := counted.TreeCount(), ignored.TreeCount(); a >= b {
+		t.Errorf("%d trees with the flipped hold-out rows weighing 1, %d with them weighing 0; want fewer", a, b)
+	}
+	t.Logf("trees: %d counted, %d ignored", counted.TreeCount(), ignored.TreeCount())
+}
+
+// Groups and weights together: the hold-out is whole groups, drawn as
+// without weights; weighing every row 1 changes nothing; and rows of weight 0
+// in the training groups are counted apart from the hold-out.
+func TestWeightsWithGroups(t *testing.T) {
+	X, y, g := groupedData(60, 10, 11)
+	p := Params{Objective: Binary, Rounds: 200, EarlyStop: 10, Seed: 4}
+	plain, err := FitGrouped(X, y, g, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ones := make([]float64, len(X))
+	for i := range ones {
+		ones[i] = 1
+	}
+	same, err := FitWith(X, y, Options{Params: p, Groups: g, Weights: ones})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := treesJSON(t, plain), treesJSON(t, same); a != b {
+		t.Error("grouped, weighing every row 1 learned differently from no weights")
+	}
+	w := slices.Clone(ones)
+	for i := range w {
+		if i%3 == 0 {
+			w[i] = 0
+		}
+	}
+	m, err := FitWith(X, y, Options{Params: p, Groups: g, Weights: w})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv, pp := m.Provenance, plain.Provenance
+	if pv.ValGroups != pp.ValGroups || pv.Rows-pv.TrainRows-pv.ZeroWeightRows != pp.Rows-pp.TrainRows {
+		t.Errorf("weighted: %d groups, hold-out %d rows; unweighted: %d groups, %d rows",
+			pv.ValGroups, pv.Rows-pv.TrainRows-pv.ZeroWeightRows, pp.ValGroups, pp.Rows-pp.TrainRows)
+	}
+	if pv.ZeroWeightRows == 0 || pv.ZeroWeightRows >= 200 {
+		t.Errorf("%d training rows weigh 0; a third of the training rows should", pv.ZeroWeightRows)
 	}
 }
 
@@ -313,6 +430,19 @@ func TestWeightErrors(t *testing.T) {
 		return w
 	}
 	es := Params{Objective: Binary, EarlyStop: 5, ValFraction: 0.25}
+	held := holdoutRows(len(X), es)
+	heldWeigh := func(v float64) []float64 {
+		return ones(func(w []float64) {
+			for _, i := range held {
+				w[i] = v
+			}
+		})
+	}
+	yr := make([]float64, len(X)) // regression labels 0 and 100: residuals near 50
+	for i := range yr {
+		yr[i] = 100 * y[i]
+	}
+	esr := Params{Objective: Regression, EarlyStop: 5, ValFraction: 0.25}
 	for name, c := range map[string]struct {
 		w    []float64
 		p    Params
@@ -326,32 +456,32 @@ func TestWeightErrors(t *testing.T) {
 		"+Inf":          {ones(func(w []float64) { w[6] = math.Inf(1) }), Params{}, "weight 6 is +Inf"},
 		"all zero":      {make([]float64, 40), Params{}, "every training row has weight 0"},
 		"sum overflows": {ones(func(w []float64) { w[0], w[1] = math.MaxFloat64, math.MaxFloat64 }), Params{}, "sum past the float64 range"},
-		"hold-out zero": {holdoutZero(X, y, es), es, "every row in the early-stopping hold-out has weight 0"},
+		"hold-out zero": {heldWeigh(0), es, "every row in the early-stopping hold-out has weight 0; the hold-out is drawn by Seed"},
+		// training rows weigh 1, so only the hold-out could overflow
+		"hold-out sum overflows": {heldWeigh(math.MaxFloat64 / 4), es, "sum past the float64 range"},
+		// the hold-out weighs 1e308 in all: its sum is finite, its loss sum is not
+		"hold-out loss overflows": {heldWeigh(1e308 / float64(len(held))), esr, "rescale the labels or the weights"},
 	} {
-		if _, err := FitWith(X, y, Options{Params: c.p, Weights: c.w}); err == nil || !strings.Contains(err.Error(), c.want) {
+		yc := y
+		if c.p.Objective == Regression {
+			yc = yr
+		}
+		if _, err := FitWith(X, yc, Options{Params: c.p, Weights: c.w}); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
 		}
 	}
 }
 
-// holdoutZero weighs 0 exactly the rows the early-stopping hold-out takes.
-func holdoutZero(X [][]float64, y []float64, p Params) []float64 {
-	w := make([]float64, len(X))
-	for i := range w {
-		w[i] = 1
-	}
-	// replay fit's random split
+// holdoutRows replays fit's random early-stopping split of n rows and
+// returns the rows it holds out.
+func holdoutRows(n int, p Params) []int {
 	q := p
 	_ = q.fill()
-	n := len(X)
 	idx := iota0(n)
 	sr := rand.New(rand.NewSource(q.Seed ^ 0x9e3779b9))
 	nv := clamp(int(q.ValFraction*float64(n)), 1, n-1)
 	sr.Shuffle(n, func(i, j int) { idx[i], idx[j] = idx[j], idx[i] })
-	for _, i := range idx[:nv] {
-		w[i] = 0
-	}
-	return w
+	return idx[:nv]
 }
 
 // The two provenance fields are saved only for a weighted fit, survive a
@@ -384,6 +514,15 @@ func TestWeightedProvenanceSaved(t *testing.T) {
 		}
 		if back.Provenance.Weighted != c.want || (c.want && back.Provenance.ZeroWeightRows != 34) {
 			t.Errorf("round trip: weighted %v, zero rows %d", back.Provenance.Weighted, back.Provenance.ZeroWeightRows)
+		}
+		if c.want {
+			h := mustSum(t, back)
+			back.Provenance.ZeroWeightRows++
+			h2 := mustSum(t, back)
+			back.Provenance.Weighted = false
+			if h3 := mustSum(t, back); h == h2 || h2 == h3 {
+				t.Error("a provenance weight field is not in the hash")
+			}
 		}
 	}
 	// FitWith does not keep or change the caller's weights

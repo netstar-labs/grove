@@ -421,7 +421,7 @@ feature:
 ```
 $ grove train -in sample.csv -target fraud -ignore source,chargeback_filed -rowweight share -rounds 50 -depth 4 -out weighted.json
 trained binary model: 2313 rows, 10 features, 2 classes [no yes], 50 trees -> weighted.json
-row weights from "share": mean 4.509; 0 training rows weigh 0 and grew nothing
+row weights from "share": mean 4.509
 ...
 $ grove tune -model weighted.json -in calib.csv -target fraud -bins 5
 ...
@@ -439,17 +439,30 @@ loss is 0.0604 unweighted and 0.0471 weighted, against 0.0445 for
 `model.json`, which trained on all 10446 purchases; the sample is 22% of them.
 A cut chosen by `tune` hides most of the gap (best F1 0.6772 unweighted,
 0.6885 weighted, at cuts of 0.50 and 0.30), but anything that reads P(yes) as a
-probability, such as an expected loss, a cut from costs or a conformal set's
-threshold, needs the weights. A weight of 0 leaves a row out of training.
+probability, such as an expected loss or a cut from costs, needs the weights.
+A weight of 0 leaves a row out of training.
 
 **A cost known at decision time needs no weights.** Weighting each fraud by its
 amount (amount ÷ 83.08, the mean fraud amount in `train.csv`, so fraud keeps
 its total weight; honest purchases weigh 1) makes the model rank expensive
-fraud first. Among the 100 test purchases with the highest P(yes), it catches
-$15,923 of fraud in 80 purchases, where `model.json` catches $12,697 in 92. But
-the amount is known when the purchase is scored, so `model.json` can order its
-queue by P(yes) × amount instead: $16,586 in 78. Weighting as well adds
-little: $16,883 in 77. The calibration cards rank the four the same way. Put a
+fraud first:
+
+```
+$ awk -F, 'BEGIN { OFS = "," } NR == 1 { print $0, "cost"; next } $NF == "yes" { printf "%s,%.4f\n", $0, $2 / 83.08; next } { print $0, 1 }' train.csv > train-cost.csv
+$ grove train -in train-cost.csv -target fraud -ignore source,chargeback_filed -rowweight cost -rounds 50 -depth 4 -out cost.json
+trained binary model: 10446 rows, 10 features, 2 classes [no yes], 50 trees -> cost.json
+row weights from "cost": mean 1
+```
+
+Among the 100 test purchases with the highest P(yes), it catches $15,923 of
+fraud in 80 purchases, where `model.json` catches $12,697 in 92. But the amount
+is known when the purchase is scored, so `model.json` can order its queue by
+P(yes) × amount instead: $16,586 in 78. Weighting as well does not reliably
+help: among the 100 it catches $16,883 in 77, but among the top 50 it catches
+$13,200 against $14,084, and among the top 25 $11,149 against $11,526; the
+calibration cards agree at all three sizes. (The queues come from the library's
+`Predict` at full precision, not from the CLI's rounded output;
+`TestFraudWalkthrough` in `app/grove/datasets_test.go` computes them.) Put a
 cost you know per row into the decision; keep weights for what the decision
 cannot see, such as how many purchases a row stands for.
 

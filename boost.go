@@ -124,6 +124,14 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 				return nil, fmt.Errorf("grove: weight %d is %g; weights must be finite and not negative", i, wi)
 			}
 		}
+		// over every row, so no part of them (training or hold-out) can overflow
+		if sumIdx(w, iota0(n)) > math.MaxFloat64 {
+			return nil, errors.New("grove: the weights sum past the float64 range; rescale them")
+		}
+	}
+	overflowed := errors.New("grove: the fit overflowed to a non-finite score; rescale the labels")
+	if w != nil {
+		overflowed = errors.New("grove: the fit reached a non-finite score; rescale the labels or the weights (sums past about 1e150, or weights so small a hessian underflows, do this)")
 	}
 
 	// optional train/validation split for early stopping. Val rows never enter a
@@ -152,11 +160,8 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 		if len(growIdx) == 0 {
 			return nil, errors.New("grove: every training row has weight 0")
 		}
-		if sumIdx(w, growIdx) > math.MaxFloat64 {
-			return nil, errors.New("grove: the weights sum past the float64 range; rescale them")
-		}
 		if len(valIdx) > 0 && sumIdx(w, valIdx) == 0 {
-			return nil, errors.New("grove: every row in the early-stopping hold-out has weight 0")
+			return nil, errors.New("grove: every row in the early-stopping hold-out has weight 0; the hold-out is drawn by Seed without regard to the weights, so change Seed or ValFraction, or give more rows weight")
 		}
 	}
 
@@ -275,6 +280,9 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 
 		if p.EarlyStop > 0 && len(valIdx) > 0 {
 			loss := valLoss(raw, y, valIdx, k, p.Objective, w)
+			if math.IsNaN(loss) || math.IsInf(loss, 0) {
+				return nil, overflowed // early stopping cannot compare it
+			}
 			if loss < bestLoss-1e-12 {
 				bestLoss, bestRound, since = loss, round, 0
 			} else if since++; since >= p.EarlyStop {
@@ -289,10 +297,7 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 	if !m.finite() {
 		// finite labels or weights whose sums overflow: a split's gain squares
 		// a gradient sum, so it goes first, past about 1e154
-		if w != nil {
-			return nil, errors.New("grove: the fit overflowed to a non-finite score; rescale the labels or the weights")
-		}
-		return nil, errors.New("grove: the fit overflowed to a non-finite score; rescale the labels")
+		return nil, overflowed
 	}
 	m.Ranges = newRanges(X, growIdx, d)
 	m.Provenance = newProvenance(X, y, len(growIdx), p)

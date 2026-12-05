@@ -78,26 +78,47 @@ type Labels []float64
 
 // UnmarshalJSON reads numbers and rejects null.
 func (l *Labels) UnmarshalJSON(b []byte) error {
+	return noNulls(b, (*[]float64)(l), "serve: label %d is null; a label cannot be missing")
+}
+
+// Weights is a batch of row weights; like a label, a weight cannot be null.
+type Weights []float64
+
+// UnmarshalJSON reads numbers and rejects null.
+func (w *Weights) UnmarshalJSON(b []byte) error {
+	return noNulls(b, (*[]float64)(w), "serve: weight %d is null; every row needs a weight")
+}
+
+// Groups is a batch of group ids; like a label, a group cannot be null.
+type Groups []int
+
+// UnmarshalJSON reads integers and rejects null.
+func (g *Groups) UnmarshalJSON(b []byte) error {
+	return noNulls(b, (*[]int)(g), "serve: group %d is null; every row needs a group")
+}
+
+// noNulls decodes a JSON array into *dst, refusing a null element with
+// errf (given its index); a null array decodes as nil.
+func noNulls[T any](b []byte, dst *[]T, errf string) error {
 	if !bytes.Contains(b, null) {
-		return json.Unmarshal(b, (*[]float64)(l))
+		return json.Unmarshal(b, dst)
 	}
-	var p []*float64
+	var p []*T
 	if err := json.Unmarshal(b, &p); err != nil {
 		return err
 	}
 	if p == nil {
-		*l = nil
+		*dst = nil
 		return nil
 	}
+	out := make([]T, len(p))
 	for i, v := range p {
 		if v == nil {
-			return fmt.Errorf("serve: label %d is null; a label cannot be missing", i)
+			return fmt.Errorf(errf, i)
 		}
+		out[i] = *v
 	}
-	*l = make(Labels, len(p))
-	for i, v := range p {
-		(*l)[i] = *v
-	}
+	*dst = out
 	return nil
 }
 

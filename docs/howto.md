@@ -1,11 +1,11 @@
 # grove — how to use it, step by step
 
 A tour of every path: the library (binary, multiclass, regression, importance,
-save/load, batch, missing values, early stopping), the CLI over CSV, and the
-HTTP / unix / MCP connectors. Every CLI/curl snippet runs as shown; the
-library snippets are illustrative fragments (`X`, `y`, `x` aren't defined
-inline) — see `example/` for complete, runnable versions. Build standalone
-with `GOWORK=off`.
+save/load, batch, missing values, early stopping, row weights), the CLI over
+CSV, and the HTTP / unix / MCP connectors. Every CLI/curl snippet runs as
+shown; the library snippets are illustrative fragments (`X`, `y`, `x` aren't
+defined inline) — see `example/` for complete, runnable versions. Build
+standalone with `GOWORK=off`.
 
 ## 1. Library — binary classification
 
@@ -87,7 +87,9 @@ m, _ := grove.FitWith(X, y, grove.Options{
 Weights are not rescaled, and `MinChildWeight` counts weighted hessian, so keep
 them near 1 on average. A cost known when a row is scored, such as a
 purchase's amount, belongs in the decision (rank by P × amount), not in the
-weights. Over HTTP and MCP, send `weights` beside `params`; on the CLI,
+weights. The provenance fingerprints every row given, weight 0 included, so
+`Overlap` counts a zero-weight row as training data. Over HTTP and MCP, send
+`weights` beside `params`; on the CLI,
 `-rowweight share` names the column
 ([example/data/fraud](../example/data/fraud/README.md#7-weights-rows-that-stand-for-more-than-one)).
 

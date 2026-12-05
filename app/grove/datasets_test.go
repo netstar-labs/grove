@@ -1,13 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"encoding/csv"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -667,7 +667,7 @@ func TestFraudWalkthrough(t *testing.T) {
 		"  [0.80, 1.00]      62     0.9169     0.8710\n")
 	wantLines(t, "train weighted", fit(file("sample.csv"), "weighted.json", "-ignore", clean, "-rowweight", "share", "-rounds", "50", "-depth", "4"), q,
 		"trained binary model: 2313 rows, 10 features, 2 classes [no yes], 50 trees",
-		`row weights from "share": mean 4.509; 0 training rows weigh 0 and grew nothing`+"\n")
+		`row weights from "share": mean 4.509`+"\n")
 	tuneWeighted := run(t, tune, "-model", model("weighted.json"), "-in", in("calib.csv"), "-target", "fraud", "-bins", "5")
 	wantLines(t, "tune weighted", tuneWeighted, q, "calibration (Brier 0.0118; lower is better):\n",
 		"  [0.00, 0.20)    4960     0.0077     0.0075\n", "  [0.20, 0.40)      42     0.2699     0.2619\n",
@@ -692,8 +692,8 @@ func TestFraudWalkthrough(t *testing.T) {
 	cw, fw := best(tuneWeighted)
 	says(fmt.Sprintf("(best F1 %s unweighted, %s weighted, at cuts of %s and %s)", fs, fw, cs, cw))
 
-	// 7. a cost known at decision time: weights by amount against ordering the
-	// queue by P(yes) × amount, on the 100 test purchases at the top
+	// a cost known at decision time: weights by amount against ordering the
+	// queue by P(yes) × amount
 	mean := 0.0
 	for _, v := range fraudAmount {
 		mean += v
@@ -710,8 +710,9 @@ func TestFraudWalkthrough(t *testing.T) {
 		costed = append(costed, slices.Concat(r, []string{c}))
 	}
 	write("train-cost.csv", costed)
-	fit(file("train-cost.csv"), "cost.json", "-ignore", clean, "-rowweight", "cost", "-rounds", "50", "-depth", "4")
-	queue := func(m string, data string, byAmount bool) string {
+	wantLines(t, "train cost", fit(file("train-cost.csv"), "cost.json", "-ignore", clean, "-rowweight", "cost", "-rounds", "50", "-depth", "4"), q,
+		"trained binary model: 10446 rows, 10 features, 2 classes [no yes], 50 trees", `row weights from "cost": mean 1`+"\n")
+	queue := func(m string, data string, byAmount bool, top int) string {
 		mod, err := grove.LoadFile(m)
 		if err != nil {
 			t.Fatal(err)
@@ -736,13 +737,13 @@ func TestFraudWalkthrough(t *testing.T) {
 			}
 			items = append(items, item{key, amount, r[12] == "yes"})
 		}
-		sort.SliceStable(items, func(i, j int) bool { return items[i].key > items[j].key })
-		if items[99].key == items[100].key {
-			t.Fatalf("%s: a tie at the 100th purchase", m)
+		slices.SortStableFunc(items, func(a, b item) int { return cmp.Compare(b.key, a.key) })
+		if items[top-1].key == items[top].key {
+			t.Fatalf("%s: a tie at purchase %d", m, top)
 		}
 		var n int
 		var dollars float64
-		for _, it := range items[:100] {
+		for _, it := range items[:top] {
 			if it.fraud {
 				n++
 				dollars += it.amount
@@ -757,17 +758,28 @@ func TestFraudWalkthrough(t *testing.T) {
 		}
 		return v
 	}
-	for _, data := range []string{"test.csv", "calib.csv"} {
-		plainP, costP := queue(model("model.json"), in(data), false), queue(model("cost.json"), in(data), false)
-		plainPA, costPA := queue(model("model.json"), in(data), true), queue(model("cost.json"), in(data), true)
-		if data == "test.csv" {
-			says(fmt.Sprintf("it catches %s purchases, where `model.json` catches %s.", strings.Replace(costP, " in ", " of fraud in ", 1), plainP))
-			says(fmt.Sprintf("order its queue by P(yes) × amount instead: %s.", plainPA))
-			says(fmt.Sprintf("Weighting as well adds little: %s.", costPA))
-		}
-		// "the calibration cards rank the four the same way"
-		if d := []float64{dollars(plainP), dollars(costP), dollars(plainPA), dollars(costPA)}; !slices.IsSorted(d) {
-			t.Errorf("%s: queue dollars %v, the README ranks them in this order", data, d)
+	// "weighting as well does not reliably help ... the calibration cards
+	// agree at all three sizes": ahead among 100, behind among 50 and 25
+	for _, top := range []int{100, 50, 25} {
+		for _, data := range []string{"test.csv", "calib.csv"} {
+			plainPA, costPA := queue(model("model.json"), in(data), true, top), queue(model("cost.json"), in(data), true, top)
+			if ahead := dollars(costPA) > dollars(plainPA); ahead != (top == 100) {
+				t.Errorf("%s, top %d: P(yes) × amount catches %s unweighted, %s weighted", data, top, plainPA, costPA)
+			}
+			if data != "test.csv" {
+				continue
+			}
+			switch top {
+			case 100:
+				plainP, costP := queue(model("model.json"), in(data), false, top), queue(model("cost.json"), in(data), false, top)
+				says(fmt.Sprintf("it catches %s purchases, where `model.json` catches %s.", strings.Replace(costP, " in ", " of fraud in ", 1), plainP))
+				says(fmt.Sprintf("order its queue by P(yes) × amount instead: %s.", plainPA))
+				says(fmt.Sprintf("among the 100 it catches %s,", costPA))
+			case 50:
+				says(fmt.Sprintf("among the top 50 it catches %s against %s,", strings.Fields(costPA)[0], strings.Fields(plainPA)[0]))
+			case 25:
+				says(fmt.Sprintf("among the top 25 %s against %s;", strings.Fields(costPA)[0], strings.Fields(plainPA)[0]))
+			}
 		}
 	}
 }

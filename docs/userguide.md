@@ -110,15 +110,19 @@ or later to load.
 `Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a Regression label
 that is NaN or infinite; a Multiclass label that is not a whole number in
 `[0, NumClass)` (NaN, 1.5 and 1e300 included; earlier versions truncated a
-fractional label); and a fit whose scores or split gains overflow (a gain
-squares a sum of gradients, so regression labels or weights large enough for
-such a sum to pass about 1e154 do it; rescale them). A model it returns is
-always finite, so it can be saved and served. `FitGrouped` also refuses groups whose length is not the number of
+fractional label); and a fit whose scores, split gains or early-stopping
+loss turn non-finite (a gain squares a sum of gradients, so regression labels
+or weights large enough for such a sum to pass about 1e154 do it, as can
+weights so small that a hessian underflows; rescale them). A model it returns
+is always finite, so it can be saved and served. `FitGrouped` also refuses
+groups whose length is not the number of
 rows, groups without `EarlyStop`, fewer than two distinct groups, and groups
 that are each larger than the hold-out may be. `FitWith` refuses the same, and
 weights whose length is not the number of rows, a weight that is negative,
 NaN or infinite, weights that sum past the float64 range, weight 0 on every
-training row, and weight 0 on every row of the early-stopping hold-out.
+training row, and weight 0 on every row of the early-stopping hold-out (the
+hold-out is drawn by `Seed` without regard to the weights, so a different
+`Seed` or `ValFraction` can fix that).
 
 ## CLI (`app/grove`)
 
@@ -193,7 +197,7 @@ connectors. On a Regression model (saved by the library or a connector),
 | `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction / RNG seed |
 | `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off) / hold-out fraction |
 | `-valgroup` | — | column naming each row's group: the `-earlystop` hold-out takes whole groups (`FitGrouped`; needs `-earlystop`). The column is not a feature; its values may be text, are trimmed, and may not be empty |
-| `-rowweight` | — | column giving each row's weight in the loss (`FitWith`'s `Weights`): a number, 0 or more and finite; 0 leaves the row out of training. The column is not a feature, and every row needs a value. Train prints the mean weight and how many training rows weigh 0 |
+| `-rowweight` | — | column giving each row's weight in the loss (`FitWith`'s `Weights`): a number, 0 or more and finite; 0 leaves the row out of training. The column is not a feature, and every row needs a value. Train prints the mean weight, how many training rows weigh 0 when any do, and a warning when no tree split (each side of a split needs a weighted hessian of at least 1, so weights far below 1 stop every split) |
 
 `predict`, `eval`, `why`, `sweep`, `tune`, `calibrate` and `coverage` align input columns to the model's
 stored feature names by name, so column order in the input need not match
@@ -214,7 +218,7 @@ Models trained by this version also carry:
 | node `c` | the node's training cover (summed hessian, 6 significant digits) | `Explain`, `SHAP` |
 | node `ml` | missing values reached this node in training, so its `dl` direction was learned | `Assess` |
 | `ranges` | per feature: training `lo`, `hi`, `seen`, `missing` | `Assess`, `Flips`, `info` |
-| `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params`, `val_groups` when the early-stopping hold-out took whole groups, and `weighted` and `zero_weight_rows` after a fit with row weights | `Overlap`, `info` |
+| `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params`, `val_groups` when the early-stopping hold-out took whole groups, and `weighted` and `zero_weight_rows` after a fit with row weights (the hash and sketch cover every row given, zero-weight and hold-out rows included) | `Overlap`, `info` |
 | `conformal` | `alpha`, `mode`, `thresholds` (`n`, `q`, `all`), calibration `rows` and `data_hash`; only after `Calibrate` | `PredictSet`, `PredictInterval`, `Coverage`, `info` |
 | `hash` | SHA-256 of the compact JSON with `hash` empty; written by `Save`, checked by `Load` | `Load`, `info` |
 
@@ -242,7 +246,7 @@ HTTP endpoints (the unix socket serves the same mux):
 
 | Method + path | Body / query | Returns |
 |---|---|---|
-| `POST /train` | `{params, features, labels, groups?, weights?, feature_names?, classes?, save?}`; `groups` (one integer per row, with `params.EarlyStop`) holds out whole groups, as `FitGrouped`; `weights` (one number per row, finite and not negative) weighs each row in the loss, as `FitWith` | model summary, importance, hash |
+| `POST /train` | `{params, features, labels, groups?, weights?, feature_names?, classes?, save?}`; `groups` (one integer per row, with `params.EarlyStop`) holds out whole groups, as `FitGrouped`; `weights` (one number per row, finite and not negative) weighs each row in the loss, as `FitWith`; a null label, group or weight is refused, not read as 0 | model summary, importance, hash |
 | `POST /predict` | `{features:[[...]], assess?, set?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row; with `set`, `sets` + `set_labels` (regression: `intervals`) |
 | `POST /why` | `{features:[[...]], method? ("shap" (default) \| "saabas"), margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation` (with its `method`), `flips`, and on a calibrated model `set` + `set_labels` (regression: `interval`); `notes` for any part an older model cannot do |
 | `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |

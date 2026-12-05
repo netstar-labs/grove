@@ -37,8 +37,8 @@ type TrainRequest struct {
 	Params       grove.Params `json:"params"`            // objective, rounds, depth, …
 	Features     Matrix       `json:"features"`          // n×d row-major; null is a missing value
 	Labels       Labels       `json:"labels"`            // n: 0/1, class index, or continuous; never null
-	Groups       []int        `json:"groups,omitempty"`  // n group ids: the early-stopping hold-out takes whole groups (grove.FitGrouped)
-	Weights      []float64    `json:"weights,omitempty"` // n row weights, finite and not negative (grove.FitWith)
+	Groups       Groups       `json:"groups,omitempty"`  // n group ids: the early-stopping hold-out takes whole groups (grove.FitGrouped); never null
+	Weights      Weights      `json:"weights,omitempty"` // n row weights, finite and not negative (grove.FitWith); never null
 	FeatureNames []string     `json:"feature_names,omitempty"`
 	Classes      []string     `json:"classes,omitempty"` // class-index → label
 	Save         string       `json:"save,omitempty"`    // if set, also persist under this name

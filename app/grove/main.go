@@ -147,7 +147,7 @@ func train(args []string) error {
 	earlyStop := fs.Int("earlystop", 0, "stop after N rounds without val-loss improvement (0=off)")
 	valFrac := fs.Float64("valfrac", 0.1, "validation hold-out fraction (used with -earlystop)")
 	valGroup := fs.String("valgroup", "", "column naming each row's group: the -earlystop hold-out takes whole groups (the column is not a feature)")
-	rowWeight := fs.String("rowweight", "", "column giving each row's weight in the loss: finite, not negative, 0 leaves the row out (the column is not a feature)")
+	rowWeight := fs.String("rowweight", "", "column giving each row's weight in the loss: finite, not negative, 0 leaves the row out (the column is not a feature); weights scale the hessian a split needs, so keep them near 1 or above")
 	seed := fs.Int64("seed", 1, "RNG seed")
 	fs.Parse(args)
 	if *in == "" || *target == "" {
@@ -279,7 +279,15 @@ func train(args []string) error {
 		for _, v := range weights {
 			sum += v
 		}
-		fmt.Printf("row weights from %q: mean %.4g; %d training rows weigh 0 and grew nothing\n", *rowWeight, sum/float64(len(weights)), pv.ZeroWeightRows)
+		fmt.Printf("row weights from %q: mean %.4g", *rowWeight, sum/float64(len(weights)))
+		if pv.ZeroWeightRows > 0 {
+			fmt.Printf("; %d training rows weigh 0 and grew nothing", pv.ZeroWeightRows)
+		}
+		fmt.Println()
+		if !slices.ContainsFunc(m.Importance(), func(g float64) bool { return g > 0 }) {
+			// MinChildWeight is 1 and counts weighted hessian
+			fmt.Println("WARNING: no tree split; each side of a split needs a summed weighted hessian of at least 1, so weights far below 1 can stop every split: scale them up")
+		}
 	}
 	printImportance(m)
 	return nil

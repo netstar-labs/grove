@@ -69,6 +69,29 @@ func TestTrainRowWeight(t *testing.T) {
 	if strings.Contains(plain, "row weights") || strings.Contains(run(t, info, "-model", model), "weighted") {
 		t.Errorf("without -rowweight, nothing should mention weights:\n%s", plain)
 	}
+	// weights with no zeros say nothing about zeros; weights far below 1 stop
+	// every split, and train says why
+	for _, c := range []struct{ w, want, not string }{
+		{"1", `row weights from "w": mean 1` + "\n", "WARNING"},
+		{"0.001", "WARNING: no tree split; each side of a split needs a summed weighted hessian of at least 1", "weigh 0"},
+	} {
+		var sb strings.Builder
+		sb.WriteString("x0,w,label\n")
+		for i := range 200 {
+			fmt.Fprintf(&sb, "%d,%s,%d\n", i%10, c.w, i%10/5)
+		}
+		p := filepath.Join(dir, "w"+c.w+".csv")
+		if err := os.WriteFile(p, []byte(sb.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got := run(t, train, "-in", p, "-target", "label", "-rounds", "5", "-rowweight", "w", "-out", model)
+		if !strings.Contains(got, c.want) || strings.Contains(got, c.not) {
+			t.Errorf("weights %s: train output should have %q and not %q:\n%s", c.w, c.want, c.not, got)
+		}
+		if got := run(t, info, "-model", model); !strings.Contains(got, "trained:   200 rows (200 grew trees, weighted)") {
+			t.Errorf("weights %s: info:\n%s", c.w, got)
+		}
+	}
 	nbad := 0
 	bad := func(cell string) string { // a file per case: the table is built before any runs
 		nbad++

@@ -728,6 +728,8 @@ func TestFailedTrainKeepsModel(t *testing.T) {
 		want string
 	}{
 		{map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 3}, "features": [][]float64{{1}, {2}, {3}}, "labels": []any{0, nil, 1}}, "label 1 is null"},
+		{map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 3}, "features": [][]float64{{1}, {2}, {3}}, "labels": []float64{0, 1, 1}, "weights": []any{1, 1, nil}}, "weight 2 is null"},
+		{map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 3, "EarlyStop": 2}, "features": [][]float64{{1}, {2}, {3}}, "labels": []float64{0, 1, 1}, "groups": []any{nil, 1, 2}}, "group 0 is null"},
 		{map[string]any{"params": map[string]any{"Objective": "regression", "Rounds": 3},
 			"features": [][]float64{{0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}},
 			"labels":   []float64{1e308, 1e308, 1e308, 1e308, -1e308, -1e308, -1e308, -1e308}}, "overflowed"},
