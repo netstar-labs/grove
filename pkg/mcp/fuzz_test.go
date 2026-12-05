@@ -18,6 +18,11 @@ func FuzzServe(f *testing.F) {
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"grove_train","arguments":{"params":{"Objective":"binary","Rounds":2},"features":[[1],[2]],"labels":[0,1]}}}`))
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"grove_load","arguments":{"name":"m1"}}}`))
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"grove_predict","arguments":{"features":[[1]]}}}`))
+	train := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"grove_train","arguments":{"params":{"Objective":"binary","Rounds":3},"features":[[1,null],[2,5],[3,1],[4,null]],"labels":[0,1,0,1]}}}` + "\n"
+	f.Add([]byte(train + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_why","arguments":{"features":[[1,null],[9e300,-1]],"cut":0.3}}}`))
+	f.Add([]byte(train + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_sweep","arguments":{"row":[null,2],"feature":1,"margin":-2}}}`))
+	f.Add([]byte(train + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_tune","arguments":{"features":[[1,null],[2,5]],"labels":[0,1],"metric":"precision","min_precision":0.5,"bins":3}}}`))
+	f.Add([]byte(train + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_predict","arguments":{"features":[[1]],"assess":true}}}`))
 	f.Add([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`))
 	f.Add([]byte(`not json at all`))
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`)) // truncated

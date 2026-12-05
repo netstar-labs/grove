@@ -68,7 +68,7 @@ grove info    -model model.json                          # hash, provenance, tra
 | [`tune.go`](tune.go) | labelled-set checks: `TuneCut`, `ConfusionAt`, `Calibration` |
 | [`provenance.go`](provenance.go) | training fingerprint, feature ranges, `Overlap` (in-sample check) |
 | [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`info`/`why`/`sweep`/`tune`/`serve`/`mcp` |
-| [`pkg/serve/`](pkg/serve) | HTTP + unix-socket connector: train/predict/save/load/model |
+| [`pkg/serve/`](pkg/serve) | HTTP + unix-socket connector: train/predict/why/sweep/tune/save/load/model |
 | [`pkg/mcp/`](pkg/mcp) | MCP stdio connector (same core) for AI agents |
 | [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip) |
 | [`build/grove`](build/grove) | cross-compile + package the CLI |
