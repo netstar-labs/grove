@@ -265,3 +265,17 @@ func TestToolResultUnencodable(t *testing.T) {
 		t.Errorf("an unencodable payload should be a tool error: %+v", r)
 	}
 }
+
+// Integer arguments are declared as integers, so a schema-driven client does
+// not send 1.0 where the server decodes an int.
+func TestMCPIntegerSchema(t *testing.T) {
+	want := map[string][]string{"grove_sweep": {"feature"}, "grove_tune": {"bins"}}
+	for _, tl := range tools {
+		props, _ := tl["inputSchema"].(map[string]any)["properties"].(map[string]any)
+		for _, name := range want[tl["name"].(string)] {
+			if ty := props[name].(map[string]any)["type"]; ty != "integer" {
+				t.Errorf("%s.%s type %v, want integer", tl["name"], name, ty)
+			}
+		}
+	}
+}

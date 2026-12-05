@@ -22,6 +22,7 @@ import (
 type Server struct {
 	mu    sync.RWMutex
 	model *grove.Model
+	hash  string // model's content hash, computed once: the model never changes once current
 	dir   string
 }
 
@@ -34,7 +35,7 @@ func New(dir string) *Server { return &Server{dir: dir} }
 type TrainRequest struct {
 	Params       grove.Params `json:"params"`   // objective, rounds, depth, …
 	Features     Matrix       `json:"features"` // n×d row-major; null is a missing value
-	Labels       []float64    `json:"labels"`   // n: 0/1, class index, or continuous
+	Labels       Labels       `json:"labels"`   // n: 0/1, class index, or continuous; never null
 	FeatureNames []string     `json:"feature_names,omitempty"`
 	Classes      []string     `json:"classes,omitempty"` // class-index → label
 	Save         string       `json:"save,omitempty"`    // if set, also persist under this name
@@ -52,7 +53,9 @@ type TrainResponse struct {
 }
 
 // PredictRequest is a batch of feature rows to score with the current model.
-// With assess set, each row also gets its Assess status.
+// With assess set, each row also gets its Assess status; a model saved before
+// grove recorded feature ranges cannot be assessed, and the request is then a
+// 409 (retry without assess to get the predictions alone).
 type PredictRequest struct {
 	Features Matrix `json:"features"` // null is a missing value
 	Assess   bool   `json:"assess,omitempty"`
@@ -97,13 +100,12 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	}
 	m.FeatureNames = req.FeatureNames
 	m.Classes = req.Classes
-
-	s.setModel(m)
-
-	hash, err := m.Sum()
+	hash, err := m.Sum() // before setModel: a model that cannot be hashed must not replace the current one
 	if err != nil {
 		return TrainResponse{}, err
 	}
+	s.setModel(m, hash)
+
 	resp := TrainResponse{
 		Objective: m.Objective, NumClass: m.NumClass, Trees: m.TreeCount(),
 		Classes: m.Classes, Importance: m.Importance(), Hash: hash,
@@ -178,17 +180,25 @@ func (s *Server) Load(name string) (ModelInfo, error) {
 	if err != nil {
 		return ModelInfo{}, err
 	}
-	s.setModel(m)
-	return info(m)
+	hash := m.Hash  // LoadFile verified it
+	if hash == "" { // saved before models carried a hash
+		if hash, err = m.Sum(); err != nil {
+			return ModelInfo{}, err
+		}
+	}
+	s.setModel(m, hash)
+	return info(m, hash), nil
 }
 
 // Info returns metadata about the current model.
 func (s *Server) Info() (ModelInfo, error) {
-	m := s.current()
+	s.mu.RLock()
+	m, hash := s.model, s.hash
+	s.mu.RUnlock()
 	if m == nil {
 		return ModelInfo{}, errNoModel
 	}
-	return info(m)
+	return info(m, hash), nil
 }
 
 func (s *Server) current() *grove.Model {
@@ -197,17 +207,13 @@ func (s *Server) current() *grove.Model {
 	return s.model
 }
 
-func (s *Server) setModel(m *grove.Model) {
+func (s *Server) setModel(m *grove.Model, hash string) {
 	s.mu.Lock()
-	s.model = m
+	s.model, s.hash = m, hash
 	s.mu.Unlock()
 }
 
-func info(m *grove.Model) (ModelInfo, error) {
-	hash, err := m.Sum()
-	if err != nil {
-		return ModelInfo{}, err
-	}
+func info(m *grove.Model, hash string) ModelInfo {
 	mi := ModelInfo{
 		Objective: m.Objective, NumClass: m.NumClass, NumFeature: m.NumFeature,
 		Trees: m.TreeCount(), Classes: m.Classes, FeatureNames: m.FeatureNames,
@@ -218,7 +224,7 @@ func info(m *grove.Model) (ModelInfo, error) {
 		pv.Sketch = nil
 		mi.Provenance = &pv
 	}
-	return mi, nil
+	return mi
 }
 
 // persist writes m to dir/<safe name>.json.
@@ -286,8 +292,7 @@ func post[Req, Resp any](fn func(Req) (Resp, error), errCode int) http.HandlerFu
 
 func statusOf(err error, def int) int {
 	switch {
-	case errors.Is(err, errNoModel), errors.Is(err, grove.ErrNoSchema),
-		errors.Is(err, grove.ErrNoCover), errors.Is(err, grove.ErrNoProvenance):
+	case errors.Is(err, errNoModel), errors.Is(err, grove.ErrNoSchema): // the others become notes
 		return http.StatusConflict
 	case errors.Is(err, errBadInput):
 		return http.StatusBadRequest

@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/netstar-labs/grove"
 )
@@ -71,6 +72,35 @@ func nanForNull(p []*float64) []float64 {
 	return x
 }
 
+// Labels is a batch of labels. A label cannot be missing, so a null is an
+// error; without this it would decode as 0, silently.
+type Labels []float64
+
+// UnmarshalJSON reads numbers and rejects null.
+func (l *Labels) UnmarshalJSON(b []byte) error {
+	if !bytes.Contains(b, null) {
+		return json.Unmarshal(b, (*[]float64)(l))
+	}
+	var p []*float64
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	if p == nil {
+		*l = nil
+		return nil
+	}
+	for i, v := range p {
+		if v == nil {
+			return fmt.Errorf("serve: label %d is null; a label cannot be missing", i)
+		}
+	}
+	*l = make(Labels, len(p))
+	for i, v := range p {
+		(*l)[i] = *v
+	}
+	return nil
+}
+
 // Num is a float64 that can be NaN or infinite. It is written as null for a
 // missing value and "+Inf" / "-Inf" for an open end, as the model file writes
 // ranges; as a plain JSON number otherwise.
@@ -110,8 +140,8 @@ func (n *Num) UnmarshalJSON(b []byte) error {
 
 // Decision is the Binary decision threshold: class 1 when the raw score
 // (log-odds of class 1) is at least the margin. Give margin (exact; tune
-// returns it) or cut (a probability), not both; neither means 0.5. Multiclass
-// and Regression ignore it.
+// returns it) or cut (a probability in (0,1)), not both; neither, or cut 0,
+// means 0.5. Multiclass and Regression ignore it.
 type Decision struct {
 	Margin *float64 `json:"margin,omitempty"`
 	Cut    *float64 `json:"cut,omitempty"`
@@ -155,6 +185,20 @@ func checkRows(m *grove.Model, X [][]float64) error {
 	return nil
 }
 
+// featureIndex finds a feature by name: one of the model's names, or for a
+// model without names the "f<index>" the replies use; -1 if none.
+func featureIndex(m *grove.Model, name string) int {
+	if len(m.FeatureNames) > 0 {
+		return slices.Index(m.FeatureNames, name)
+	}
+	if d, ok := strings.CutPrefix(name, "f"); ok {
+		if f, err := strconv.Atoi(d); err == nil && f >= 0 && f < m.NumFeature && strconv.Itoa(f) == d {
+			return f
+		}
+	}
+	return -1
+}
+
 func label(m *grove.Model, c int) string {
 	if c >= 0 && c < len(m.Classes) {
 		return m.Classes[c]
@@ -176,7 +220,14 @@ func decide(m *grove.Model, x []float64, dist []float64, margin float64) int {
 
 // ---- why -------------------------------------------------------------------
 
-// WhyRequest asks why the current model scores each row as it does.
+// maxWhyWork bounds one /why request: rows × features. Flips sweeps every
+// feature of every row, about a millisecond per feature on a large model, so
+// this keeps a request to seconds. For many rows, /predict with assess is
+// cheap.
+const maxWhyWork = 10000
+
+// WhyRequest asks why the current model scores each row as it does: at most
+// 10000 / NumFeature rows.
 type WhyRequest struct {
 	Features Matrix `json:"features"`
 	Decision
@@ -213,9 +264,11 @@ type IssueOut struct {
 }
 
 // Explanation splits a raw score into a bias and per-feature contributions
-// that add up to it: raw == bias + sum(delta). The raw score is the log-odds
-// of class 1 for Binary, the class's softmax input for Multiclass, and the
-// value for Regression. It is a path attribution, not a Shapley value.
+// that add up to it, up to float rounding: raw == bias + sum(delta). The raw
+// score is the log-odds of class 1 for Binary (so class is 0 there, whatever
+// the decided class), the decided class's softmax input for Multiclass, and
+// the value for Regression (class 0, meaningless). It is a path attribution,
+// not a Shapley value.
 type Explanation struct {
 	Class    int            `json:"class"`
 	Raw      float64        `json:"raw"`
@@ -246,7 +299,10 @@ type MoveOut struct {
 // lo do), the class the row gets if the feature is missing (when that
 // differs), and, when the row's value is missing, every stretch that would
 // change the class if filled in. Distance is the nearer move's distance as a
-// share of the training range, null when the value is missing.
+// share of the feature's training range, or in the feature's own units when
+// the model has no ranges or the feature was constant in training (then the
+// order across features is not comparable); null when there is no down or up
+// move (the value is missing, or only making it missing flips).
 type FlipOut struct {
 	Feature      int       `json:"feature"`
 	Name         string    `json:"name"`
@@ -273,6 +329,9 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 	}
 	if err := checkRows(m, req.Features); err != nil {
 		return WhyResponse{}, err
+	}
+	if limit := max(1, maxWhyWork/m.NumFeature); len(req.Features) > limit {
+		return WhyResponse{}, badInput("%d rows; at most %d per request for a %d-feature model (use /predict with assess for many rows)", len(req.Features), limit, m.NumFeature)
 	}
 	resp := WhyResponse{Rows: make([]WhyRow, len(req.Features))}
 	note := func(tool string, err error) {
@@ -352,7 +411,9 @@ func moveOut(m *grove.Model, mv *grove.Move) *MoveOut {
 // ---- sweep -----------------------------------------------------------------
 
 // SweepRequest asks for every regime of one feature for one row, the other
-// features held fixed. Name the feature by feature_name, or by its index.
+// features held fixed. Name the feature by feature_name, or by its index; for
+// a model trained without names, the names replies use ("f0", "f1", ...) work
+// too.
 type SweepRequest struct {
 	Row         Row    `json:"row"`
 	Feature     *int   `json:"feature,omitempty"`
@@ -373,7 +434,8 @@ type SweepResponse struct {
 
 // RegimeOut is a stretch (lo, hi] of the feature, or the feature missing,
 // over which the output is constant. Score is P(class 1) for Binary, P(class)
-// for Multiclass and the value for Regression; raw holds the raw scores.
+// for Multiclass and the value for Regression (where class is always 0); raw
+// holds the raw scores.
 type RegimeOut struct {
 	Lo      Num       `json:"lo"`
 	Hi      Num       `json:"hi"`
@@ -402,7 +464,7 @@ func (s *Server) Sweep(req SweepRequest) (SweepResponse, error) {
 	case req.FeatureName != "" && req.Feature != nil:
 		return SweepResponse{}, badInput("give feature or feature_name, not both")
 	case req.FeatureName != "":
-		if f = slices.Index(m.FeatureNames, req.FeatureName); f < 0 {
+		if f = featureIndex(m, req.FeatureName); f < 0 {
 			return SweepResponse{}, badInput("no feature named %q", req.FeatureName)
 		}
 	case req.Feature != nil:
@@ -426,19 +488,19 @@ func (s *Server) Sweep(req SweepRequest) (SweepResponse, error) {
 // ---- tune ------------------------------------------------------------------
 
 // TuneRequest asks for the Binary cut that maximizes a metric on labelled
-// rows: labels are 0 or 1, as for /train. Metric is f1 (the default), youden,
+// rows: labels are 0 or 1, as for /train, and never null. Metric is f1 (the default), youden,
 // accuracy, cost (minimize fp_cost*FP + fn_cost*FN; both default to 1) or
 // precision (maximize recall with precision at least min_precision, default
 // 0.95). Bins is the number of calibration bands, default 10. Use rows the
 // model was not trained on; the response says if they were.
 type TuneRequest struct {
-	Features     Matrix    `json:"features"`
-	Labels       []float64 `json:"labels"`
-	Metric       string    `json:"metric,omitempty"`
-	FPCost       *float64  `json:"fp_cost,omitempty"`
-	FNCost       *float64  `json:"fn_cost,omitempty"`
-	MinPrecision *float64  `json:"min_precision,omitempty"`
-	Bins         int       `json:"bins,omitempty"`
+	Features     Matrix   `json:"features"`
+	Labels       Labels   `json:"labels"`
+	Metric       string   `json:"metric,omitempty"`
+	FPCost       *float64 `json:"fp_cost,omitempty"`
+	FNCost       *float64 `json:"fn_cost,omitempty"`
+	MinPrecision *float64 `json:"min_precision,omitempty"`
+	Bins         int      `json:"bins,omitempty"`
 }
 
 // TuneResponse is the best cut, the counts at it and at 0.5, the calibration
@@ -508,6 +570,13 @@ func confusionOut(c grove.Confusion) ConfusionOut {
 		Precision: c.Precision(), Recall: c.Recall(), FPR: c.FPR(), Accuracy: c.Accuracy(), F1: c.F1()}
 }
 
+// cutExact reports whether the rounded probability cut, passed back as cut,
+// still lands in the interval of equally good margins.
+func cutExact(best grove.CutResult) bool {
+	mg, err := grove.Margin(best.Cut)
+	return err == nil && mg > best.MarginLo && mg <= best.MarginHi
+}
+
 func orDefault(p *float64, def float64) float64 {
 	if p == nil {
 		return def
@@ -566,10 +635,8 @@ func (s *Server) Tune(req TuneRequest) (TuneResponse, error) {
 	} else {
 		resp.Overlap = &OverlapOut{SameData: o.SameData, Rows: o.Rows, Sampled: o.Sampled, Found: o.Found, Exact: o.Exact, Fraction: o.Fraction()}
 	}
-	mg, err := grove.Margin(best.Cut)
 	resp.Best = CutOut{Metric: mt.Kind, Cut: best.Cut, Margin: best.Margin, MarginLo: Num(best.MarginLo), MarginHi: Num(best.MarginHi),
-		CutExact: err == nil && mg > best.MarginLo && mg <= best.MarginHi,
-		Value:    best.Value, Ties: best.Ties, Confusion: confusionOut(best.Confusion)}
+		CutExact: cutExact(best), Value: best.Value, Ties: best.Ties, Confusion: confusionOut(best.Confusion)}
 	for _, b := range cal {
 		resp.Calibration = append(resp.Calibration, CalBinOut{Lo: b.Lo, Hi: b.Hi, N: b.N, MeanPred: b.MeanPred, Observed: b.Observed})
 	}

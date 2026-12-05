@@ -163,6 +163,9 @@ func TuneCut(raw []float64, y []int, metric Metric) (CutResult, error) {
 	if !found {
 		return CutResult{}, errors.New("grove: no cut satisfies the metric")
 	}
+	if math.IsInf(best.Value, 0) {
+		return CutResult{}, errors.New("grove: the total cost overflows; use smaller FPCost and FNCost")
+	}
 	switch {
 	case math.IsInf(best.MarginHi, 1):
 		best.Margin = best.MarginLo + 1
