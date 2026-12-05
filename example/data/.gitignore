@@ -3,3 +3,4 @@ model.json
 models/
 log-*.json
 pred.json
+trading/*.json

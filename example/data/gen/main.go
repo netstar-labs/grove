@@ -37,6 +37,7 @@ func generate(dir string) error {
 	phishing(files)
 	sensors(files)
 	latency(files)
+	trading(files)
 	for name, body := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

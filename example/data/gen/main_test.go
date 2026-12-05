@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // The committed datasets are exactly what gen writes: after changing a rule,
@@ -38,8 +40,8 @@ func TestCommittedFilesMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 12 {
-		t.Errorf("checked %d files, want 12", n)
+	if n != 18 {
+		t.Errorf("checked %d files, want 18", n)
 	}
 }
 
@@ -58,6 +60,57 @@ func TestPhishRule(t *testing.T) {
 	} {
 		if got := phishRule(c.age, c.ips, c.subs, c.length); got != c.want {
 			t.Errorf("phishRule%+v = %v", c, got)
+		}
+	}
+}
+
+// Each trading split ends on the last day whose ten-day label window closes
+// before the next split begins: the purge drops exactly the rows that would
+// see the next split's prices, and no more.
+func TestTradePurge(t *testing.T) {
+	files := map[string]string{}
+	trading(files)
+	ends := map[string]string{"train": "2024-01-01", "calib": "2025-01-01", "recent": "2025-07-01", "test": "2026-01-01"}
+	for name, end := range ends {
+		to, _ := time.Parse("2006-01-02", end)
+		last := map[string]time.Time{} // per instrument
+		for _, line := range strings.Split(strings.TrimSpace(files["trading/"+name+".csv"]), "\n")[1:] {
+			inst, date, _ := strings.Cut(strings.SplitN(line, ",", 2)[0], "/")
+			d, err := time.Parse("2006-01-02", date)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.After(last[inst]) {
+				last[inst] = d
+			}
+		}
+		if len(last) != 8 {
+			t.Fatalf("%s: %d instruments, want 8", name, len(last))
+		}
+		for inst, d := range last {
+			days := weekdays(d, to.AddDate(0, 0, 30))
+			// days[0] is d; the label reads days[tradeHorizon]
+			if !days[tradeHorizon].Before(to) || !days[tradeHorizon+1].After(to.AddDate(0, 0, -1)) {
+				t.Errorf("%s %s: last row %s, label on %s, split ends %s", name, inst, d.Format("2006-01-02"), days[tradeHorizon].Format("2006-01-02"), end)
+			}
+		}
+	}
+}
+
+// The trading README's label and planted rule, checked at their edges: a move
+// of exactly 3% is hold, and the rule needs both of its conditions.
+func TestTradeRules(t *testing.T) {
+	for ret, want := range map[float64]string{0.03: "hold", 0.0301: "buy", -0.03: "hold", -0.0301: "sell", 0: "hold"} {
+		if got := (tradeRow{fwdRet: ret}).signal(); got != want {
+			t.Errorf("signal at %v = %s, want %s", ret, got, want)
+		}
+	}
+	for _, c := range []struct{ rsi, sup, res, want float64 }{
+		{34.9, 2.9, 50, 1}, {35, 2.9, 50, 0}, {34.9, 3, 50, 0},
+		{65.1, 50, 2.9, -1}, {65, 50, 2.9, 0}, {65.1, 50, 3, 0},
+	} {
+		if got := tradeSignal(c.rsi, c.sup, c.res); got != c.want {
+			t.Errorf("tradeSignal%+v = %v", c, got)
 		}
 	}
 }
