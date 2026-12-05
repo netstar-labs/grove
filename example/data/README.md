@@ -1,7 +1,7 @@
 # Example datasets
 
-Three synthetic datasets for trying grove end to end. Their labels follow rules
-written down in [`gen/main.go`](gen/main.go), so you can check what grove reports
+Four synthetic datasets for trying grove end to end. Their labels follow rules
+written down in [`gen/`](gen), so you can check what grove reports
 against the truth: whether it found the thresholds, where it is unsure, and where
 it is wrong.
 
@@ -9,6 +9,7 @@ it is wrong.
 |---|---|---|---|---|
 | [`phishing/`](phishing) | Binary: legit or phish, from URL and DNS signals | `train.csv` 3000, `calib.csv` 1500, `test.csv` 1500, `review.csv` 8 rows | The whole CLI process: train, eval, tune, calibrate, coverage, predict, why, sweep, counterfactual. A text column to drop, an out-of-range row, a missing value, a verdict no single change explains | [phishing/README.md](phishing/README.md) |
 | [`sensors/`](sensors) | Multiclass: normal, overheat or bearing_wear, from machine sensors | `train.csv` 3000, `calib.csv` 1500, `test.csv` 1500, `review.csv` 6 rows | Labels that are genuinely uncertain near the boundaries, two-class conformal sets, a sensor dropout | [sensors/README.md](sensors/README.md) |
+| [`trading/`](trading) | Multiclass buy, hold or sell, and binary buy, from price indicators | `train.csv` 6160 (2021–2023), `calib.csv` 2016 (2024), `recent.csv` 952 and `test.csv` 976 (2025), and a shuffled split for comparison | Rows in time order: why a random split flatters, a drifting column to drop, accuracy that cannot see a faint edge, a cut chosen from a payoff, and a market that changes under the model | [trading/README.md](trading/README.md) |
 | [`latency/`](latency) | Regression: request latency in ms | `train.json` 3000, `calib.json` 1000, `test.json` 1000, `rows.json` 4 rows | The HTTP server and its JSON format, `null` for missing values in training, a category coded as integers, and why to transform a target whose noise grows with its size | [latency/README.md](latency/README.md) |
 
 Build the CLI once, from the repository root, and run the walkthroughs from each
@@ -26,7 +27,8 @@ Each walkthrough follows the same steps; skip the ones you do not need.
 1. **Split the labelled data three ways**, with no row in two splits: train
    (fit the model), calibrate (choose the cut and calibrate conformal sets) and
    test (check the result). grove warns when evaluation or calibration rows are
-   training rows, but it cannot split for you.
+   training rows, but it cannot split for you. When rows arrive in time order,
+   split by date (see `trading/`).
 2. **Train** (`grove train`), and read the top features: do they make sense?
 3. **Evaluate on the test rows** (`grove eval`). Evaluating on training rows
    prints a warning, and the numbers are optimistic.
@@ -138,11 +140,13 @@ in alphabetical order):
 |---|---|---|
 | phishing | phish when (`domain_age_days` < 60 and `ip_count` ≥ 6) or (`num_subdomains` ≥ 3 and `url_length` ≥ 90) | 2% of labels flipped at random |
 | sensors | the class is drawn from the softmax of (0, (`temperature_c` − 85)/3, (`vibration_rms` − 4.5)/0.5) for (normal, overheat, bearing_wear): near a boundary either label is plausible | the draw itself |
+| trading | ten-day return above 3% is `buy`, below −3% `sell`, else `hold`; prices drift up 1.2% the day after `rsi_14` < 35 and `support_gap_pct` < 3, and down 1.2% the day after `rsi_14` > 65 and `resistance_gap_pct` < 3 | a shared market move and each instrument's own, about 1% a day, half again as large in 2025 |
 | latency | 20 + 0.8 × `payload_kb` × (1 − 0.8 × `cache_hit`) + 0.03 × max(0, `concurrency` − 50)² + region cost (0, 80, 35, 140 ms) + 15 ms from 09:00 to 18:00 | × a log-normal factor (σ 0.15), so larger latencies are noisier; 5% of `payload_kb` values missing |
 
 `has_https`, `path_entropy`, `cert_age_days`, `ambient_c`, `current_amps`,
-`rpm` and `hours_since_service` are not in the rules directly; some are
-correlated with features that are.
+`rpm`, `hours_since_service`, and the trading indicators other than `rsi_14`
+and the two gaps, are not in the rules directly; some are correlated with
+features that are.
 
 To regenerate the files after changing a rule (the output is deterministic, and
 a test checks the committed files match it):
