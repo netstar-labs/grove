@@ -582,6 +582,38 @@ func TestCounterfactualPossibleIsSound(t *testing.T) {
 	}
 }
 
+// window is exact at its edge: every move that costs less than a limit lies
+// inside the window for that limit, however close its cost is to the limit,
+// with and without weights. The pruning test above uses round limits, which no
+// move sits just under.
+func TestCounterfactualWindowHoldsCheaperMoves(t *testing.T) {
+	X, y := cfData(2000, 1, 2)
+	m, _ := Fit(X, y, Params{Objective: Binary, Rounds: 20, MaxDepth: 3, MaxBins: 16})
+	probe, _ := cfData(40, 3, 2)
+	checked := 0
+	for _, rules := range []map[int]FeatureRule{nil, {0: {Weight: 3}, 1: {Weight: 0.25}}} {
+		for _, x := range probe {
+			s := &cfSearch{m: m, x: x, opts: CounterfactualOptions{Rules: rules}, n: 5, budget: 1 << 40, res: &CounterfactualResult{}}
+			s.cur, _ = m.decide(m.rawScores(x), 0)
+			if err := s.prepare(); err != nil {
+				t.Fatal(err)
+			}
+			for f := range s.moves {
+				for _, mv := range s.moves[f] {
+					w := s.window(f, math.Nextafter(mv.cost, math.Inf(1)))
+					if mv.to < w[0] || mv.to > w[1] {
+						t.Fatalf("f%d: move to %v costs %v, outside the window %v for a limit just above it", f, mv.to, mv.cost, w)
+					}
+					checked++
+				}
+			}
+		}
+	}
+	if checked < 500 {
+		t.Errorf("fixture: %d moves checked", checked)
+	}
+}
+
 // The bound is the N-th cheapest answer so far, and the list keeps the N
 // cheapest, whatever order they arrive in.
 func TestCounterfactualKeepsCheapest(t *testing.T) {
