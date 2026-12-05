@@ -31,8 +31,8 @@ explained, with its exactness and limits, in [why.md](why.md).
 ```go
 a, _   := m.Assess(x)               // Determined, Unresolved (missing where never learned) or OutsideScope (outside training range)
 p, a, _ := m.PredictChecked(x)      // Predict and Assess together
-e, _   := m.Explain(x, class)       // raw score = e.Bias + sum of e.Contribs[i].Delta, to float rounding
-sh, _  := m.SHAP(x, class)          // the same, with each feature's Shapley value (TreeSHAP)
+sh, _  := m.SHAP(x, class)          // raw score = sh.Bias + sum of sh.Contribs[i].Delta, each a Shapley value (TreeSHAP); why's default
+e, _   := m.Explain(x, class)       // the same bias and total as a faster path attribution (why -method saabas)
 s, _   := m.Sweep(x, f, margin)     // exact output along feature f, other features fixed
 fl, _  := m.Flips(x, margin)        // nearest single-feature change that changes the class, per feature
 cf, _  := m.Counterfactuals(x, grove.CounterfactualOptions{   // cheapest changes to one or two features

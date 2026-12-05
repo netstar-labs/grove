@@ -1,7 +1,10 @@
 # grove
 
 A small, dependency-free **gradient-boosted decision tree** library in pure Go —
-train binary/multiclass/regression models offline, score them inline anywhere Go runs.
+train binary/multiclass/regression models offline, score them inline anywhere Go runs,
+and explain each verdict: Shapley-value contributions, an evidence check, exact
+what-ifs, the cheapest changes that flip it, and conformal prediction sets with a
+coverage guarantee.
 
 ```
   features (n×d) ─▶ quantile bins ─▶ ┌──────────── boosting rounds ────────────┐
@@ -42,8 +45,8 @@ p := m.Predict(x)          // []float64 probabilities
 c := m.PredictClass(x)     // argmax class
 imp := m.Importance()      // per-feature total split gain
 a, _ := m.Assess(x)        // can the model speak to x? determined / unresolved / outsideScope
-e, _ := m.Explain(x, 0)    // which features moved this score, and by how much
-s, _ := m.SHAP(x, 0)       // the same, as Shapley values (TreeSHAP)
+e, _ := m.SHAP(x, 0)       // which features moved this score: Shapley values (TreeSHAP), what why shows
+s, _ := m.Explain(x, 0)    // the same split as a faster path attribution (why -method saabas)
 fl, _ := m.Flips(x, 0)     // the smallest single-feature change that flips the class
 cf, _ := m.Counterfactuals(x, grove.CounterfactualOptions{}) // the cheapest changes to one or two features
 m.Conformal, _ = m.Calibrate(Xcal, ycal, 0.1, grove.ConformalByClass)
