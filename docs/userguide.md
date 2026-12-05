@@ -93,9 +93,10 @@ needs grove 0.4.0 or later to load.
 `Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a Regression label
 that is NaN or infinite; a Multiclass label that is not a whole number in
 `[0, NumClass)` (NaN, 1.5 and 1e300 included; earlier versions truncated a
-fractional label); and a fit whose scores overflow (finite labels near
-±1e308; rescale them). A model it returns is always finite, so it can be saved
-and served. `FitGrouped` also refuses groups whose length is not the number of
+fractional label); and a fit whose scores or split gains overflow (a gain
+squares a sum of gradients, so regression labels or weights large enough for
+such a sum to pass about 1e154 do it; rescale them). A model it returns is
+always finite, so it can be saved and served. `FitGrouped` also refuses groups whose length is not the number of
 rows, groups without `EarlyStop`, fewer than two distinct groups, and groups
 that are each larger than the hold-out may be.
 

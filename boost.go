@@ -226,7 +226,8 @@ func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
 		m.Rounds = m.Rounds[:bestRound+1]
 	}
 	if !m.finite() {
-		// finite labels whose sum or gradients overflow (labels near ±1e308)
+		// finite labels or weights whose sums overflow: a split's gain squares
+		// a gradient sum, so it goes first, past about 1e154
 		return nil, errors.New("grove: the fit overflowed to a non-finite score; rescale the labels")
 	}
 	m.Ranges = newRanges(X, trainIdx, d)
@@ -274,7 +275,9 @@ func groupHoldout(groups []int, nv int, r *rand.Rand) (val, train []int, held in
 	return val, train, held, nil
 }
 
-// finite reports whether every base score and leaf value is finite.
+// finite reports whether every number the model saves is finite: the base
+// scores, leaf values, and each split's threshold, gain and cover. A split's
+// gain squares a gradient sum, so it overflows first.
 func (m *Model) finite() bool {
 	ok := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 	for _, b := range m.Base {
@@ -285,7 +288,7 @@ func (m *Model) finite() bool {
 	for _, round := range m.Rounds {
 		for _, t := range round {
 			for _, n := range t.Nodes {
-				if n.Leaf && !ok(n.Value) {
+				if !ok(n.Cover) || n.Leaf && !ok(n.Value) || !n.Leaf && (!ok(n.Threshold) || !ok(n.Gain)) {
 					return false
 				}
 			}

@@ -131,9 +131,12 @@ know (`conformal` before 0.2.0, `provenance.val_groups` before 0.4.0), because
 it drops the field and the hash no longer matches.
 
 `Fit` refuses non-finite parameters and Regression labels, and checks the
-finished model: if any base score or leaf overflowed (finite labels near
-±1e308), it returns an error instead of a model that could not be saved or
-served.
+finished model: if any base score, leaf value, split threshold, gain or cover
+is not finite, it returns an error instead of a model that could not be saved
+or served. A split's gain squares a sum of gradients, so it overflows first,
+once such a sum passes about 1e154 (large regression labels, or huge
+weights); before 0.5.0 `Fit` checked only scores and leaves, and returned
+such a model, which `Save` then refused.
 
 ## Why this prediction (`why.go`, `tune.go`, `provenance.go`)
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"math"
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -370,5 +371,26 @@ func TestNeutralAndInputValidation(t *testing.T) {
 	bad := bytes.Replace(buf.Bytes(), []byte(`"objective": "binary"`), []byte(`"objective": "bogus"`), 1)
 	if _, err := Load(bytes.NewReader(bad)); err == nil {
 		t.Error("unknown objective should be rejected on Load")
+	}
+}
+
+// A split's gain squares a gradient sum, so it overflows long before a leaf
+// value does. Fit refuses such a model, since it could not be saved, instead
+// of returning it (grove 0.4.0 returned it, and Save then failed).
+func TestGainOverflowRefused(t *testing.T) {
+	X := [][]float64{{1}, {2}, {3}, {4}, {5}, {6}}
+	y := []float64{0, 0, 0, 1e160, 1e160, 1e160}
+	if _, err := Fit(X, y, Params{Objective: Regression, Rounds: 2, MaxDepth: 2}); err == nil || !strings.Contains(err.Error(), "rescale the labels") {
+		t.Errorf("labels near 1e160: error %v", err)
+	}
+	// just below the overflow, the model saves
+	y = []float64{0, 0, 0, 1e150, 1e150, 1e150}
+	m, err := Fit(X, y, Params{Objective: Regression, Rounds: 2, MaxDepth: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := m.Save(&buf); err != nil {
+		t.Errorf("labels near 1e150: %v", err)
 	}
 }
