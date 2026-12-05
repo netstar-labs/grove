@@ -60,7 +60,7 @@ func FuzzLoadName(f *testing.F) {
 }
 
 // FuzzWhyBody feeds arbitrary bodies to /why, /sweep, /tune, /predict,
-// /calibrate and /coverage against a trained, calibrated model. Never panic, and never a 500: every reply must
+// /calibrate, /coverage and /counterfactual against a trained, calibrated model. Never panic, and never a 500: every reply must
 // encode, so a NaN or infinity that escaped Num would show up here.
 func FuzzWhyBody(f *testing.F) {
 	f.Add(uint8(0), []byte(`{"features":[[1,null,3],[1e308,-1e308,0]],"cut":0.2}`))
@@ -72,6 +72,7 @@ func FuzzWhyBody(f *testing.F) {
 	f.Add(uint8(3), []byte(`{"features":[[1,2,3],[null,1,1]],"set":true}`))
 	f.Add(uint8(4), []byte(`{"features":[[1,2,3],[3,2,1],[2,2,2]],"labels":[0,1,1],"alpha":0.3,"mode":"marginal"}`))
 	f.Add(uint8(5), []byte(`{"features":[[1,2,3],[3,2,1]],"labels":[0,1]}`))
+	f.Add(uint8(6), []byte(`{"row":[1,null,3],"rules":{"a":{"fixed":true},"b":{"dir":"down","min":-1e308,"weight":1e300}},"target":1,"n":50}`))
 	s := New(f.TempDir())
 	X, y := trainData(300)
 	for i := range y {
@@ -84,7 +85,7 @@ func FuzzWhyBody(f *testing.F) {
 		f.Fatal(err)
 	}
 	h := s.Handler()
-	paths := []string{"/why", "/sweep", "/tune", "/predict", "/calibrate", "/coverage"}
+	paths := []string{"/why", "/sweep", "/tune", "/predict", "/calibrate", "/coverage", "/counterfactual"}
 	f.Fuzz(func(t *testing.T, which uint8, body []byte) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, paths[int(which)%len(paths)], bytes.NewReader(body)))

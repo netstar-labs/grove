@@ -2,7 +2,8 @@
 // AI agents: they can train a model from raw features, save/load it, score rows,
 // and ask why a row scored as it did, through the tools grove_train /
 // grove_predict / grove_save / grove_load / grove_model_info / grove_why /
-// grove_sweep / grove_tune / grove_calibrate / grove_coverage. It speaks newline-delimited JSON-RPC 2.0 over stdin/stdout
+// grove_sweep / grove_tune / grove_calibrate / grove_coverage /
+// grove_counterfactual. It speaks newline-delimited JSON-RPC 2.0 over stdin/stdout
 // and is backed by the same serve.Server core as the HTTP/unix transport.
 package mcp
 
@@ -148,6 +149,8 @@ func (s *Server) callTool(req *rpcReq) rpcResp {
 		payload, err = bind(call.Arguments, s.core.Calibrate)
 	case "grove_coverage":
 		payload, err = bind(call.Arguments, s.core.Coverage)
+	case "grove_counterfactual":
+		payload, err = bind(call.Arguments, s.core.Counterfactual)
 	default:
 		return fail(req.ID, -32602, "unknown tool: "+call.Name)
 	}
@@ -263,6 +266,16 @@ var tools = []map[string]any{
 		"description": "Check the current model's conformal calibration on labelled rows used for neither training nor calibration: coverage overall and per true class against 1-alpha, set sizes, and per class how many rows had that class alone and how many of those were right. " +
 			"Coverage promises the true class is in the set, not that a one-class set is right.",
 		"inputSchema": obj(map[string]any{"features": rows(), "labels": arr(num())}, "features", "labels"),
+	},
+	{
+		"name": "grove_counterfactual",
+		"description": "Find the cheapest changes to at most two features of one row (null for a missing value) that give it a different class, or target (index) / target_label: what would have to be different for another verdict. " +
+			"Cost is each change's distance as a share of the feature's training range, times its weight. Values stay inside the training range; a missing value is never changed; answers must be determined unless any_status. " +
+			"rules, keyed by feature name: {fixed, dir: up|down, min, max, weight}. n answers (default 5), max_features 1 or 2. margin/cut as for grove_why. complete false means the work budget (max_eval, changed rows scored, default and most 100000000) ran out.",
+		"inputSchema": obj(map[string]any{
+			"row": arr(nullableNum()), "target": integer(), "target_label": str(), "max_features": integer(), "n": integer(),
+			"rules": obj(nil), "any_status": boolean(), "max_eval": integer(), "margin": num(), "cut": num(),
+		}, "row"),
 	},
 }
 

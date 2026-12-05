@@ -28,6 +28,7 @@ func FuzzServe(f *testing.F) {
 	calib := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_calibrate","arguments":{"features":[[1,null],[2,5],[3,1],[6,2],[7,9]],"labels":[0,0,1,1,1],"alpha":0.4}}}` + "\n"
 	f.Add([]byte(train + calib + `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"grove_predict","arguments":{"features":[[1,null],[9,9]],"set":true}}}`))
 	f.Add([]byte(train + calib + `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"grove_coverage","arguments":{"features":[[1,null],[9,9]],"labels":[0,1]}}}`))
+	f.Add([]byte(train + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_counterfactual","arguments":{"row":[1,null],"rules":{"f0":{"dir":"up","max":7}},"n":3}}}`))
 	f.Add([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`))
 	f.Add([]byte(`not json at all`))
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`)) // truncated

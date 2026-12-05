@@ -33,7 +33,8 @@ the exact paths that record took and tells you whether the wood had ever seen
 anything like it — or was guessing past the edge of its data. It splits the
 score into what each feature pushed, and the pushes add up to the score. It lays out, exactly,
 how the verdict moves as one feature slides, and names the nearest change that
-would have flipped it. Ask it where to draw the line, and it finds the best cut
+would have flipped it, and the cheapest pair of changes when one is not enough,
+keeping to what you say can move. Ask it where to draw the line, and it finds the best cut
 on your held-out rows exactly — and calls you out if those rows were training
 data all along. Ask how often it will be wrong, and it answers with a promise
 rather than a probability: calibrate it once, and every verdict comes with a

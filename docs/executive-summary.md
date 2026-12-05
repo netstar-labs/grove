@@ -36,8 +36,10 @@ changed it.
 - **Answers for one verdict.** For any input: whether the model can speak to it
   at all (inside the training data, or an extrapolation it should not be
   trusted on); which features moved its score, adding up to the score; the exact
-  output along any one feature; and the nearest single-feature change that
-  would flip the class.
+  output along any one feature; the nearest single-feature change that would
+  flip the class; and the cheapest change to one or two features together,
+  within what the subject can change (some features fixed, some only up or
+  down).
 - **Threshold setting you can defend.** The exact best cut for f1, cost or a
   precision floor on held-out rows, the counts at it, a calibration table, and
   a warning when the "held-out" rows are training rows.
@@ -46,15 +48,15 @@ changed it.
   99%), for each class separately, with no assumption about the model. For
   triage, this means: clear the rows whose set is "legit" alone, and review the
   rest, knowing at least the promised share of phish lands in review.
-- All of it from the CLI (`why`, `sweep`, `tune`, `calibrate`, `coverage`,
-  `info`), over HTTP, and to AI agents over MCP.
+- All of it from the CLI (`why`, `sweep`, `counterfactual`, `tune`,
+  `calibrate`, `coverage`, `info`), over HTTP, and to AI agents over MCP.
 - Reproducibility — a seeded fit is bit-for-bit repeatable.
 
 **What it is not.** Not a distributed trainer, not a GPU engine, not a kitchen
 sink of objectives and callbacks. For billions of rows or leaderboard-chasing
 accuracy, use the C++ giants. For a few dozen features scored inline with no
 dependencies, grove is the right-sized tool. Its explanations are a fast path
-attribution, not Shapley values, and its "what would flip it" searches one
-feature at a time, not combinations. The conformal promise holds only for data
+attribution, not Shapley values, and its "what would flip it" changes at most
+two features at once. The conformal promise holds only for data
 like the calibration rows; when the feed drifts, recalibrate. See
 [why.md](why.md) for each tool's exactness and limits.

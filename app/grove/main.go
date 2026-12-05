@@ -10,6 +10,7 @@
 //	grove tune    -model model.json -in heldout.csv -target type [-metric f1]
 //	grove calibrate -model model.json -in calib.csv -target type [-alpha 0.1] [-mode class]
 //	grove coverage  -model model.json -in test.csv -target type
+//	grove counterfactual -model model.json -in rows.csv -row N [-fixed a,b] [-target class]
 //	grove serve   -http 127.0.0.1:8080 [-unix /run/grove.sock] -dir models
 //	grove mcp     -dir models
 //	grove version
@@ -69,6 +70,8 @@ func main() {
 		err = calibrate(os.Args[2:])
 	case "coverage":
 		err = coverage(os.Args[2:])
+	case "counterfactual":
+		err = counterfactual(os.Args[2:])
 	case "serve":
 		err = serveCmd(os.Args[2:])
 	case "mcp":
@@ -85,7 +88,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: grove <train|predict|eval|info|why|sweep|tune|calibrate|coverage|serve|mcp|version> [flags]  (see -h on each)")
+	fmt.Fprintln(os.Stderr, "usage: grove <train|predict|eval|info|why|sweep|counterfactual|tune|calibrate|coverage|serve|mcp|version> [flags]  (see -h on each)")
 	os.Exit(2)
 }
 

@@ -4,7 +4,8 @@ grove is a flat library at the repo root (`package grove`), a thin CLI under
 `app/grove`, and two connector sub-packages (`pkg/serve` for HTTP/unix, `pkg/mcp`
 for MCP). The root is one concern per file. This doc walks the pipeline from raw
 features to a scored prediction, then the layer that explains a prediction
-(`why.go`, `tune.go`, `provenance.go`), conformal prediction sets
+(`why.go`, `tune.go`, `provenance.go`), counterfactual search
+(`counterfactual.go`), conformal prediction sets
 (`conformal.go`) and the connectors that carry it all over
 a network.
 
@@ -146,8 +147,8 @@ exactly; `Margin(cut)` converts a probability.
 - **Flips** sweeps each feature and reports the nearest interval each way whose
   class differs, whether making the feature missing changes it, and (for a
   missing value) every interval that would. It ranks by distance as a share of
-  the training range. One feature at a time: the smallest joint change is not
-  searched.
+  the training range. One feature at a time; `Counterfactuals` (below) searches
+  two at once.
 - **TuneCut** sorts the raw scores once and walks the cut down through every
   gap between distinct scores, the only places the counts change, keeping the
   best interval for the metric (f1, youden, accuracy, cost, precision floor);
@@ -162,6 +163,49 @@ Cost, measured on a 50-feature, 300-round, depth-6 binary model: Assess about
 7 µs and Explain about 80 µs a row; one Sweep about 1.2 ms (one ensemble pass per
 interval); Flips, a Sweep per feature, about 40 ms a row. Prediction is
 unchanged at microseconds.
+
+## Counterfactuals (`counterfactual.go`)
+
+`Counterfactuals` finds the cheapest changes to at most two features that give
+an input a different class. Cost is distance as a share of the training range,
+times a per-feature weight. It is exact for the same reason Sweep is: for two
+features, their thresholds cut the plane into a grid of cells, every tree
+routes the input the same way inside a cell, and the cheapest point of a cell
+is its corner nearest the input. So the candidate values per feature are one
+per interval between thresholds: the top of the interval when moving down,
+just above its bottom when moving up, clipped to the training range and the
+rules.
+
+- **Singles first.** For each feature, its moves in cost order, scoring only
+  the trees that split on it against the rest of the score held fixed.
+- **Pairs, cheapest lower bound first.** A pair is skipped when its cheapest
+  cell already costs as much as the N-th answer so far, or as much as a change
+  to either feature alone (that single is then the better answer). It is also
+  skipped when `possible` rules it out: walking each involved tree with both
+  features free over every value they could reach within the cost bound gives
+  the smallest and largest leaf. If the summed range, widened by a rounding
+  slack, cannot change the class, no cell can.
+- **The grid in one pass.** Each tree is constant on rectangles cut by its own
+  thresholds on the two features: (t_f+1)(t_g+1) of them for t_f and t_g
+  distinct thresholds on each, at most about 4^(depth-1) for a full tree. A tree walk per
+  rectangle adds its value into a 2D difference array over the moves sorted by
+  value, and one prefix sum gives the raw score of every cell. A scan then
+  keeps the cells under the cost bound that reach the class (or lie within
+  rounding of it), and confirms them cheapest first, stopping at the first
+  with an acceptable status. Each tree's thresholds per feature are sorted
+  once per call, and the grid's buffers are reused across pairs.
+- **Exact against Predict.** A score assembled from parts can round
+  differently from a full pass. Any cell that looks like an answer, or lies
+  within the slack of the decision, is scored again with the whole ensemble.
+
+Work is counted in changed inputs scored (a pair's grid counts one per cell)
+and capped by `MaxEval` (100,000,000); `Complete` says whether the search ran
+to the end. Measured on 50-feature, 300-round, depth-6 binary models: with two
+features carrying the signal, 88 ms a row; with twenty, 0.17 s a row on
+average and 0.25 s at worst. On 5-class, 40-feature models: 100 trees of
+depth 6, 0.33 s a row; 300 trees of depth 8, 1.2 s a row, and 5 s on harder
+data (50 million cells). Every search completed. The connectors take
+`max_eval` to bound a request.
 
 ## Conformal sets (`conformal.go`)
 
@@ -195,7 +239,7 @@ save that fails on disk after the swap says the new model is current. Every requ
 snapshot of the model and works on it, so a concurrent `/train` or `/load`
 cannot tear a reply.
 
-One method per operation (`Train`, `Predict`, `Why`, `Sweep`, `Tune`,
+One method per operation (`Train`, `Predict`, `Why`, `Sweep`, `Counterfactual`, `Tune`,
 `Calibrate`, `Coverage`, `Save`, `Load`, `Info`) backs both transports: an HTTP mux, also served on a unix socket,
 and the MCP stdio server, which binds each tool's JSON arguments to the same
 request types. The wire types carry what JSON cannot:
@@ -259,9 +303,12 @@ smaller additional win on top.
   split near the root can be credited with effects it shares with features below
   it. TreeSHAP would divide credit fairly at more cost; it is the obvious next
   step if outside parties lean on the numbers.
-- **One feature at a time.** Sweep and Flips are exact along a single feature.
-  The smallest change across several features is a much harder search (MILP or
-  SAT territory for an ensemble) and is not attempted.
+- **Two features, not more.** Counterfactuals are exact over one or two
+  features, because a pair's grid of cells is small enough to score whole. The
+  smallest change across three or more is a much harder search (MILP or SAT
+  territory for an ensemble) and is not attempted. The cost is a share of each
+  feature's range: plain and explainable, but a long-tailed feature looks
+  cheap to move unless it gets a weight.
 - **Evidence and guarantees are separate tools.** Assess says whether training
   data supports an input (inside the range, missing values learned); it
   promises nothing statistical. Conformal sets promise coverage, but only for

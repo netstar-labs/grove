@@ -75,8 +75,8 @@ func TestMCPFlow(t *testing.T) {
 	if m, _ := resps[0].Result.(map[string]any); m["protocolVersion"] == nil {
 		t.Errorf("initialize missing protocolVersion: %v", resps[0].Result)
 	}
-	// tools/list — 10 tools
-	if m, _ := resps[1].Result.(map[string]any); len(m["tools"].([]any)) != 10 {
+	// tools/list — 11 tools
+	if m, _ := resps[1].Result.(map[string]any); len(m["tools"].([]any)) != 11 {
 		t.Errorf("tools/list = %v", resps[1].Result)
 	}
 	// train — content text mentions trees
@@ -297,6 +297,7 @@ func TestMCPSchemasMatchRequests(t *testing.T) {
 		"grove_load": named{}, "grove_model_info": struct{}{}, "grove_why": serve.WhyRequest{},
 		"grove_sweep": serve.SweepRequest{}, "grove_tune": serve.TuneRequest{},
 		"grove_calibrate": serve.CalibrateRequest{}, "grove_coverage": serve.CoverageRequest{},
+		"grove_counterfactual": serve.CounterfactualRequest{},
 	}
 	if len(tools) != len(reqs) {
 		t.Errorf("%d tools, %d request types", len(tools), len(reqs))
@@ -409,4 +410,65 @@ func TestMCPConformalTools(t *testing.T) {
 			t.Errorf("why row %d has no set", i)
 		}
 	}
+}
+
+func TestMCPCounterfactual(t *testing.T) {
+	rng := rand.New(rand.NewSource(5))
+	X := make([]any, 800)
+	y := make([]float64, 800)
+	for i := range X {
+		a, b := rng.Float64(), rng.Float64()
+		if a > 0.6 && b > 0.5 {
+			y[i] = 1
+		}
+		X[i] = []any{a, b}
+	}
+	tool := func(id int, name string, args map[string]any) string {
+		return req(id, "tools/call", map[string]any{"name": name, "arguments": args})
+	}
+	stream := strings.Join([]string{
+		tool(1, "grove_train", map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 30, "MaxDepth": 3}, "features": X, "labels": y, "feature_names": []string{"a", "b"}, "classes": []string{"no", "yes"}}),
+		tool(2, "grove_counterfactual", map[string]any{"row": []any{0.2, 0.2}, "target_label": "yes"}),
+		tool(3, "grove_counterfactual", map[string]any{"row": []any{0.2, 0.2}, "rules": map[string]any{"a": map[string]any{"fixed": true}}}),
+	}, "\n")
+	var out bytes.Buffer
+	if err := New(t.TempDir()).Serve(strings.NewReader(stream), &out); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var resps []rpcResp
+	for dec.More() {
+		var r rpcResp
+		if err := dec.Decode(&r); err != nil {
+			t.Fatal(err)
+		}
+		resps = append(resps, r)
+	}
+	var both, fixed CounterfactualReply
+	if err := json.Unmarshal([]byte(toolResultText(t, resps[1])), &both); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(toolResultText(t, resps[2])), &fixed); err != nil {
+		t.Fatal(err)
+	}
+	// yes needs a and b both high: two changes, a and b both up
+	if len(both.Found) == 0 || len(both.Found[0].Changes) != 2 || both.Found[0].Label != "yes" || !both.Complete {
+		t.Errorf("counterfactual: %+v", both)
+	}
+	// with a fixed, nothing reaches yes
+	if len(fixed.Found) != 0 || !fixed.Complete {
+		t.Errorf("a fixed: %+v", fixed)
+	}
+}
+
+// CounterfactualReply is the part of a grove_counterfactual reply the test reads.
+type CounterfactualReply struct {
+	Found []struct {
+		Label   string `json:"label"`
+		Changes []struct {
+			Name string  `json:"name"`
+			To   float64 `json:"to"`
+		} `json:"changes"`
+	} `json:"found"`
+	Complete bool `json:"complete"`
 }

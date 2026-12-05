@@ -437,6 +437,9 @@ func TestWhyOtherObjectives(t *testing.T) {
 	wr = WhyResponse{}
 	mustCall(t, h, "/why", map[string]any{"features": rows(probe)}, &wr)
 	checkWhy(t, "regression", m, probe, 0, wr)
+	if code, body := send(t, h, "/counterfactual", map[string]any{"row": rows(probe)[0]}); code != 400 || !strings.Contains(string(body), "regression") {
+		t.Errorf("counterfactual on a regression model: %d %s, want 400", code, body)
+	}
 }
 
 func checkSweep(t *testing.T, tag string, m *grove.Model, x []float64, f int, margin float64, sr SweepResponse) {
@@ -798,6 +801,9 @@ func TestOlderModel(t *testing.T) {
 	checkSweep(t, "old model", old, X[0], 0, 0, sr)
 	if code, body := send(t, h, "/predict", map[string]any{"features": X, "assess": true}); code != http.StatusConflict || !strings.Contains(string(body), "no feature ranges") {
 		t.Errorf("predict with assess on an old model: %d %s, want 409", code, body)
+	}
+	if code, body := send(t, h, "/counterfactual", map[string]any{"row": X[0]}); code != http.StatusConflict || !strings.Contains(string(body), "no feature ranges") {
+		t.Errorf("counterfactual on an old model: %d %s, want 409", code, body)
 	}
 	tX, _ := whyRows(1, 2000)
 	var tr TuneResponse

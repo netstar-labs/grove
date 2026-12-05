@@ -34,6 +34,9 @@ p, a, _ := m.PredictChecked(x)      // Predict and Assess together
 e, _   := m.Explain(x, class)       // raw score = e.Bias + sum of e.Contribs[i].Delta, to float rounding
 s, _   := m.Sweep(x, f, margin)     // exact output along feature f, other features fixed
 fl, _  := m.Flips(x, margin)        // nearest single-feature change that changes the class, per feature
+cf, _  := m.Counterfactuals(x, grove.CounterfactualOptions{   // cheapest changes to one or two features
+	Rules: map[int]grove.FeatureRule{0: {Fixed: true}, 2: {Dir: -1, Weight: 2}}, // optional
+})                                  // cf.Found cheapest first; cf.Complete false if MaxEval ran out
 res, _ := grove.TuneCut(raw, y, grove.Metric{Kind: "f1"}) // exact best Binary cut; res.Margin feeds Sweep/Flips
 bins, brier, _ := grove.Calibration(prob, y, 10)
 o, _   := m.Overlap(X, y)           // is this labelled set the training data, or how much of it is?
@@ -49,9 +52,9 @@ cov, _ := m.Coverage(Xtest, ytest)  // coverage overall and per class, set sizes
 `margin` is the Binary decision threshold on the raw score (class 1 when
 raw >= margin); 0 is P(class 1) >= 0.5, what `PredictClass` uses, and
 `grove.Margin(cut)` converts a probability cut. The CLI (`why`, `sweep`,
-`tune`, `info`, `calibrate`, `coverage`) and the connectors (`/why`, `/sweep`,
-`/tune`, `/calibrate`, `/coverage`, `/model`, and the MCP tools) expose the
-same tools. Use class mode for imbalanced data: marginal can leave a rare class
+`counterfactual`, `tune`, `info`, `calibrate`, `coverage`) and the connectors
+(`/why`, `/sweep`, `/counterfactual`, `/tune`, `/calibrate`, `/coverage`,
+`/model`, and the MCP tools) expose the same tools. Use class mode for imbalanced data: marginal can leave a rare class
 out of its own set almost always ([why.md](why.md#per-class-not-on-average)).
 
 ### Params
@@ -110,6 +113,12 @@ grove why -model model.json -in rows.csv [-row N | -source S] [-cut 0.5 | -margi
 
 # sweep — the exact output along one feature for one row, every regime listed
 grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -margin m]
+
+# counterfactual — the cheapest changes to one or two features that change a
+# row's class, inside the training range; rules say what may change and how
+grove counterfactual -model model.json -in rows.csv [-row N | -source S] [-cut 0.5 | -margin m] \
+    [-target class] [-n 5] [-features 2] [-fixed age] [-up a,b] [-down c] \
+    [-min name=v,...] [-max name=v,...] [-weight name=w,...] [-any-status] [-max-eval 100000000]
 
 # tune — exact best Binary cut on labelled rows (f1, youden, accuracy, cost,
 # precision), the counts at it and at 0.5, a calibration table, and an
@@ -197,6 +206,7 @@ HTTP endpoints (the unix socket serves the same mux):
 | `POST /predict` | `{features:[[...]], assess?, set?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row; with `set`, `sets` + `set_labels` (regression: `intervals`) |
 | `POST /why` | `{features:[[...]], margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation`, `flips`, and on a calibrated model `set` + `set_labels` (regression: `interval`); `notes` for any part an older model cannot do |
 | `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |
+| `POST /counterfactual` | `{row:[...], target? \| target_label?, max_features? (2), n? (5, at most 50), rules?: {name: {fixed?, dir? ("up" \| "down"), min?, max?, weight?}}, any_status?, max_eval? (at most 100000000), margin? \| cut?}` | the row's `class`, `found` (cheapest first: `changes` with `from`, `to`, `lo`, `hi`; `class`, `score`, `cost`, `status`), `complete`, `evaluated` |
 | `POST /tune` | `{features, labels, metric?, fp_cost?, fn_cost?, min_precision?, bins?}` | `best` cut and exact `margin`, counts, `at_half`, `calibration`, `brier`, `overlap` (or `overlap_note` for an older model) |
 | `POST /calibrate` | `{features, labels, alpha? (0.1), mode? ("class" \| "marginal"), save?}` | the `calibration`, `min_rows`, the new `hash` and `previous_hash`, `overlap`; the calibrated model becomes current |
 | `POST /coverage` | `{features, labels}` | `coverage` overall and `per_class` (with `alone` / `right` singletons), `empty` / `single` / `multi`, `mean_size`, `calibration_rows`, `overlap` |
@@ -217,7 +227,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 | 400 | the request must change: bad JSON, a short row, a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a fit that cannot be trained |
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |
-| 409 | no model is loaded; `/predict` with `assess` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |
+| 409 | no model is loaded; `/predict` with `assess` or `/counterfactual` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |
 | 500 | a reply that cannot be encoded; a bug, never a 200 with an empty body |
 
 A model saved before the why tools still works with `/why` (its `notes` say
@@ -227,8 +237,8 @@ leaves the current model in place; if only the save to disk fails, the new
 model is current and the error says so. See
 [why.md](why.md) for what each why tool answers. MCP exposes the same operations
 as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
-`grove_model_info` / `grove_why` / `grove_sweep` / `grove_tune` /
-`grove_calibrate` / `grove_coverage`.
+`grove_model_info` / `grove_why` / `grove_sweep` / `grove_counterfactual` /
+`grove_tune` / `grove_calibrate` / `grove_coverage`.
 
 ## Building
 

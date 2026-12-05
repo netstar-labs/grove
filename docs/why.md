@@ -1,4 +1,4 @@
-# Why this prediction: assess, explain, sweep, flips, tune, conformal sets
+# Why this prediction: assess, explain, sweep, flips, counterfactuals, tune, conformal sets
 
 For a dispute reviewer or a researcher who has one verdict in front of them and
 needs to know whether to trust it, why the model gave it, and what would have
@@ -12,6 +12,7 @@ minimal flips), applied to a tree ensemble.
 | Which features moved this score? | `Explain` | `why` | additive (to float rounding); an attribution, not a Shapley value |
 | How does the output change along one feature? | `Sweep` | `sweep` | yes |
 | What is the smallest change that flips the class? | `Flips` | `why` | yes, one feature at a time |
+| What is the cheapest change, to one or two features, that flips the class? | `Counterfactuals` | `counterfactual` | yes, inside the training range and the rules given |
 | What cut should we use, and how good is it? | `TuneCut`, `ConfusionAt`, `Calibration` | `tune` | yes, on the rows given |
 | Which classes is this row plausibly, at a promised error rate? | `Calibrate`, `PredictSet`, `PredictInterval`, `Coverage` | `calibrate`, `coverage`, `predict -set`, `why` | a guarantee, for rows like the calibration rows |
 | Are these evaluation rows the training rows? | `Overlap` | `eval`, `tune` (warning line) | exact for every row it samples |
@@ -19,9 +20,10 @@ minimal flips), applied to a tree ensemble.
 
 Over the network, `grove serve` answers the same questions at `POST /why`
 (assess, explain and flips per row, and the conformal set), `POST /sweep`,
-`POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /predict` with
+`POST /counterfactual`, `POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /predict` with
 `assess` or `set`, and `GET /model` (hash, ranges, provenance, calibration);
-`grove mcp` has them as the tools `grove_why`, `grove_sweep`, `grove_tune`,
+`grove mcp` has them as the tools `grove_why`, `grove_sweep`,
+`grove_counterfactual`, `grove_tune`,
 `grove_calibrate`, `grove_coverage`, `grove_predict` with `assess` or `set`
 and `grove_model_info`. Each reply carries the
 library's answer (`/why` lists only the features that have a flip, and takes at
@@ -107,8 +109,93 @@ missing flips) has no distance and sorts last. Without ranges (an older model)
 or for a feature constant in training, the distance is in the feature's own
 units, and the ranking across features is not comparable.
 
-It changes one feature at a time. The smallest change across several features at
-once is not searched; it is a much harder problem for an ensemble.
+It changes one feature at a time. For two features at once, see
+[Counterfactuals](#counterfactuals-the-cheapest-change-to-one-or-two-features).
+
+## Counterfactuals: the cheapest change to one or two features
+
+Often a verdict changes only when two things change together. In the test
+data, class 1 needs `x0` and `x1` both high, so a row low on both has no
+single flip. `Counterfactuals(x, opts)` finds the cheapest changes to at most
+two features that give the row a different decided class (or `opts.Target`).
+Here is a phishing row the model let through, and what would have flagged it
+(the synthetic phishing data of the conformal section below):
+
+```sh
+grove counterfactual -model model.json -in test.csv -row 16
+```
+```
+row 16 (d3-15): predicted legit, P(phish) = 0.1273, cut 0.5; status determined
+cheapest changes to reach any other class (inside the training range; cost is each change as a share of its feature's range, times its weight):
+  1. cost 0.00208: age 490.21 -> 47.085 (any of (44.99, 47.085]) -> phish, P(phish) = 0.5287
+  2. cost 0.0339: cert 48.02 -> 6.765 (any of (6.155, 6.765]) and entropy 4.8994 -> 4.75685 (any of (4.71705, 4.75685]) -> phish, P(phish) = 0.5007
+search complete: 53054 changed rows scored
+```
+
+**Cost.** A change costs `weight * |to - from| / (training max - training
+min)`, and a pair costs the sum of its two changes. Answers come cheapest
+first, each over a different set of features, `N` of them (default 5). A pair
+is listed only when it costs less than a change to either of its features
+alone. Otherwise the single change is the answer.
+
+**Exact.** A tree compares a feature only with its split thresholds. So the
+thresholds of two features cut their plane into a grid of cells. Inside a
+cell every tree routes the row the same way, so the class and the Assess
+status are constant there, and the cell's cheapest point is its corner
+nearest the row. The search scores every cell of a pair at once: each tree
+is constant on rectangles cut by its own thresholds, so a difference array
+and one prefix sum give the whole grid. It then walks the cells cheapest
+first and stops at the first one that reaches the class. It skips a pair
+when no leaf values its trees could reach within the current cost bound
+could change the class. Every answer is scored again the way `Predict`
+scores, so its class and score are exactly what `Predict` gives the changed
+row.
+
+**What it will change.** Values stay inside the training range, because the
+model has no evidence beyond it. A value already outside the range comes back
+to its nearest end, which counts as a change. A missing value is never changed
+or filled (`Flips` lists fills). By default an answer must be Determined, so
+the model has evidence for the changed row; `AllowUndetermined`
+(`-any-status`, `any_status`) relaxes that. Rules, per feature:
+
+- `Fixed`: never change it (what the subject cannot change);
+- `Dir`: only up, or only down;
+- `Min`, `Max`: the values it may take;
+- `Weight`: cost per unit, default 1. Larger is harder to change.
+
+Each change's `To` is the value nearest the row. Any value in its `(Lo, Hi]`
+does the same, with the other change held. For an up move the nearest value
+is the next float above `Lo`, because `Lo` itself goes the other way; the CLI
+prints it as "just above `Lo`".
+
+**Cost is a share of the range, and ranges have long tails.** In the phishing
+data, `age` runs from 0.95 to 213002. So moving it from 490 to 47 costs 0.002,
+less than any other change, although it cuts the age by 90%. When a tail dominates a feature's range, give the feature a weight
+(`-weight age=100`) or train on its logarithm. Beyond the range and the rules,
+the cost says nothing about how plausible a change is. Features that move
+together in the world, such as two counts from the same source, are changed
+as if they were independent.
+
+Rules that leave a feature no allowed value inside the training range (`Min`
+above `Max`, or a bound beyond the range) mean it does not change. A change
+whose cost overflows a float (a value near 1e308, or an infinite one, that
+would have to move) is an error rather than a silent omission.
+
+**Work.** `MaxEval` (`-max-eval`, `max_eval`) bounds how many changed rows are
+scored: default 100,000,000, the most a connector request may ask for; a
+pair's grid counts one per cell. When the budget runs out, `Complete` is false
+and cheaper answers may exist, and the CLI and connectors say so. On the
+phishing model (150 trees of depth 4, 4 features) the CLI answered 500 test
+rows in 1.8 seconds, about 3.5 ms a row, and every search completed. 489 rows
+had an answer; 11 had none with evidence. Cost grows with features, trees,
+depth and classes: on a 5-class, 40-feature model of 300 trees of depth 8, one
+row took 1.2 to 5 seconds, depending on the data. Set `max_eval` to bound the
+time a request can take.
+
+**Limits.** At most two features change; three or more is a much larger
+search. An answer describes the model, not the world. That this row would be
+flagged at age 47 says what the model has learned, not what makes a domain
+dangerous.
 
 ## Tune: the cut, its counts and calibration
 
@@ -270,7 +357,7 @@ gain.
 
 Models saved before these tools existed load and predict as before. The tools
 that need new fields say so: `ErrNoCover` (Explain), `ErrNoSchema` (Assess),
-`ErrNoProvenance` (Overlap). `Sweep`, `Flips`, `TuneCut` and `Calibration` work
+`ErrNoProvenance` (Overlap); `Counterfactuals` also needs ranges. `Sweep`, `Flips`, `TuneCut` and `Calibration` work
 on any model; `Flips` ranks by raw distance and cannot mark out-of-range flips
 without ranges. Retrain to get everything.
 
@@ -316,6 +403,36 @@ without ranges. Retrain to get everything.
   that had already swapped the model, `predict -set` failing on a Regression
   model, a rank test that never exercised the float nudge, and an untested
   closed interval. Each now has a test that fails without its fix.
+- `Counterfactuals`: compared with exhaustion, which scores every candidate
+  value (each threshold, just above each, the ends of the allowed range) alone
+  and in every pair through `rawScores`. The cases cover Binary and Multiclass
+  models, rules, targets, values outside the range on either side, missing
+  values and both status settings, and values, rule bounds and margins placed
+  exactly on a boundary. The pruning bound is checked for soundness against
+  every pair at four cost limits, the grid cell by cell, and every budget from
+  1 up never to exceed itself and, when the search completes, to give the full
+  answer. The connectors and the CLI are compared with the library field by
+  field and line by line. Building against exhaustion found two bugs: a sum
+  taken in parts that differed from `Predict` by one unit in the last place at
+  the boundary, and a value outside the range that could not come back inside
+  its own interval. Of 72 planted bugs (38 library, 15 server, 19 CLI), 20
+  got past the tests as first written, which were then strengthened. Three of
+  those sat in code that was redundant or dead, and that code was deleted. Six
+  library changes cannot change an answer, so no test can catch them: three
+  comparisons the rounding slack already covers, a bound window wider than it
+  needs to be, an early exit the inner loop repeats, and a zero-cost move that
+  is always beaten. Every other planted bug is now caught, as are 2 in the MCP
+  tool. An agent reviewer, checked by agent skeptics, then found what the
+  planted bugs had not: rules that leave a feature no allowed value still let
+  a value outside the range come back to one end, breaking the rule; a cost
+  that overflowed dropped a real answer while the result claimed to be
+  complete; `-features 0` printed "at most 0"; a feature given to both `-up`
+  and `-down` was resolved silently; a wrong bound in the documentation; and
+  21 seconds a row, with 14 GB allocated, on a large 5-class model. Each of the
+  first five now has a test that fails without its fix. The last is down to 5
+  seconds and 0.4 GB: the search reuses its buffers, scans the scored grid
+  instead of walking it with a heap, and sorts each tree's thresholds once.
+  `max_eval` now lets a caller bound the time.
 - Each test was checked by planting bugs in the code under test, one at a time
   (27 of them, from an off-by-one regime probe to a reversed margin sign); every
   one is caught. An independent agent reviewer found five defects the first

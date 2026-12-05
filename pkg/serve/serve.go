@@ -312,6 +312,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /tune", post(s.Tune, http.StatusBadRequest))
 	mux.HandleFunc("POST /calibrate", post(s.Calibrate, http.StatusBadRequest))
 	mux.HandleFunc("POST /coverage", post(s.Coverage, http.StatusBadRequest))
+	mux.HandleFunc("POST /counterfactual", post(s.Counterfactual, http.StatusBadRequest))
 	mux.HandleFunc("POST /save", s.hSave)
 	mux.HandleFunc("POST /load", s.hLoad)
 	mux.HandleFunc("GET /model", s.hInfo)

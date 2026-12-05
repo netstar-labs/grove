@@ -29,7 +29,7 @@ host, no Python, no native library.
 - **Operations** — [docs/userguide.md](docs/userguide.md) (library API, CLI
   flags, CSV/model formats).
 - **Why this prediction** — [docs/why.md](docs/why.md) (assess, explain, sweep,
-  flips, tune, conformal sets: what each answers, how exact it is, and its
+  flips, counterfactuals, tune, conformal sets: what each answers, how exact it is, and its
   limits).
 - **Examples** — [example/README.md](example/README.md) (runnable programs).
 - **How-to** — [docs/howto.md](docs/howto.md) (step-by-step: library, CLI, and the HTTP/unix/MCP connectors).
@@ -44,6 +44,7 @@ imp := m.Importance()      // per-feature total split gain
 a, _ := m.Assess(x)        // can the model speak to x? determined / unresolved / outsideScope
 e, _ := m.Explain(x, 0)    // which features moved this score, and by how much
 fl, _ := m.Flips(x, 0)     // the smallest single-feature change that flips the class
+cf, _ := m.Counterfactuals(x, grove.CounterfactualOptions{}) // the cheapest changes to one or two features
 m.Conformal, _ = m.Calibrate(Xcal, ycal, 0.1, grove.ConformalByClass)
 set, _ := m.PredictSet(x)  // classes that hold the truth >= 90% of the time, per class
 ```
@@ -54,6 +55,7 @@ grove predict -model model.json -in data.csv
 grove eval    -model model.json -in data.csv -target type
 grove why     -model model.json -in rows.csv -row 3      # why this verdict, and what flips it
 grove sweep   -model model.json -in rows.csv -row 3 -feature x
+grove counterfactual -model model.json -in rows.csv -row 3 -fixed age   # cheapest changes that flip it
 grove tune    -model model.json -in heldout.csv -target type
 grove info    -model model.json                          # hash, provenance, training ranges
 grove calibrate -model model.json -in calib.csv -target type -alpha 0.1   # conformal sets
@@ -70,11 +72,12 @@ grove coverage  -model model.json -in test.csv -target type
 | [`boost.go`](boost.go) | the boosting loop (`Fit`), base scores, logistic/softmax/regression gradients, early stopping |
 | [`model.go`](model.go) | `Model`: `Predict`/`PredictClass`/`PredictValue`, batch, `Importance`, versioned JSON save/load with a content hash |
 | [`why.go`](why.go) | per-input "why": `Assess`, `Explain`, `Sweep`, `Flips` ([docs/why.md](docs/why.md)) |
+| [`counterfactual.go`](counterfactual.go) | `Counterfactuals`: the cheapest change to one or two features that flips the class |
 | [`tune.go`](tune.go) | labelled-set checks: `TuneCut`, `ConfusionAt`, `Calibration` |
 | [`conformal.go`](conformal.go) | conformal prediction: `Calibrate`, `PredictSet`, `PredictInterval`, `Coverage` |
 | [`provenance.go`](provenance.go) | training fingerprint, feature ranges, `Overlap` (in-sample check) |
-| [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`info`/`why`/`sweep`/`tune`/`calibrate`/`coverage`/`serve`/`mcp` |
-| [`pkg/serve/`](pkg/serve) | HTTP + unix-socket connector: train/predict/why/sweep/tune/calibrate/coverage/save/load/model |
+| [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`info`/`why`/`sweep`/`counterfactual`/`tune`/`calibrate`/`coverage`/`serve`/`mcp` |
+| [`pkg/serve/`](pkg/serve) | HTTP + unix-socket connector: train/predict/why/sweep/counterfactual/tune/calibrate/coverage/save/load/model |
 | [`pkg/mcp/`](pkg/mcp) | MCP stdio connector (same core) for AI agents |
 | [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip) |
 | [`build/grove`](build/grove) | cross-compile + package the CLI |

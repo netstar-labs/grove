@@ -154,6 +154,17 @@ curl -s localhost:8080/sweep -d '{"row":[50,30],"feature_name":"ips"}'
 #    "regimes":[{"lo":"-Inf","hi":4.5,"class":0,...}, ..., {"lo":21.5,"hi":"+Inf","class":1,...},
 #               {"lo":null,"hi":null,"missing":true,"class":0,...}]}
 
+# the cheapest changes, to one or two features, that change the class
+curl -s localhost:8080/counterfactual -d '{"row":[50,30]}'
+# → {"class":1,"label":"bad","found":[
+#     {"changes":[{"feature":0,"name":"age","from":50,"to":100.50000000000001,"lo":100.5,"hi":108.5}],
+#      "class":0,"label":"benign","score":0.0188,"cost":0.0506,"status":"determined"},
+#     {"changes":[{"feature":1,"name":"ips","from":30,"to":20.5,"lo":17.5,"hi":20.5}],
+#      "class":0,"label":"benign","score":0.0256,"cost":0.1939,"status":"determined"}],
+#    "complete":true,"evaluated":1053}
+curl -s localhost:8080/counterfactual -d '{"row":[50,30],"rules":{"age":{"fixed":true}}}'
+# → only the ips change; "evaluated":6
+
 curl -s localhost:8080/tune -d '{"features":[...held-out rows...],"labels":[...],"metric":"f1"}'
 # → {"overlap":{"same_data":false,"rows":600,"sampled":86,"found":8,...},
 #    "best":{"metric":"f1","cut":0.5578,"margin":0.2323,"margin_lo":-1.8226,"margin_hi":2.2872,
@@ -191,17 +202,30 @@ defaults to `class`, which keeps the promise for each class
 ([why.md](why.md#conformal-sets-which-classes-are-plausible-at-a-promised-rate)
 explains why marginal is wrong for a rare class, and how to read a set).
 
+A counterfactual's `cost` is each change as a share of the feature's training
+range (`age` 50 to 100.5 over a range of about 999 is 0.0506), times its
+`weight`. `to` is the value nearest the row; any value in `(lo, hi]` does the
+same. An upward `to` is the next number above `lo` (100.50000000000001),
+because `lo` itself goes the other way. Rules are keyed by feature name:
+`fixed`, `dir` (`"up"` or `"down"`), `min`, `max`, `weight`. Values stay inside
+the training range, a missing value is never changed, and by default an answer
+must be `determined` (`any_status` relaxes that). `complete` false means the
+work budget (`max_eval`, changed rows scored, at most and by default
+100000000) ran out and cheaper answers may exist. A large multiclass model can
+take seconds a row; set `max_eval` lower to bound a request
+([why.md](why.md#counterfactuals-the-cheapest-change-to-one-or-two-features)).
+
 `/why` sweeps every feature of every row, which costs far more than scoring
 (tens of milliseconds a row on a large model), so a request takes at most
 10000 / features rows. For many rows, use `/predict` with `assess`.
 
 Endpoints: `POST /train`, `POST /predict`, `POST /why`, `POST /sweep`,
-`POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /save?name=`,
+`POST /counterfactual`, `POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /save?name=`,
 `POST /load?name=`, `GET /model`. Model names
 must be plain base names (no path separators). A request that must change is a
 400 (with the reason); `/load` of a missing name is a 404; no model loaded is a
-409, as is `/predict` with `assess` on a model saved before grove recorded
-ranges, and `/predict` with `set` or `/coverage` before `/calibrate`. A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)
+409, as are `/predict` with `assess` and `/counterfactual` on a model saved
+before grove recorded ranges, and `/predict` with `set` or `/coverage` before `/calibrate`. A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)
 leaves the current model in place; if only the save to disk fails, the new
 model is current and the error says so. A model saved
 before the why tools still answers `/why` (listing what it cannot do in
@@ -215,7 +239,8 @@ grove mcp -dir models
 
 Newline-delimited JSON-RPC 2.0 on stdin/stdout, tools: `grove_train`,
 `grove_predict`, `grove_save`, `grove_load`, `grove_model_info`, `grove_why`,
-`grove_sweep`, `grove_tune`, `grove_calibrate`, `grove_coverage`. Arguments mirror the HTTP request bodies; results
+`grove_sweep`, `grove_counterfactual`, `grove_tune`, `grove_calibrate`,
+`grove_coverage`. Arguments mirror the HTTP request bodies; results
 come back as a JSON text content block, and an error as a tool result with
 `isError` set.
 
