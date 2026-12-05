@@ -114,7 +114,7 @@ A `Model` is pure data: the base scores and `Rounds[][]tree` (one tree per class
 per round; one per round for binary), plus optional feature/class names.
 `Predict` re-accumulates `base + Σ trees` and maps through sigmoid/softmax;
 `PredictClass` returns the argmax. `Importance()` sums each feature's split gains
-across the ensemble. Models serialize to compact JSON (`Save`/`Load`) — inspect
+across the ensemble. Models serialize to indented JSON (`Save`/`Load`) — inspect
 them, embed them, diff them across retrains.
 
 A model also describes itself. `Ranges` holds each feature's training minimum,
@@ -126,7 +126,9 @@ distinct row hashes. `Save` writes a SHA-256 content `hash` of the compact JSON
 (computed with the hash field empty), and `Load` refuses a file whose content no
 longer matches it; `Sum` computes it without saving. All of these fields are
 optional, so older models load and predict unchanged, and the format version
-stays 1.
+stays 1. An older binary refuses a newer model that carries a field it does not
+know (`conformal` before 0.2.0, `provenance.val_groups` before 0.4.0), because
+it drops the field and the hash no longer matches.
 
 `Fit` refuses non-finite parameters and Regression labels, and checks the
 finished model: if any base score or leaf overflowed (finite labels near

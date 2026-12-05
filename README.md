@@ -78,7 +78,7 @@ grove coverage  -model model.json -in test.csv -target type
 | [`grove.go`](grove.go) | package doc, `Params`, defaults, numeric helpers (sigmoid/softmax) |
 | [`bins.go`](bins.go) | quantile feature binning (the histogram substrate) |
 | [`tree.go`](tree.go) | regression tree: node/tree types, histogram split finding, growth |
-| [`boost.go`](boost.go) | the boosting loop (`Fit`), base scores, logistic/softmax/regression gradients, early stopping |
+| [`boost.go`](boost.go) | the boosting loop (`Fit`, `FitGrouped`), base scores, logistic/softmax/regression gradients, early stopping (on whole groups with `FitGrouped`) |
 | [`model.go`](model.go) | `Model`: `Predict`/`PredictClass`/`PredictValue`, batch, `Importance`, versioned JSON save/load with a content hash |
 | [`why.go`](why.go) | per-input "why": `Assess`, `Explain`, `Sweep`, `Flips` ([docs/why.md](docs/why.md)) |
 | [`counterfactual.go`](counterfactual.go) | `Counterfactuals`: the cheapest change to one or two features that flips the class |
@@ -89,7 +89,7 @@ grove coverage  -model model.json -in test.csv -target type
 | [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`info`/`why`/`sweep`/`counterfactual`/`tune`/`calibrate`/`coverage`/`serve`/`mcp` |
 | [`pkg/serve/`](pkg/serve) | HTTP + unix-socket connector: train/predict/why/sweep/counterfactual/tune/calibrate/coverage/save/load/model |
 | [`pkg/mcp/`](pkg/mcp) | MCP stdio connector (same core) for AI agents |
-| [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip) |
+| [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip) and [six example datasets](example/data/README.md) walked through end to end |
 | [`build/grove`](build/grove) | cross-compile + package the CLI |
 
 ## Notes

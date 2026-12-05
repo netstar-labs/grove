@@ -6,6 +6,11 @@ changed it; and for whoever sets the decision threshold. The ideas come from
 formula-graph analysis (three-valued outcomes, cited branches, exact regimes,
 minimal flips), applied to a tree ensemble.
 
+The outputs quoted here come from an earlier synthetic phishing set that is not
+shipped, so their numbers will not reproduce; the format will. The walkthroughs
+in [example/data](../example/data/README.md) run every tool on shipped data, and
+tests check that their quoted output still matches.
+
 | Question | Library | CLI | Exact? |
 |---|---|---|---|
 | Can the model speak to this input at all? | `Assess`, `PredictChecked` | `why` (status line), `predict -assess` | yes, by construction |
@@ -375,8 +380,8 @@ smallest row hashes. `Overlap(X, y)` then reports:
 
 A row counts as a training row only if its features and its label both match.
 Rows that a fit held out for early stopping count as training rows, because
-they chose the number of trees. `eval` and `tune` print the result as their
-first line; `eval` says the check is unavailable when the model stores no class
+they chose the number of trees. `eval`, `tune`, `calibrate` and `coverage`
+print the result as their first line; `eval` says the check is unavailable when the model stores no class
 names or a label is not one of them.
 
 ## Info, hash and ranges
@@ -397,7 +402,7 @@ gain.
 ## Older models
 
 Models saved before these tools existed load and predict as before. The tools
-that need new fields say so: `ErrNoCover` (Explain), `ErrNoSchema` (Assess),
+that need new fields say so: `ErrNoCover` (Explain and SHAP), `ErrNoSchema` (Assess),
 `ErrNoProvenance` (Overlap); `Counterfactuals` also needs ranges. `Sweep`, `Flips`, `TuneCut` and `Calibration` work
 on any model; `Flips` ranks by raw distance and cannot mark out-of-range flips
 without ranges. Retrain to get everything.

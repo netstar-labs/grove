@@ -50,7 +50,7 @@ changed it.
   rest, knowing at least the promised share of phish lands in review.
 - All of it from the CLI (`why`, `sweep`, `counterfactual`, `tune`,
   `calibrate`, `coverage`, `info`), over HTTP, and to AI agents over MCP.
-- Reproducibility — a seeded fit is bit-for-bit repeatable.
+- Reproducibility — a seeded fit is bit-for-bit repeatable on the same platform.
 
 **What it is not.** Not a distributed trainer, not a GPU engine, not a kitchen
 sink of objectives and callbacks. For billions of rows or leaderboard-chasing
