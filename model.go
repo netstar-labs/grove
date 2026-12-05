@@ -66,6 +66,11 @@ type Provenance struct {
 	// when its hash is listed, which makes Overlap's estimate unbiased.
 	Sketch []string `json:"sketch,omitempty"`
 	Params Params   `json:"params"`
+	// ValGroups is how many whole groups the early-stopping hold-out took in
+	// a FitGrouped fit (0 otherwise). A model that records it needs grove
+	// 0.4.0 or later to load: an older Load drops the field, and the content
+	// hash no longer matches.
+	ValGroups int `json:"val_groups,omitempty"`
 }
 
 // rawScores returns the accumulated per-class score (base + every tree).

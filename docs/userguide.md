@@ -79,13 +79,25 @@ out of its own set almost always ([why.md](why.md#per-class-not-on-average)).
 Unset (zero) fields are filled with the defaults above, so `grove.Fit(X, y,
 grove.Params{Objective: grove.Binary})` is valid.
 
+`grove.FitGrouped(X, y, groups, p)` is `Fit` for rows that come in groups (a
+customer's orders, a card's purchases), with `groups[i]` naming row `i`'s group.
+The early-stopping hold-out then takes whole groups: it shuffles them (seeded by
+`Seed`) and holds out each one that still fits within `ValFraction` of the rows,
+so it shares no group with the rows that grow trees, and one large group cannot
+swallow the training set. It needs `EarlyStop`. The model records how many
+groups were held out (`provenance.val_groups`), not the ids, so refitting from
+the saved `params` alone holds out rows at random. A model that records it
+needs grove 0.4.0 or later to load.
+
 `Fit` refuses, with an error, a NaN or infinite `LearningRate`, `Lambda`,
 `Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a Regression label
 that is NaN or infinite; a Multiclass label that is not a whole number in
 `[0, NumClass)` (NaN, 1.5 and 1e300 included; earlier versions truncated a
 fractional label); and a fit whose scores overflow (finite labels near
 ±1e308; rescale them). A model it returns is always finite, so it can be saved
-and served.
+and served. `FitGrouped` also refuses groups whose length is not the number of
+rows, groups without `EarlyStop`, fewer than two distinct groups, and groups
+that are each larger than the hold-out may be.
 
 ## CLI (`app/grove`)
 
@@ -159,11 +171,12 @@ connectors. On a Regression model (saved by the library or a connector),
 | `-rounds` / `-depth` / `-lr` | 100 / 6 / 0.1 | boosting rounds / max depth / learning rate |
 | `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction / RNG seed |
 | `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off) / hold-out fraction |
+| `-valgroup` | — | column naming each row's group: the `-earlystop` hold-out takes whole groups (`FitGrouped`; needs `-earlystop`). The column is not a feature; its values may be text, are trimmed, and may not be empty |
 
 `predict`, `eval`, `why`, `sweep`, `tune`, `calibrate` and `coverage` align input columns to the model's
 stored feature names by name, so column order in the input need not match
 training. `train`, `predict`, `eval`, `tune`, `calibrate` and `coverage` refuse empty or non-numeric
-cells; `why` and `sweep` read an empty cell as a missing value.
+cells; `why`, `sweep` and `counterfactual` read an empty cell as a missing value.
 
 ## Model format
 
@@ -179,7 +192,7 @@ Models trained by this version also carry:
 | node `c` | the node's training cover (summed hessian, 6 significant digits) | `Explain`, `SHAP` |
 | node `ml` | missing values reached this node in training, so its `dl` direction was learned | `Assess` |
 | `ranges` | per feature: training `lo`, `hi`, `seen`, `missing` | `Assess`, `Flips`, `info` |
-| `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params` | `Overlap`, `info` |
+| `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params`, and `val_groups` when the early-stopping hold-out took whole groups | `Overlap`, `info` |
 | `conformal` | `alpha`, `mode`, `thresholds` (`n`, `q`, `all`), calibration `rows` and `data_hash`; only after `Calibrate` | `PredictSet`, `PredictInterval`, `Coverage`, `info` |
 | `hash` | SHA-256 of the compact JSON with `hash` empty; written by `Save`, checked by `Load` | `Load`, `info` |
 
@@ -203,7 +216,7 @@ HTTP endpoints (the unix socket serves the same mux):
 
 | Method + path | Body / query | Returns |
 |---|---|---|
-| `POST /train` | `{params, features, labels, feature_names?, classes?, save?}` | model summary, importance, hash |
+| `POST /train` | `{params, features, labels, groups?, feature_names?, classes?, save?}`; `groups` (one integer per row, with `params.EarlyStop`) holds out whole groups, as `FitGrouped` | model summary, importance, hash |
 | `POST /predict` | `{features:[[...]], assess?, set?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row; with `set`, `sets` + `set_labels` (regression: `intervals`) |
 | `POST /why` | `{features:[[...]], method? ("shap" (default) \| "saabas"), margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation` (with its `method`), `flips`, and on a calibrated model `set` + `set_labels` (regression: `interval`); `notes` for any part an older model cannot do |
 | `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |

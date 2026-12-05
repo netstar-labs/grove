@@ -46,6 +46,9 @@ func info(args []string) error {
 		es := "off"
 		if p.EarlyStop > 0 {
 			es = fmt.Sprintf("%d rounds on a %g hold-out", p.EarlyStop, p.ValFraction)
+			if pv.ValGroups > 0 {
+				es += fmt.Sprintf(" of %d whole group%s", pv.ValGroups, map[bool]string{true: "s"}[pv.ValGroups > 1])
+			}
 		}
 		fmt.Printf("params:    rounds %d, depth %d, lr %g, bins %d, lambda %g, subsample %g, early stop %s, seed %d\n",
 			p.Rounds, p.MaxDepth, p.LearningRate, p.MaxBins, p.Lambda, p.Subsample, es, p.Seed)

@@ -34,9 +34,10 @@ func New(dir string) *Server { return &Server{dir: dir} }
 
 // TrainRequest carries the raw training matrix and hyperparameters.
 type TrainRequest struct {
-	Params       grove.Params `json:"params"`   // objective, rounds, depth, …
-	Features     Matrix       `json:"features"` // n×d row-major; null is a missing value
-	Labels       Labels       `json:"labels"`   // n: 0/1, class index, or continuous; never null
+	Params       grove.Params `json:"params"`           // objective, rounds, depth, …
+	Features     Matrix       `json:"features"`         // n×d row-major; null is a missing value
+	Labels       Labels       `json:"labels"`           // n: 0/1, class index, or continuous; never null
+	Groups       []int        `json:"groups,omitempty"` // n group ids: the early-stopping hold-out takes whole groups (grove.FitGrouped)
 	FeatureNames []string     `json:"feature_names,omitempty"`
 	Classes      []string     `json:"classes,omitempty"` // class-index → label
 	Save         string       `json:"save,omitempty"`    // if set, also persist under this name
@@ -108,7 +109,13 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	if err := s.checkName(req.Save); err != nil { // before the swap: a refused request changes nothing
 		return TrainResponse{}, err
 	}
-	m, err := grove.Fit(req.Features, req.Labels, req.Params)
+	var m *grove.Model
+	var err error
+	if req.Groups != nil {
+		m, err = grove.FitGrouped(req.Features, req.Labels, req.Groups, req.Params)
+	} else {
+		m, err = grove.Fit(req.Features, req.Labels, req.Params)
+	}
 	if err != nil {
 		return TrainResponse{}, err
 	}

@@ -513,6 +513,58 @@ func TestFraudWalkthrough(t *testing.T) {
 		}
 	}
 
+	// 4. early stopping on whole cards
+	carded := [][]string{append(append([]string(nil), header...), "card")}
+	for _, r := range csvRows(t, in("train.csv")) {
+		carded = append(carded, append(r, strings.SplitN(r[0], "/", 2)[0]))
+	}
+	write("train-card.csv", carded)
+	wantLines(t, "train valgroup", fit(file("train-card.csv"), "esg.json", "-ignore", clean, "-rounds", "3000", "-depth", "4", "-earlystop", "30", "-valfrac", "0.2", "-valgroup", "card"), q,
+		"trained binary model: 10446 rows, 10 features, 2 classes [no yes], 53 trees", "early-stopping hold-out: 247 of 1200 groups (2089 rows)\n")
+	wantLines(t, "eval valgroup", logLoss(model("esg.json")), q, "log loss: 0.0483")
+	wantLines(t, "info valgroup", run(t, info, "-model", model("esg.json")), "", "early stop 30 rounds on a 0.2 hold-out of 247 whole groups,")
+	says(`"early stop 30 rounds on a 0.2 hold-out of 247 whole groups"`)
+	says("It held out 247 whole cards, 2089 purchases (20% of them, skipping any card that would overshoot), and kept 53 trees.")
+	for _, c := range []struct{ earlystop, valfrac, trees, loss string }{
+		{"10", "0.2", "53", ""}, {"100", "0.2", "53", ""}, {"30", "0.1", "30", "0.0520"}, {"30", "0.3", "44", "0.0498"},
+	} {
+		out := fit(file("train-card.csv"), "esgx.json", "-ignore", clean, "-rounds", "3000", "-depth", "4", "-earlystop", c.earlystop, "-valfrac", c.valfrac, "-valgroup", "card")
+		wantLines(t, "valgroup "+c.earlystop+" "+c.valfrac, out, "", ", "+c.trees+" trees")
+		if c.loss != "" {
+			wantLines(t, "valgroup "+c.valfrac+" loss", logLoss(model("esgx.json")), "", "log loss: "+c.loss)
+		}
+	}
+	says("`-earlystop 10` and `-earlystop 100` stop at the same 53; `-valfrac 0.1` kept 30 trees (log loss 0.0520) and `-valfrac 0.3` kept 44 (0.0498).")
+	// the seed moves the count; whole cards beat random purchases at every seed
+	trees := func(out string) int {
+		var n int
+		if _, err := fmt.Sscanf(out[strings.Index(out, "], ")+3:], "%d trees", &n); err != nil {
+			t.Fatalf("no tree count in %q", out)
+		}
+		return n
+	}
+	lossOf := func(m string) float64 {
+		v, err := strconv.ParseFloat(strings.TrimPrefix(logLoss(m), "log loss: "), 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	gT, rT := []int{}, []int{}
+	gL, rL := []float64{}, []float64{}
+	for seed := 1; seed <= 10; seed++ {
+		sd := strconv.Itoa(seed)
+		gT = append(gT, trees(fit(file("train-card.csv"), "s.json", "-ignore", clean, "-rounds", "3000", "-depth", "4", "-earlystop", "30", "-valfrac", "0.2", "-valgroup", "card", "-seed", sd)))
+		gL = append(gL, lossOf(model("s.json")))
+		rT = append(rT, trees(fit(in("train.csv"), "s.json", "-ignore", clean, "-rounds", "3000", "-depth", "4", "-earlystop", "30", "-valfrac", "0.2", "-seed", sd)))
+		rL = append(rL, lossOf(model("s.json")))
+		if gL[seed-1] >= rL[seed-1] {
+			t.Errorf("seed %d: whole cards %.4f, random purchases %.4f; the README says worse at every seed", seed, gL[seed-1], rL[seed-1])
+		}
+	}
+	says(fmt.Sprintf("Over seeds 1 to 10, whole cards kept %d to %d trees, with log loss %.4f to %.4f on the calibration cards; random purchases kept %d to %d, at %.4f to %.4f, worse at every seed.",
+		slices.Min(gT), slices.Max(gT), slices.Min(gL), slices.Max(gL), slices.Min(rT), slices.Max(rT), slices.Min(rL), slices.Max(rL)))
+
 	// the model for steps 5 and 6
 	wantLines(t, "train", fit(in("train.csv"), "model.json", "-ignore", clean, "-rounds", "50", "-depth", "4"), q,
 		"trained binary model: 10446 rows, 10 features, 2 classes [no yes], 50 trees")

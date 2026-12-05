@@ -187,8 +187,38 @@ It kept 279 trees, worse on new cards than 50. Other settings do no better:
 kept 517, every one worse on the calibration cards than 50 rounds. **The
 hold-out is random purchases**, so it has step 3's problem: a burst's siblings sit on both sides,
 and more trees keep helping it recognize them. Early stopping is only as honest
-as its hold-out. When rows come in groups, choose the round count on separate
-cards, as the loop above does, and keep the test cards for the end. (This
+as its hold-out.
+
+**`-valgroup`** makes the hold-out whole groups. The card is the part of
+`source` before the slash, so put it in a column of its own first; the column
+`-valgroup` names is not a feature.
+
+```
+$ awk -F, 'BEGIN { OFS = "," } NR == 1 { print $0, "card"; next } { split($1, c, "/"); print $0, c[1] }' train.csv > train-card.csv
+$ grove train -in train-card.csv -target fraud -ignore source,chargeback_filed -rounds 3000 -depth 4 -earlystop 30 -valfrac 0.2 -valgroup card -out es.json
+trained binary model: 10446 rows, 10 features, 2 classes [no yes], 53 trees -> es.json
+early-stopping hold-out: 247 of 1200 groups (2089 rows)
+...
+$ grove eval -model es.json -in calib.csv -target fraud | grep 'log loss'
+log loss: 0.0483
+```
+
+It held out 247 whole cards, 2089 purchases (20% of them, skipping any card
+that would overshoot), and kept 53 trees. `-earlystop 10` and `-earlystop 100`
+stop at the same 53; `-valfrac 0.1` kept 30 trees (log loss 0.0520) and
+`-valfrac 0.3` kept 44 (0.0498). `grove info` records the hold-out as "early
+stop 30 rounds on a 0.2 hold-out of 247 whole groups".
+
+`-seed` picks which cards are held out, and the count moves with it. Over seeds
+1 to 10, whole cards kept 19 to 117 trees, with log loss 0.0476 to 0.0559 on
+the calibration cards; random purchases kept 279 to 489, at 0.0569 to 0.0723,
+worse at every seed. The 50 rounds chosen by hand score 0.0445, but they were
+chosen on these same calibration cards, and their trees grew on every training
+card, where early stopping's grew on 80%.
+
+When rows come in groups, hold out groups: with `-valgroup`, or by choosing the
+round count on separate cards, as the loop above does. Keep the test cards for
+the end. (This
 walkthrough uses the calibration cards for that and for tuning and
 calibrating, to keep the files few. Choosing among models on the same rows
 that calibrate the sets makes their promise slightly optimistic; with more
@@ -366,8 +396,8 @@ should help, as in [the loan walkthrough](../loan/README.md).
   class, or a cost.
 - **Ask of every strong column whether it exists at decision time**, and score
   the test rows as they would look then.
-- **Split by the unit that repeats**, and remember that `-valfrac` cannot:
-  choose rounds on held-out units instead.
+- **Split by the unit that repeats**, and hold out the same unit for early
+  stopping (`-valgroup`), or choose rounds on held-out units.
 - **Set the knobs by a held-out score**, held out the same way as the test.
 - **Use `-mode class` for rare classes**; marginal coverage can be met by the
   common class alone. Then size the review queue from the sets.

@@ -6,11 +6,13 @@ import (
 	"maps"
 	"math"
 	"math/rand"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/netstar-labs/grove"
 	"github.com/netstar-labs/grove/pkg/serve"
 )
 
@@ -471,4 +473,45 @@ type CounterfactualReply struct {
 		} `json:"changes"`
 	} `json:"found"`
 	Complete bool `json:"complete"`
+}
+
+// grove_train passes groups to grove.FitGrouped, and the trained model says
+// how many groups its early-stopping hold-out took.
+func TestMCPTrainGroups(t *testing.T) {
+	X, y, groups := make([][]float64, 400), make([]float64, 400), make([]int, 400)
+	for i := range X {
+		X[i] = []float64{float64(i % 17), float64(i % 5)}
+		y[i] = float64(i % 2)
+		groups[i] = i / 4 // 100 groups
+	}
+	call := func(id int, args map[string]any) string {
+		return req(id, "tools/call", map[string]any{"name": "grove_train", "arguments": args})
+	}
+	p := map[string]any{"Objective": "binary", "Rounds": 50, "EarlyStop": 5, "ValFraction": 0.2}
+	dir := t.TempDir()
+	stream := call(1, map[string]any{"params": p, "features": X, "labels": y, "groups": groups, "save": "g"}) + "\n" +
+		call(2, map[string]any{"params": p, "features": X, "labels": y, "groups": groups[1:]})
+	var out bytes.Buffer
+	if err := New(dir).Serve(strings.NewReader(stream), &out); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var ok, bad rpcResp
+	if err := dec.Decode(&ok); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&bad); err != nil {
+		t.Fatal(err)
+	}
+	toolResultText(t, ok)
+	m, err := grove.LoadFile(filepath.Join(dir, "g.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Provenance.ValGroups != 20 || m.Provenance.TrainRows != 320 {
+		t.Errorf("provenance %+v", m.Provenance)
+	}
+	if b, _ := json.Marshal(bad); !strings.Contains(string(b), "399 groups for 400 rows") {
+		t.Errorf("short groups: %s", b)
+	}
 }
