@@ -80,7 +80,11 @@ func why(args []string) error {
 	cut := fs.Float64("cut", 0, "binary decision cut on P(class 1) (default 0.5)")
 	marginF := fs.String("margin", "", "binary decision cut as a log-odds margin, exact (overrides -cut; tune prints it)")
 	top := fs.Int("top", 8, "how many contributions and flips to list")
+	method := fs.String("method", "saabas", "how to split the score: saabas (path attribution, fast) or shap (Shapley values, fair to features deep in the trees)")
 	fs.Parse(args)
+	if *method != "saabas" && *method != "shap" {
+		return fmt.Errorf("-method %q: want saabas or shap", *method)
+	}
 	m, header, rows, cols, err := whyInput(*modelPath, *in)
 	if err != nil {
 		return err
@@ -101,14 +105,14 @@ func why(args []string) error {
 		if err != nil {
 			return fmt.Errorf("row %d: %w", ri+1, err)
 		}
-		if err := whyRow(m, header, rows[ri], ri, x, cutLabel, margin, *top); err != nil {
+		if err := whyRow(m, header, rows[ri], ri, x, cutLabel, margin, *top, *method); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel string, margin float64, top int) error {
+func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel string, margin float64, top int, method string) error {
 	label := fmt.Sprintf("row %d", ri+1)
 	if sc := slices.Index(header, "source"); sc >= 0 && r[sc] != "" {
 		label += " (" + r[sc] + ")"
@@ -155,11 +159,15 @@ func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel st
 	default:
 		scale = "raw score of " + className(m, class)
 	}
-	e, err := m.Explain(x, ec)
+	explain, how := m.Explain, ""
+	if method == "shap" {
+		explain, how = m.SHAP, "Shapley values, "
+	}
+	e, err := explain(x, ec)
 	if err != nil {
 		fmt.Printf("why: not available (%v)\n", err)
 	} else {
-		fmt.Printf("why (%s: bias %s, total %s):\n", scale, fmtSigned(e.Bias), fmtSigned(e.Raw))
+		fmt.Printf("why (%s%s: bias %s, total %s):\n", how, scale, fmtSigned(e.Bias), fmtSigned(e.Raw))
 		for i, c := range e.Contribs {
 			if i == top {
 				fmt.Printf("  ... %d more\n", len(e.Contribs)-top)

@@ -237,9 +237,9 @@ var tools = []map[string]any{
 	},
 	{
 		"name": "grove_why",
-		"description": "Explain the current model's verdict on each row, for a dispute or review: the prediction; status (determined, unresolved, outsideScope) with the reasons; which features moved the score (contributions that add up to the raw score, up to float rounding: a path attribution, not Shapley); and the nearest single-feature changes that change the class; with a calibrated model, the conformal set (or regression interval). " +
+		"description": "Explain the current model's verdict on each row, for a dispute or review: the prediction; status (determined, unresolved, outsideScope) with the reasons; which features moved the score (contributions that add up to the raw score, up to float rounding: method saabas, the default, is a fast path attribution; method shap gives Shapley values, fair to features split on deep in the trees); and the nearest single-feature changes that change the class; with a calibrated model, the conformal set (or regression interval). " +
 			"Binary decides class 1 when log-odds >= margin; give margin (exact, from grove_tune) or cut (a probability in (0,1)), default 0.5. At most 10000/num_feature rows per call; a model too old for a part says so in notes.",
-		"inputSchema": obj(map[string]any{"features": rows(), "margin": num(), "cut": num()}, "features"),
+		"inputSchema": obj(map[string]any{"features": rows(), "method": str(), "margin": num(), "cut": num()}, "features"),
 	},
 	{
 		"name":        "grove_sweep",

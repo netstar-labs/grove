@@ -32,6 +32,7 @@ explained, with its exactness and limits, in [why.md](why.md).
 a, _   := m.Assess(x)               // Determined, Unresolved (missing where never learned) or OutsideScope (outside training range)
 p, a, _ := m.PredictChecked(x)      // Predict and Assess together
 e, _   := m.Explain(x, class)       // raw score = e.Bias + sum of e.Contribs[i].Delta, to float rounding
+sh, _  := m.SHAP(x, class)          // the same, with each feature's Shapley value (TreeSHAP)
 s, _   := m.Sweep(x, f, margin)     // exact output along feature f, other features fixed
 fl, _  := m.Flips(x, margin)        // nearest single-feature change that changes the class, per feature
 cf, _  := m.Counterfactuals(x, grove.CounterfactualOptions{   // cheapest changes to one or two features
@@ -109,7 +110,7 @@ grove info -model model.json
 
 # why — per row: prediction, whether the model can speak to it, what drove it,
 # and the nearest single-feature change that flips it (empty cell = missing)
-grove why -model model.json -in rows.csv [-row N | -source S] [-cut 0.5 | -margin m] [-top 8]
+grove why -model model.json -in rows.csv [-row N | -source S] [-cut 0.5 | -margin m] [-top 8] [-method saabas|shap]
 
 # sweep — the exact output along one feature for one row, every regime listed
 grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -margin m]
@@ -175,7 +176,7 @@ Models trained by this version also carry:
 
 | Field | What it is | Used by |
 |---|---|---|
-| node `c` | the node's training cover (summed hessian, 6 significant digits) | `Explain` |
+| node `c` | the node's training cover (summed hessian, 6 significant digits) | `Explain`, `SHAP` |
 | node `ml` | missing values reached this node in training, so its `dl` direction was learned | `Assess` |
 | `ranges` | per feature: training `lo`, `hi`, `seen`, `missing` | `Assess`, `Flips`, `info` |
 | `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params` | `Overlap`, `info` |
@@ -204,7 +205,7 @@ HTTP endpoints (the unix socket serves the same mux):
 |---|---|---|
 | `POST /train` | `{params, features, labels, feature_names?, classes?, save?}` | model summary, importance, hash |
 | `POST /predict` | `{features:[[...]], assess?, set?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row; with `set`, `sets` + `set_labels` (regression: `intervals`) |
-| `POST /why` | `{features:[[...]], margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation`, `flips`, and on a calibrated model `set` + `set_labels` (regression: `interval`); `notes` for any part an older model cannot do |
+| `POST /why` | `{features:[[...]], method? ("saabas" \| "shap"), margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation` (with its `method`), `flips`, and on a calibrated model `set` + `set_labels` (regression: `interval`); `notes` for any part an older model cannot do |
 | `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |
 | `POST /counterfactual` | `{row:[...], target? \| target_label?, max_features? (2), n? (5, at most 50), rules?: {name: {fixed?, dir? ("up" \| "down"), min?, max?, weight?}}, any_status?, max_eval? (at most 100000000), margin? \| cut?}` | the row's `class`, `found` (cheapest first: `changes` with `from`, `to`, `lo`, `hi`; `class`, `score`, `cost`, `status`), `complete`, `evaluated` |
 | `POST /tune` | `{features, labels, metric?, fp_cost?, fn_cost?, min_precision?, bins?}` | `best` cut and exact `margin`, counts, `at_half`, `calibration`, `brier`, `overlap` (or `overlap_note` for an older model) |

@@ -230,6 +230,9 @@ const maxWhyWork = 10000
 // 10000 / NumFeature rows.
 type WhyRequest struct {
 	Features Matrix `json:"features"`
+	// Method splits the score: "saabas" (the default; the path attribution,
+	// fast) or "shap" (Shapley values, path-dependent TreeSHAP).
+	Method string `json:"method,omitempty"`
 	Decision
 }
 
@@ -273,9 +276,10 @@ type IssueOut struct {
 // that add up to it, up to float rounding: raw == bias + sum(delta). The raw
 // score is the log-odds of class 1 for Binary (so class is 0 there, whatever
 // the decided class), the decided class's softmax input for Multiclass, and
-// the value for Regression (class 0, meaningless). It is a path attribution,
-// not a Shapley value.
+// the value for Regression (class 0, meaningless). Method says how it was
+// split: saabas (the path attribution) or shap (Shapley values).
 type Explanation struct {
+	Method   string         `json:"method"` // saabas or shap
 	Class    int            `json:"class"`
 	Raw      float64        `json:"raw"`
 	Bias     float64        `json:"bias"`
@@ -336,6 +340,14 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 	if err := checkRows(m, req.Features); err != nil {
 		return WhyResponse{}, err
 	}
+	explain, method := m.Explain, "saabas"
+	switch req.Method {
+	case "", "saabas":
+	case "shap":
+		explain, method = m.SHAP, "shap"
+	default:
+		return WhyResponse{}, badInput("method %q: want saabas or shap", req.Method)
+	}
 	if limit := max(1, maxWhyWork/m.NumFeature); len(req.Features) > limit {
 		return WhyResponse{}, badInput("%d rows; at most %d per request for a %d-feature model (use /predict with assess for many rows)", len(req.Features), limit, m.NumFeature)
 	}
@@ -386,10 +398,10 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 		if m.NumClass == 1 {
 			ec = 0
 		}
-		if e, err := m.Explain(x, ec); err != nil {
+		if e, err := explain(x, ec); err != nil {
 			note("explain", err)
 		} else {
-			r.Explanation = &Explanation{Class: e.Class, Raw: e.Raw, Bias: e.Bias, Contribs: []Contribution{}}
+			r.Explanation = &Explanation{Method: method, Class: e.Class, Raw: e.Raw, Bias: e.Bias, Contribs: []Contribution{}}
 			for _, c := range e.Contribs {
 				r.Explanation.Contribs = append(r.Explanation.Contribs, Contribution{Feature: c.Feature, Name: c.Name, Value: Num(c.Value), Delta: c.Delta})
 			}

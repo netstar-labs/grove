@@ -31,7 +31,8 @@ because a score you can't explain is a score you can't trust.
 **Down to the single verdict.** Point at one record and ask *why*. grove walks
 the exact paths that record took and tells you whether the wood had ever seen
 anything like it — or was guessing past the edge of its data. It splits the
-score into what each feature pushed, and the pushes add up to the score. It lays out, exactly,
+score into what each feature pushed, and the pushes add up to the score; ask
+for Shapley values and the split is a fair one. It lays out, exactly,
 how the verdict moves as one feature slides, and names the nearest change that
 would have flipped it, and the cheapest pair of changes when one is not enough,
 keeping to what you say can move. Ask it where to draw the line, and it finds the best cut

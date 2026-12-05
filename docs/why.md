@@ -1,4 +1,4 @@
-# Why this prediction: assess, explain, sweep, flips, counterfactuals, tune, conformal sets
+# Why this prediction: assess, explain (Saabas or SHAP), sweep, flips, counterfactuals, tune, conformal sets
 
 For a dispute reviewer or a researcher who has one verdict in front of them and
 needs to know whether to trust it, why the model gave it, and what would have
@@ -9,7 +9,7 @@ minimal flips), applied to a tree ensemble.
 | Question | Library | CLI | Exact? |
 |---|---|---|---|
 | Can the model speak to this input at all? | `Assess`, `PredictChecked` | `why` (status line), `predict -assess` | yes, by construction |
-| Which features moved this score? | `Explain` | `why` | additive (to float rounding); an attribution, not a Shapley value |
+| Which features moved this score? | `Explain`, `SHAP` | `why` (`-method shap`) | additive (to float rounding); `SHAP` gives exact Shapley values, `Explain` a faster path attribution |
 | How does the output change along one feature? | `Sweep` | `sweep` | yes |
 | What is the smallest change that flips the class? | `Flips` | `why` | yes, one feature at a time |
 | What is the cheapest change, to one or two features, that flips the class? | `Counterfactuals` | `counterfactual` | yes, inside the training range and the rules given |
@@ -28,7 +28,8 @@ Over the network, `grove serve` answers the same questions at `POST /why`
 and `grove_model_info`. Each reply carries the
 library's answer (`/why` lists only the features that have a flip, and takes at
 most 10000 / features rows a request); see
-[howto.md](howto.md#8-connectors--http--unix--mcp).
+[howto.md](howto.md#8-connectors--http--unix--mcp). `/why` and `grove_why` take
+`method`: `saabas` (the default) or `shap`.
 
 ## Assess: determined, unresolved, outsideScope
 
@@ -74,6 +75,43 @@ This is the path attribution of Saabas. It is deterministic, additive and cheap.
 not a Shapley value: a feature split near the root can be credited with effects
 it shares with features split below it, so read the ranking as "what the paths
 turned on", not as a fair division.
+
+### SHAP: a fair division
+
+`SHAP(x, class)` returns the same kind of explanation, with the same bias and
+the same total, but each contribution is the feature's Shapley value. Take a
+feature as "unknown" when, at each split on it, the expected score averages
+the two branches by training cover; as "known" when it follows the input. A
+feature's Shapley value is its average effect on the expected score when it
+becomes known, over every order in which the features could become known.
+That is the path-dependent TreeSHAP of Lundberg, Erion and Lee (2018). Unlike
+Saabas, a feature's credit does not depend on how deep the trees split on it,
+and two features that matter equally get equal credit. A missing value counts
+as known and follows the split's default direction, as in `Predict`.
+
+The same phishing row as in the counterfactual example, both ways (`grove why
+-method shap`; the default is `saabas`):
+
+| feature | value | Saabas | SHAP |
+|---|---|---|---|
+| ips | 39 | +1.0046 | +0.8849 |
+| age | 490.21 | -0.4964 | -0.5505 |
+| entropy | 4.8994 | +0.4274 | +0.4958 |
+| cert | 48.02 | -0.1877 | -0.0825 |
+
+Both start from a bias of -2.6730 and add up to -1.9252. Saabas gives `ips`
+more credit than its Shapley value, and `cert` more than twice its Shapley
+value. The ranking is the same here; on other rows it need not be.
+
+SHAP costs about the square of the depth times the leaves, per tree. On a
+50-feature model of 300 trees of depth 6 whose labels depend on 20 features,
+it takes 3.4 ms a row against 0.12 ms for `Explain`, about 28 times; with a
+two-feature signal the trees are smaller, 1.6 ms against 0.09 ms, about 17
+times. Use it when the numbers will be read by someone who needs the
+credit divided fairly, such as a reviewer or an outside party. Its "unknown"
+follows the training cover, not independent feature values (the
+interventional variant), so a feature correlated with another can share its
+credit.
 
 ## Sweep: the output along one feature
 
@@ -372,6 +410,20 @@ without ranges. Retrain to get everything.
   missing (checking `Fills` and the class each one reaches).
 - `Explain`: additivity on every objective and class, and a one-tree model worked
   out by hand.
+- `SHAP`: compared with Shapley values computed by brute force over every
+  subset of features (the cover-weighted expectation, written from its
+  definition) on Binary, Multiclass and Regression models, every class, with
+  missing values, values outside the range and deep trees that split on one
+  feature more than once along a path; and a one-tree model worked out by hand
+  against both methods. All 19 bugs planted in it and its wiring are caught.
+  An agent reviewer, checked by agent skeptics, found no wrong value in
+  random trees up to depth 20 with covers down to 1e-12 per level. It did
+  find that a hand-edited model whose nodes share a child loaded fine and made
+  `SHAP` and the counterfactual bound take time exponential in depth. `Load`
+  now refuses any node with two parents, which `Fit` never makes. It also
+  found that the Multiclass and Regression `/why` tests could not tell whether
+  `shap` was honoured, and cost figures taken from two different models; both
+  are fixed.
 - `Assess`: a hand-built model covering each rule, the boundaries (exactly the
   training minimum and maximum) and the precedence.
 - `TuneCut`: compared with scoring every candidate cut, on 200 random labelled

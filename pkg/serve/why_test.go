@@ -150,6 +150,17 @@ func className(m *grove.Model, c int) string {
 // cases it means to compare actually occurred.
 type whyCoverage struct{ issues, contribs, downs, ups, missing, fills, nullDist int }
 
+// wantMethod insists every row was explained by the method asked for:
+// checkWhy follows the method a reply names, so it cannot see one ignored.
+func wantMethod(t *testing.T, tag string, wr WhyResponse, want string) {
+	t.Helper()
+	for i, r := range wr.Rows {
+		if r.Explanation == nil || r.Explanation.Method != want {
+			t.Fatalf("%s row %d: explanation %+v, want method %q", tag, i, r.Explanation, want)
+		}
+	}
+}
+
 // checkWhy compares a /why reply with the library, field by field.
 func checkWhy(t *testing.T, tag string, m *grove.Model, X [][]float64, margin float64, wr WhyResponse) whyCoverage {
 	t.Helper()
@@ -211,13 +222,21 @@ func checkWhy(t *testing.T, tag string, m *grove.Model, X [][]float64, margin fl
 		if m.NumClass == 1 {
 			ec = 0
 		}
-		e, err := m.Explain(x, ec)
-		if err != nil {
-			t.Fatal(err)
-		}
 		if r.Explanation == nil {
 			at("no explanation")
 			continue
+		}
+		explain := m.Explain // the reply names its method; compare with that one
+		switch r.Explanation.Method {
+		case "saabas":
+		case "shap":
+			explain = m.SHAP
+		default:
+			at("method %q", r.Explanation.Method)
+		}
+		e, err := explain(x, ec)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if o := r.Explanation; o.Class != ec || o.Raw != e.Raw || o.Bias != e.Bias || len(o.Contribs) != len(e.Contribs) {
 			at("explanation %+v, want %+v", o, e)
@@ -338,9 +357,15 @@ func TestWhyMatchesLibrary(t *testing.T) {
 	X, _ := whyRows(2, 60)
 	X = append(X, []float64{5000, 30, 0.5}, []float64{50, math.NaN(), 0.5}, []float64{50, 30, math.NaN()})
 	var total whyCoverage
-	for _, margin := range []float64{0, -1.5, 2} {
+	for i, margin := range []float64{0, -1.5, 2} {
 		var wr WhyResponse
-		mustCall(t, h, "/why", map[string]any{"features": rows(X), "margin": margin}, &wr)
+		body := map[string]any{"features": rows(X), "margin": margin}
+		want := []string{"saabas", "shap", "saabas"}[i]
+		if i > 0 {
+			body["method"] = want
+		}
+		mustCall(t, h, "/why", body, &wr)
+		wantMethod(t, "binary", wr, want)
 		c := checkWhy(t, "binary", m, X, margin, wr)
 		total.issues += c.issues
 		total.contribs += c.contribs
@@ -422,6 +447,10 @@ func TestWhyOtherObjectives(t *testing.T) {
 	if c := checkWhy(t, "multiclass", m, probe, 0, wr); c.contribs == 0 || c.downs+c.ups == 0 {
 		t.Errorf("multiclass fixture exercises too little: %+v", c)
 	}
+	var ws WhyResponse
+	mustCall(t, h, "/why", map[string]any{"features": rows(probe), "method": "shap"}, &ws)
+	checkWhy(t, "multiclass shap", m, probe, 0, ws)
+	wantMethod(t, "multiclass", ws, "shap")
 	explained := map[int]bool{}
 	for _, r := range wr.Rows {
 		explained[r.Explanation.Class] = true
@@ -437,6 +466,10 @@ func TestWhyOtherObjectives(t *testing.T) {
 	wr = WhyResponse{}
 	mustCall(t, h, "/why", map[string]any{"features": rows(probe)}, &wr)
 	checkWhy(t, "regression", m, probe, 0, wr)
+	wr = WhyResponse{}
+	mustCall(t, h, "/why", map[string]any{"features": rows(probe), "method": "shap"}, &wr)
+	checkWhy(t, "regression shap", m, probe, 0, wr)
+	wantMethod(t, "regression", wr, "shap")
 	if code, body := send(t, h, "/counterfactual", map[string]any{"row": rows(probe)[0]}); code != 400 || !strings.Contains(string(body), "regression") {
 		t.Errorf("counterfactual on a regression model: %d %s, want 400", code, body)
 	}
@@ -650,6 +683,7 @@ func TestWhyErrors(t *testing.T) {
 		{"/why", map[string]any{"features": [][]float64{row, {1, 2}}}, "row 1 has 2 features, model needs 3"},
 		{"/why", map[string]any{"features": [][]float64{}}, "no rows"},
 		{"/why", map[string]any{"features": tooMany}, "at most 3333 per request"},
+		{"/why", map[string]any{"features": [][]float64{row}, "method": "lime"}, "want saabas or shap"},
 		{"/sweep", map[string]any{"row": row}, "give feature or feature_name"},
 		{"/sweep", map[string]any{"row": row, "feature_name": "zz"}, "no feature named"},
 		{"/sweep", map[string]any{"row": row, "feature_name": "f1"}, "no feature named"}, // the model has names

@@ -141,13 +141,17 @@ curl -s localhost:8080/predict -d '{"features":[[50,30],[5000,30],[50,null]],"as
 
 curl -s localhost:8080/why -d '{"features":[[50,null]]}'
 # → {"rows":[{"class":0,"label":"benign","probabilities":[0.2416],"status":"determined",
-#     "explanation":{"class":0,"raw":-1.1437,"bias":-2.4331,
+#     "explanation":{"method":"saabas","class":0,"raw":-1.1437,"bias":-2.4331,
 #       "contribs":[{"feature":0,"name":"age","value":50,"delta":2.9956},
 #                   {"feature":1,"name":"ips","value":null,"delta":-1.7061}]},
 #     "flips":[{"name":"age","value":50,"down":{"lo":41.5,"hi":46.5,"to":1,"label":"bad",...},
 #               "missing":1,"missing_label":"bad","distance":0.0035,...},
 #              {"name":"ips","value":null,"fills":[{"lo":20.5,"hi":"+Inf","to":1,"label":"bad",...}],
 #               "distance":null,...}]}]}
+
+# the same contributions as Shapley values (TreeSHAP): same bias and total, a fair split
+curl -s localhost:8080/why -d '{"features":[[50,null]],"method":"shap"}'
+# → "explanation":{"method":"shap", the same raw and bias, each delta a Shapley value}
 
 curl -s localhost:8080/sweep -d '{"row":[50,30],"feature_name":"ips"}'
 # → {"feature":1,"name":"ips","value":30,"current":9,

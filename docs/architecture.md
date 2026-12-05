@@ -134,6 +134,13 @@ exactly; `Margin(cut)` converts a probability.
   the path outside its training range makes the input OutsideScope; a missing
   feature at a node without MissLearned makes it Unresolved; OutsideScope wins.
   Features the paths never read cannot matter, so they are not checked.
+- **SHAP** is path-dependent TreeSHAP (Algorithm 2 of Lundberg et al.): one
+  recursion over each tree carries, for the distinct features split on above
+  the node, the share of cover that follows the path with the feature unknown
+  and whether the input follows it, plus the weights of the feature subsets by
+  size. At a leaf, each feature's Shapley weight is read off by unwinding it
+  from those weights. A feature met twice on a path is unwound and re-added, so
+  repeats count once. O(leaves × depth²) per tree.
 - **Explain** is the path attribution of Saabas. One backward pass over a
   tree's node array gives every node's expected value (the cover-weighted mean
   of its children; children always follow their parent in the array). Each step
@@ -162,7 +169,9 @@ exactly; `Margin(cut)` converts a probability.
 Cost, measured on a 50-feature, 300-round, depth-6 binary model: Assess about
 7 µs and Explain about 80 µs a row; one Sweep about 1.2 ms (one ensemble pass per
 interval); Flips, a Sweep per feature, about 40 ms a row. Prediction is
-unchanged at microseconds.
+unchanged at microseconds. SHAP, measured separately on the same shape of
+model: 1.6 ms a row against Explain's 0.09 ms with a two-feature signal, and
+3.4 ms against 0.12 ms with labels that depend on 20 features (fuller trees).
 
 ## Counterfactuals (`counterfactual.go`)
 
@@ -299,10 +308,12 @@ smaller additional win on top.
 - **Self-describing models cost size and a little fit time.** Covers,
   MissLearned flags, ranges, provenance and the hash make a saved model 27–47%
   larger (more for deep trees) and `Fit` 1–3% slower; prediction is unchanged.
-- **Saabas, not Shapley.** `Explain` is exact, additive and cheap, but a feature
-  split near the root can be credited with effects it shares with features below
-  it. TreeSHAP would divide credit fairly at more cost; it is the obvious next
-  step if outside parties lean on the numbers.
+- **Saabas by default, Shapley on request.** `Explain` is exact, additive and
+  cheap, but a feature split near the root can be credited with effects it
+  shares with features below it. `SHAP` divides credit fairly for about 15 to
+  30 times the cost, and is what to show outside parties. It is path-dependent
+  (unknown features follow the training cover), not interventional, which
+  would need background data and cost more again.
 - **Two features, not more.** Counterfactuals are exact over one or two
   features, because a pair's grid of cells is small enough to score whole. The
   smallest change across three or more is a much harder search (MILP or SAT

@@ -69,6 +69,7 @@ func FuzzWhyBody(f *testing.F) {
 	f.Add(uint8(2), []byte(`{"features":[[1,2,3],[3,2,1]],"labels":[0,1],"metric":"cost","fp_cost":3}`))
 	f.Add(uint8(3), []byte(`{"features":[[null,null,null]],"assess":true}`))
 	f.Add(uint8(0), []byte(`{"features":[[]]}`))
+	f.Add(uint8(0), []byte(`{"features":[[1,null,3],[1e308,-1e308,0]],"method":"shap"}`))
 	f.Add(uint8(3), []byte(`{"features":[[1,2,3],[null,1,1]],"set":true}`))
 	f.Add(uint8(4), []byte(`{"features":[[1,2,3],[3,2,1],[2,2,2]],"labels":[0,1,1],"alpha":0.3,"mode":"marginal"}`))
 	f.Add(uint8(5), []byte(`{"features":[[1,2,3],[3,2,1]],"labels":[0,1]}`))

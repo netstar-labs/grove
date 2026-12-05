@@ -367,13 +367,16 @@ func (m *Model) validate() error {
 	return nil
 }
 
-// validateTree confirms a tree is a finite, forward-linked DAG (children are
+// validateTree confirms a tree is finite and forward-linked (children are
 // appended after their parent during growth, so every child index is > its
-// parent) with in-range feature references.
+// parent), that no node has two parents (the walks that visit both branches,
+// SHAP and the counterfactual bound, would take time exponential in depth on
+// a shared child), and that feature references are in range.
 func validateTree(t tree, numFeature int) error {
 	if len(t.Nodes) == 0 {
 		return errors.New("empty tree")
 	}
+	parent := make([]bool, len(t.Nodes))
 	for i, n := range t.Nodes {
 		if n.Leaf {
 			continue
@@ -384,6 +387,10 @@ func validateTree(t tree, numFeature int) error {
 		if n.Left <= i || n.Left >= len(t.Nodes) || n.Right <= i || n.Right >= len(t.Nodes) {
 			return fmt.Errorf("node %d has invalid child links l=%d r=%d (nodes=%d)", i, n.Left, n.Right, len(t.Nodes))
 		}
+		if n.Left == n.Right || parent[n.Left] || parent[n.Right] {
+			return fmt.Errorf("node %d shares a child with another link (l=%d r=%d): not a tree", i, n.Left, n.Right)
+		}
+		parent[n.Left], parent[n.Right] = true, true
 	}
 	return nil
 }

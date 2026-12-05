@@ -43,6 +43,7 @@ c := m.PredictClass(x)     // argmax class
 imp := m.Importance()      // per-feature total split gain
 a, _ := m.Assess(x)        // can the model speak to x? determined / unresolved / outsideScope
 e, _ := m.Explain(x, 0)    // which features moved this score, and by how much
+s, _ := m.SHAP(x, 0)       // the same, as Shapley values (TreeSHAP)
 fl, _ := m.Flips(x, 0)     // the smallest single-feature change that flips the class
 cf, _ := m.Counterfactuals(x, grove.CounterfactualOptions{}) // the cheapest changes to one or two features
 m.Conformal, _ = m.Calibrate(Xcal, ycal, 0.1, grove.ConformalByClass)
@@ -74,6 +75,7 @@ grove coverage  -model model.json -in test.csv -target type
 | [`why.go`](why.go) | per-input "why": `Assess`, `Explain`, `Sweep`, `Flips` ([docs/why.md](docs/why.md)) |
 | [`counterfactual.go`](counterfactual.go) | `Counterfactuals`: the cheapest change to one or two features that flips the class |
 | [`tune.go`](tune.go) | labelled-set checks: `TuneCut`, `ConfusionAt`, `Calibration` |
+| [`shap.go`](shap.go) | `SHAP`: path-dependent TreeSHAP, the Shapley-value split of a score |
 | [`conformal.go`](conformal.go) | conformal prediction: `Calibrate`, `PredictSet`, `PredictInterval`, `Coverage` |
 | [`provenance.go`](provenance.go) | training fingerprint, feature ranges, `Overlap` (in-sample check) |
 | [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`info`/`why`/`sweep`/`counterfactual`/`tune`/`calibrate`/`coverage`/`serve`/`mcp` |
