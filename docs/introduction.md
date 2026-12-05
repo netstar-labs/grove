@@ -16,7 +16,7 @@ ensemble *converges* instead of lurching. Binary, multiclass, or regression. And
 hands back is **just data** — a base score and a list of trees you can serialize
 to JSON, diff in a pull request, and read with your own eyes.
 
-**Trains in Go, scores in Go — one binary, no runtime.** Every rival worth using
+**One binary, no runtime.** Every rival worth using
 is C++ wearing a Python coat: superb for training, a nightmare to *ship*. grove
 has no other half. A model fit offline drops onto a locked-down box and scores a
 message the instant it lands — inline, no interpreter, no native library, not one

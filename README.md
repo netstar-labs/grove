@@ -34,6 +34,9 @@ host, no Python, no native library.
 - **Why this prediction** — [docs/why.md](docs/why.md) (assess, explain, sweep,
   flips, counterfactuals, tune, conformal sets: what each answers, how exact it is, and its
   limits).
+- **Use cases** — [docs/usecases.md](docs/usecases.md) (patterns, a worked
+  pipeline, a tour by domain, comparison with other tools, and where grove is
+  not enough).
 - **Examples** — [example/README.md](example/README.md) (runnable programs).
 - **How-to** — [docs/howto.md](docs/howto.md) (step-by-step: library, CLI, and the HTTP/unix/MCP connectors).
 
