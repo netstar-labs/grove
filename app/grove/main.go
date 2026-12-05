@@ -1,13 +1,13 @@
 // Command grove trains and applies gradient-boosted-tree models over any CSV
 // feature matrix (numeric columns + a categorical target). Subcommands:
 //
-//	grove train   -in data.csv -target type [-ignore source,rule_score] -out model.json
+//	grove train   -in data.csv -target type [-ignore source,rule_score] -out model.json [-earlystop N [-valgroup col]]
 //	grove predict -model model.json -in data.csv
 //	grove eval    -model model.json -in data.csv -target type
 //	grove info    -model model.json
 //	grove why     -model model.json -in rows.csv [-row N | -source S] [-cut 0.5]
 //	grove sweep   -model model.json -in rows.csv -row N -feature name [-cut 0.5]
-//	grove tune    -model model.json -in heldout.csv -target type [-metric f1]
+//	grove tune    -model model.json -in heldout.csv -target type [-metric f1] [-bins 10]
 //	grove calibrate -model model.json -in calib.csv -target type [-alpha 0.1] [-mode class]
 //	grove coverage  -model model.json -in test.csv -target type
 //	grove counterfactual -model model.json -in rows.csv -row N [-fixed a,b] [-target class]
@@ -93,7 +93,8 @@ func usage() {
 }
 
 // serveCmd runs the HTTP and/or unix-socket connector: POST /train, /predict,
-// /why, /sweep, /tune, /save, /load and GET /model over the shared serve core.
+// /why, /sweep, /counterfactual, /tune, /calibrate, /coverage, /save, /load and
+// GET /model over the shared serve core.
 func serveCmd(args []string) error {
 	fs := flagset("serve")
 	httpAddr := fs.String("http", "127.0.0.1:8080", "HTTP listen address (loopback by default — it has no auth; use :8080 to expose)")

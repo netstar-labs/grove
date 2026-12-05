@@ -38,8 +38,8 @@ fl, _  := m.Flips(x, margin)        // nearest single-feature change that change
 cf, _  := m.Counterfactuals(x, grove.CounterfactualOptions{   // cheapest changes to one or two features
 	Rules: map[int]grove.FeatureRule{0: {Fixed: true}, 2: {Dir: -1, Weight: 2}}, // optional
 })                                  // cf.Found cheapest first; cf.Complete false if MaxEval ran out
-res, _ := grove.TuneCut(raw, y, grove.Metric{Kind: "f1"}) // exact best Binary cut; res.Margin feeds Sweep/Flips
-bins, brier, _ := grove.Calibration(prob, y, 10)
+res, _ := grove.TuneCut(raw, yi, grove.Metric{Kind: "f1"}) // exact best Binary cut (yi []int: 0/1 labels); res.Margin feeds Sweep/Flips
+bins, brier, _ := grove.Calibration(prob, yi, 10)
 o, _   := m.Overlap(X, y)           // is this labelled set the training data, or how much of it is?
 sum, _ := m.Sum()                   // content hash
 
@@ -137,7 +137,7 @@ grove counterfactual -model model.json -in rows.csv [-row N | -source S] [-cut 0
 # precision), the counts at it and at 0.5, a calibration table, and an
 # in-sample warning when the rows overlap the training data
 grove tune -model model.json -in heldout.csv -target type [-metric f1] \
-    [-fp-cost 1 -fn-cost 1] [-min-precision 0.95]
+    [-fp-cost 1 -fn-cost 1] [-min-precision 0.95] [-bins 10]
 
 # calibrate — conformal calibration on held-out labelled rows, stored in the
 # model (-out, default: overwrite -model); prints each class's threshold
@@ -199,8 +199,11 @@ Models trained by this version also carry:
 All of them are optional: an older model loads and predicts as before, and the
 tools that need a field return `ErrNoCover`, `ErrNoSchema` or `ErrNoProvenance`
 until it is retrained. They make a saved model roughly a third larger (27% to
-47% measured, more for deep trees). The format
-version stays 1, because older binaries ignore the fields and predict the same.
+47% measured, more for deep trees). The format version stays 1. The other way
+round does not hold: an older binary refuses a model that carries a field it
+does not know, because the content hash covers that field and the older binary
+drops it before checking. A model with `conformal` needs 0.2.0 or later, and
+one with `provenance.val_groups` needs 0.4.0 or later.
 
 ## Connectors (`serve` / `mcp`)
 
@@ -238,7 +241,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 
 | Code | When |
 |---|---|
-| 400 | the request must change: bad JSON, a short row, a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a fit that cannot be trained |
+| 400 | the request must change: bad JSON, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a fit that cannot be trained |
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |
 | 409 | no model is loaded; `/predict` with `assess` or `/counterfactual` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |

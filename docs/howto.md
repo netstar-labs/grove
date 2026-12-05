@@ -152,7 +152,10 @@ Without it there is no way to send one: JSON has no NaN. A label cannot be
 missing: a `null` label is refused with a 400, not read as 0.
 
 Why a row scored as it did (a binary model over `age`, `ips`, classes
-`["benign","bad"]`; [why.md](why.md) explains each part):
+`["benign","bad"]`; [why.md](why.md) explains each part). The replies below
+are from an illustrative model that is not shipped, so expect their shape,
+not their numbers; [example/data/latency](../example/data/latency/README.md)
+is a full HTTP session on shipped data:
 
 ```sh
 curl -s localhost:8080/predict -d '{"features":[[50,30],[5000,30],[50,null]],"assess":true}'
