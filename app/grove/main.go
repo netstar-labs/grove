@@ -145,6 +145,7 @@ func train(args []string) error {
 	subsample := fs.Float64("subsample", 1.0, "row subsample fraction")
 	earlyStop := fs.Int("earlystop", 0, "stop after N rounds without val-loss improvement (0=off)")
 	valFrac := fs.Float64("valfrac", 0.1, "validation hold-out fraction (used with -earlystop)")
+	valGroup := fs.String("valgroup", "", "column naming each row's group: the -earlystop hold-out takes whole groups (the column is not a feature)")
 	seed := fs.Int64("seed", 1, "RNG seed")
 	fs.Parse(args)
 	if *in == "" || *target == "" {
@@ -155,7 +156,21 @@ func train(args []string) error {
 	if err != nil {
 		return err
 	}
-	featCols, featNames, tCol, err := columns(header, *target, splitSet(*ignore))
+	drop := splitSet(*ignore)
+	gCol := -1
+	if *valGroup != "" {
+		if *earlyStop <= 0 {
+			return fmt.Errorf("-valgroup needs -earlystop")
+		}
+		if *valGroup == *target {
+			return fmt.Errorf("-valgroup %q is the target column", *valGroup)
+		}
+		if gCol = slices.Index(header, *valGroup); gCol < 0 {
+			return fmt.Errorf("-valgroup column %q not in header", *valGroup)
+		}
+		drop[*valGroup] = true
+	}
+	featCols, featNames, tCol, err := columns(header, *target, drop)
 	if err != nil {
 		return err
 	}
@@ -186,6 +201,26 @@ func train(args []string) error {
 		Subsample: *subsample, Seed: *seed,
 		EarlyStop: *earlyStop, ValFraction: *valFrac,
 	}
+	var groupIDs []int
+	groups := map[string]int{}
+	if gCol >= 0 {
+		groupIDs = make([]int, len(rows))
+		for i, r := range rows {
+			name := strings.TrimSpace(r[gCol])
+			if name == "" {
+				return fmt.Errorf("line %d: column %q: empty; every row needs a group", i+2, *valGroup)
+			}
+			g, ok := groups[name]
+			if !ok {
+				g = len(groups)
+				groups[name] = g
+			}
+			groupIDs[i] = g
+		}
+		if len(groups) < 2 {
+			return fmt.Errorf("-valgroup %q has one distinct value; it needs at least two groups", *valGroup)
+		}
+	}
 	if len(classes) == 2 {
 		// sorted distinct classes map to {0,1}, so y is already 0/1
 		p.Objective = grove.Binary
@@ -193,7 +228,12 @@ func train(args []string) error {
 		p.Objective, p.NumClass = grove.Multiclass, len(classes)
 	}
 
-	m, err := grove.Fit(X, y, p)
+	var m *grove.Model
+	if groupIDs != nil {
+		m, err = grove.FitGrouped(X, y, groupIDs, p)
+	} else {
+		m, err = grove.Fit(X, y, p)
+	}
 	if err != nil {
 		return err
 	}
@@ -205,6 +245,9 @@ func train(args []string) error {
 	}
 	fmt.Printf("trained %s model: %d rows, %d features, %d classes %v, %d trees -> %s\n",
 		p.Objective, len(X), len(featNames), len(classes), classes, m.TreeCount(), *out)
+	if pv := m.Provenance; pv != nil && pv.ValGroups > 0 {
+		fmt.Printf("early-stopping hold-out: %d of %d groups (%d rows)\n", pv.ValGroups, len(groups), pv.Rows-pv.TrainRows)
+	}
 	printImportance(m)
 	return nil
 }

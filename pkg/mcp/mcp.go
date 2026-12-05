@@ -204,11 +204,12 @@ func fail(id json.RawMessage, code int, msg string) rpcResp {
 var tools = []map[string]any{
 	{
 		"name":        "grove_train",
-		"description": "Train a grove model from raw feature rows (null for a missing value) and labels (never null); makes it current and optionally saves it.",
+		"description": "Train a grove model from raw feature rows (null for a missing value) and labels (never null); makes it current and optionally saves it. With params.EarlyStop, groups (one integer id per row, such as a customer) makes the early-stopping hold-out take whole groups.",
 		"inputSchema": obj(map[string]any{
 			"params":        obj(nil),
 			"features":      rows(),
 			"labels":        arr(num()),
+			"groups":        arr(num()),
 			"feature_names": arr(str()),
 			"classes":       arr(str()),
 			"save":          str(),

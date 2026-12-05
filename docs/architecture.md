@@ -98,6 +98,16 @@ at the p≈0/1 extremes); softmax gives the per-class analogue; regression
 (squared error) gives `g = pred − y`, `h = 1`. Optional row `Subsample` (seeded) adds stochastic
 regularization. The whole loop is deterministic for a fixed `Seed`.
 
+Early stopping holds out `ValFraction` of the rows, chosen by a seeded shuffle,
+before the first round. Held-out rows grow no tree and do not shape the base
+score or the ranges (the bin edges come from every row); their running score
+only measures held-out loss, and the fit keeps the trees up to the best round.
+`FitGrouped` passes a group id per row, and `groupHoldout` then shuffles the
+distinct groups and holds out each one that still fits within `ValFraction` of
+the rows, stopping when it has exactly that many. The hold-out shares no group
+with training, and at least half the rows always train. The ids are not saved;
+`Provenance.ValGroups` records how many groups were held out.
+
 ## Model + inference (`model.go`)
 
 A `Model` is pure data: the base scores and `Rounds[][]tree` (one tree per class

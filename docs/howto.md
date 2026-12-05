@@ -50,6 +50,25 @@ m, _ := grove.Fit(X, y, grove.Params{
 // m.TreeCount() is well below 1000 — it found its own length.
 ```
 
+When rows come in groups (a customer's orders, a card's purchases), a random
+hold-out shares groups with training. If the features identify a group (a
+customer's fixed attributes, a card's age and limit), early stopping keeps
+adding trees that recognize the groups it has seen, and stops late. Hold out
+whole groups instead:
+
+```go
+// groups[i] names row i's customer, as any int
+m, _ := grove.FitGrouped(X, y, groups, grove.Params{
+    Objective: grove.Binary, Rounds: 1000, MaxDepth: 4,
+    EarlyStop: 15, ValFraction: 0.2,
+})
+// m.Provenance.ValGroups: how many customers the hold-out took
+```
+
+Over HTTP and MCP, send `groups` beside `params` in the train request. On the
+CLI, `-valgroup customer` names the column
+([example/data/fraud](../example/data/fraud/README.md#4-how-many-rounds-the-knobs-and-a-trap-in-early-stopping)).
+
 ## 5. Missing values
 
 A `NaN` feature is fine — it gets its own bin and a learned default direction:

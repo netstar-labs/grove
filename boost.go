@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"slices"
 )
 
 // Fit trains a gradient-boosted ensemble on X (row-major, n×d) and labels y.
@@ -12,6 +13,27 @@ import (
 // Unset Params fields take the defaults from Default. The fit is deterministic
 // for a given Seed.
 func Fit(X [][]float64, y []float64, p Params) (*Model, error) {
+	return fit(X, y, nil, p)
+}
+
+// FitGrouped is Fit for rows that come in groups, such as a customer's orders
+// or a card's purchases: groups[i] names row i's group, in the same order as
+// X. The early-stopping hold-out then takes whole groups instead of rows at
+// random, so it shares no group with the rows that grow trees. It shuffles the
+// groups (seeded by Seed) and holds out each one that still fits within
+// ValFraction of the rows, so one large group cannot swallow the training set;
+// it is an error when no group fits. It needs EarlyStop and at least two
+// groups. The model records how many groups were held out
+// (Provenance.ValGroups), not the ids, so refitting from the saved Params
+// alone holds out rows at random.
+func FitGrouped(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
+	if groups == nil {
+		return nil, errors.New("grove: FitGrouped needs groups")
+	}
+	return fit(X, y, groups, p)
+}
+
+func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
 	if err := p.fill(); err != nil {
 		return nil, err
 	}
@@ -55,16 +77,36 @@ func Fit(X [][]float64, y []float64, p Params) (*Model, error) {
 	bnr := fitBinner(X, p.MaxBins)
 	bt := bnr.transpose(X)
 
+	if groups != nil {
+		if len(groups) != n {
+			return nil, fmt.Errorf("grove: %d groups for %d rows", len(groups), n)
+		}
+		if p.EarlyStop <= 0 {
+			return nil, errors.New("grove: groups need EarlyStop")
+		}
+		if !slices.ContainsFunc(groups, func(g int) bool { return g != groups[0] }) {
+			return nil, errors.New("grove: groups need at least two distinct groups")
+		}
+	}
+
 	// optional train/validation split for early stopping. Val rows never enter a
 	// tree and don't shape the base score; their running score is kept only to
 	// measure held-out loss.
 	trainIdx := iota0(n)
 	var valIdx []int
+	heldGroups := 0
 	if p.EarlyStop > 0 && p.ValFraction > 0 && n >= 4 {
 		sr := rand.New(rand.NewSource(p.Seed ^ 0x9e3779b9))
-		sr.Shuffle(n, func(i, j int) { trainIdx[i], trainIdx[j] = trainIdx[j], trainIdx[i] })
 		nv := clamp(int(p.ValFraction*float64(n)), 1, n-1)
-		valIdx, trainIdx = trainIdx[:nv], trainIdx[nv:]
+		if groups != nil {
+			var err error
+			if valIdx, trainIdx, heldGroups, err = groupHoldout(groups, nv, sr); err != nil {
+				return nil, err
+			}
+		} else {
+			sr.Shuffle(n, func(i, j int) { trainIdx[i], trainIdx[j] = trainIdx[j], trainIdx[i] })
+			valIdx, trainIdx = trainIdx[:nv], trainIdx[nv:]
+		}
 	}
 
 	var base []float64
@@ -189,7 +231,47 @@ func Fit(X [][]float64, y []float64, p Params) (*Model, error) {
 	}
 	m.Ranges = newRanges(X, trainIdx, d)
 	m.Provenance = newProvenance(X, y, len(trainIdx), p)
+	m.Provenance.ValGroups = heldGroups
 	return m, nil
+}
+
+// groupHoldout splits rows by group for early stopping: it shuffles the
+// distinct groups and holds out each, in that order, that keeps the hold-out
+// within nv rows, stopping when it has exactly nv. Since nv is at most half the
+// rows, at least one group always trains. Both index lists are in row order.
+func groupHoldout(groups []int, nv int, r *rand.Rand) (val, train []int, held int, err error) {
+	size := map[int]int{}
+	var ids []int // distinct groups, in order of first appearance
+	for _, g := range groups {
+		if size[g] == 0 {
+			ids = append(ids, g)
+		}
+		size[g]++
+	}
+	r.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
+	out := map[int]bool{}
+	rows := 0
+	for _, g := range ids {
+		if rows == nv {
+			break
+		}
+		if rows+size[g] <= nv {
+			out[g] = true
+			rows += size[g]
+			held++
+		}
+	}
+	if held == 0 {
+		return nil, nil, 0, fmt.Errorf("grove: every group has more than the %d rows the early-stopping hold-out may take; raise ValFraction or use smaller groups", nv)
+	}
+	for i, g := range groups {
+		if out[g] {
+			val = append(val, i)
+		} else {
+			train = append(train, i)
+		}
+	}
+	return val, train, held, nil
 }
 
 // finite reports whether every base score and leaf value is finite.

@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/netstar-labs/grove"
@@ -111,5 +112,31 @@ func TestConnectorErrors(t *testing.T) {
 	// above) — the two used to be conflated into a single 404.
 	if w, _ := hreq(t, h, "POST", "/load?name=..%2F..%2Fetc%2Fpasswd", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("load-invalid-name code = %d, want 400", w.Code)
+	}
+}
+
+// /train takes groups beside params (grove.FitGrouped): the saved model
+// records how many groups were held out, and a bad list is a 400.
+func TestTrainValGroups(t *testing.T) {
+	dir := t.TempDir()
+	X, y := trainData(600)
+	groups := make([]int, len(X))
+	for i := range groups {
+		groups[i] = i / 6 // 100 groups
+	}
+	h := New(dir).Handler()
+	p := grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 300, MaxDepth: 3, EarlyStop: 10, ValFraction: 0.2}
+	if w, out := hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y, Groups: groups, Save: "g"}); w.Code != 200 {
+		t.Fatalf("train: %d %v", w.Code, out)
+	}
+	m, err := grove.LoadFile(filepath.Join(dir, "g.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pv := m.Provenance; pv.ValGroups != 20 || pv.TrainRows != 480 {
+		t.Errorf("provenance: %d groups held, %d rows trained", pv.ValGroups, pv.TrainRows)
+	}
+	if w, out := hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y, Groups: groups[1:]}); w.Code != 400 {
+		t.Errorf("short groups: %d %v, want 400", w.Code, out)
 	}
 }
