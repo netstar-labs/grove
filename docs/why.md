@@ -1,4 +1,4 @@
-# Why this prediction: assess, explain, sweep, flips, tune
+# Why this prediction: assess, explain, sweep, flips, tune, conformal sets
 
 For a dispute reviewer or a researcher who has one verdict in front of them and
 needs to know whether to trust it, why the model gave it, and what would have
@@ -13,14 +13,17 @@ minimal flips), applied to a tree ensemble.
 | How does the output change along one feature? | `Sweep` | `sweep` | yes |
 | What is the smallest change that flips the class? | `Flips` | `why` | yes, one feature at a time |
 | What cut should we use, and how good is it? | `TuneCut`, `ConfusionAt`, `Calibration` | `tune` | yes, on the rows given |
+| Which classes is this row plausibly, at a promised error rate? | `Calibrate`, `PredictSet`, `PredictInterval`, `Coverage` | `calibrate`, `coverage`, `predict -set`, `why` | a guarantee, for rows like the calibration rows |
 | Are these evaluation rows the training rows? | `Overlap` | `eval`, `tune` (warning line) | exact for every row it samples |
 | Which model is this, and what was it trained on? | `Sum`, `Provenance`, `Ranges` | `info` | yes |
 
 Over the network, `grove serve` answers the same questions at `POST /why`
-(assess, explain and flips per row), `POST /sweep`, `POST /tune`,
-`POST /predict` with `assess`, and `GET /model` (hash, ranges, provenance);
+(assess, explain and flips per row, and the conformal set), `POST /sweep`,
+`POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /predict` with
+`assess` or `set`, and `GET /model` (hash, ranges, provenance, calibration);
 `grove mcp` has them as the tools `grove_why`, `grove_sweep`, `grove_tune`,
-`grove_predict` with `assess` and `grove_model_info`. Each reply carries the
+`grove_calibrate`, `grove_coverage`, `grove_predict` with `assess` or `set`
+and `grove_model_info`. Each reply carries the
 library's answer (`/why` lists only the features that have a flip, and takes at
 most 10000 / features rows a request); see
 [howto.md](howto.md#8-connectors--http--unix--mcp).
@@ -133,6 +136,103 @@ or `-margin` to the CLI. The probability is rounded, and on a very narrow
 interval or a saturated score it no longer reproduces the counts; `tune` says
 so when that happens.
 
+## Conformal sets: which classes are plausible, at a promised rate
+
+A probability of 0.7 does not say how often the model is wrong about rows like
+this one; a boosted model's probabilities are not calibrated. Split conformal
+prediction gives a promise that does not depend on the model being good or
+calibrated. Calibrate once on labelled rows the model was not trained on; then
+each prediction becomes a **set** of classes that holds the true class with
+probability at least `1 - alpha`. A poor model gets bigger sets, not a broken
+promise.
+
+How it works, for a classifier: a calibration row's score is `1 - P(its true
+class)`. The threshold `Q` is the `ceil((n+1)(1-alpha))`-th smallest of the `n`
+calibration scores. A class is in a row's set when `1 - P(class) <= Q`, that is
+when `P(class) >= 1 - Q`. For Regression the score is `|y - prediction|` and the
+set is the interval `prediction ± Q`.
+
+```sh
+grove calibrate -model model.json -in calib.csv -target type -alpha 0.1   # stores the calibration in the model
+grove coverage  -model model.json -in test.csv  -target type              # checks the promise on other rows
+grove predict   -model model.json -in rows.csv -set                       # a set column: {legit}, {legit|phish}, {}
+```
+
+### Per class, not on average
+
+`Mode` is `class` (the default everywhere) or `marginal`. Marginal uses one
+threshold over all calibration rows, and its promise holds only on average over
+all rows. On imbalanced data the average is the common class: the rare class can
+be left out of its own set almost every time. Class mode (Mondrian conformal)
+computes one threshold per class from that class's calibration rows, so the
+promise holds for each class.
+
+Measured on synthetic phishing-like data (about 6.5% phish; 20000 training rows, one
+calibration draw of 4000 rows with 270 phish, 8000 test rows with 510 phish), at
+`alpha` 0.1:
+
+| Mode | All rows covered | Legit covered | Phish covered |
+|---|---|---|---|
+| marginal | 89.8% | 95.9% | **0.39%** (2 of 510) |
+| class | 89.7% | 89.6% | 90.2% |
+
+Marginal keeps its promise and is useless for phish. A library test asserts the
+same pattern over 200 fresh draws of the same kind of data.
+
+### Reading a set
+
+- **One class**: the only class plausible at this level.
+- **Two or more**: the model cannot tell them apart at this level.
+- **Empty**: no class is plausible. The row is unlike the calibration rows, or
+  `alpha` is large.
+
+Coverage promises that the true class is in the set. It does **not** promise
+that a one-class set is right. At `alpha` 0.1, a tenth of the legit rows fall
+out of their own set by design; when phish is in their set, they become
+`{phish}` singletons, and on data with 6.5% phish they outnumber the real phish there.
+
+For a binary model in class mode, "phish is in the set" is exactly a cut on
+P(phish) at `1 - Q_phish`, and the promise says that cut catches at least
+`1 - alpha` of phish. So the reliable use is triage: clear the `{legit}`-alone
+rows automatically and review everything else. The same data, class mode:
+
+| `alpha` | Phish caught (in the set) | Rows cleared (`{legit}` alone) | Phish among the cleared | `{phish}`-alone rows that are phish |
+|---|---|---|---|---|
+| 0.1 | 90.2% | 48% (3857) | 50 | 25% |
+| 0.05 | 93.5% | 38% (3028) | 33 | 31% |
+| 0.01 | 99.2% | 17% (1370) | 4 | 52% |
+
+A smaller `alpha` catches more phish and clears fewer rows; choose it from the
+phish miss rate you can accept. `grove coverage` prints these counts for your
+own rows. The numbers above come from one synthetic draw; yours will differ.
+
+### Limits
+
+- **Exchangeability.** The promise holds for rows drawn like the calibration
+  rows. Under drift (new campaigns, a new feed), it no longer holds. Recalibrate
+  on recent rows and rerun `coverage`.
+- **On average over rows, not per row.** A hard subgroup can be missed more often
+  than `alpha` while the class as a whole is not.
+- **On average over calibration draws.** One calibration can come in slightly
+  under: 89.6% at a promised 90% above. `coverage` marks a class as short only
+  when the shortfall exceeds two standard errors, counting both the test rows
+  and that class's calibration rows.
+- **Enough calibration rows.** A threshold needs at least
+  `ConformalMinRows(alpha)` rows (per class in class mode): about `1/alpha - 1`,
+  so 9 at 0.1 and 99 at 0.01. With fewer, the class is always in the set (a
+  Regression interval is unbounded), which keeps the promise and says nothing.
+  `calibrate` says when this happens.
+- **Keep the three sets apart.** Calibration rows must not be training rows
+  (`calibrate` runs the overlap check), and test rows must not be calibration
+  rows: `coverage` warns when they are exactly the calibration rows. A partial
+  overlap with the calibration rows is not detected, because only their
+  fingerprint is stored.
+
+The calibration is saved in the model (`conformal`) and covered by its hash, so
+calibrating changes the hash. The scores do not change, so a cut tuned before
+calibration still holds; re-pin the hash. Any model can be calibrated, including
+one saved by an older grove.
+
 ## Overlap: is this evaluation in-sample?
 
 A cut tuned, or a score measured, on training rows looks better than it is.
@@ -194,6 +294,28 @@ without ranges. Retrain to get everything.
   values.
 - `MissLearned`: every training row routed down every tree of deep, noisy fits,
   compared node by node with the stored flag.
+- Conformal: thresholds and sets worked out by hand on a four-leaf model
+  (including too few rows and class mode); the rank compared with integer
+  arithmetic for every n up to 5000 at every alpha in steps of 0.001; the guarantee itself over 200
+  fresh calibration and test draws (mean coverage at least `1 - alpha`, by class
+  for the rare class, and marginal shown to miss it); Regression intervals over
+  150 draws, against both bounds; every `Coverage` count recounted from the
+  sets; save, load and a tampered calibration. The connectors and the CLI are
+  compared with the library field by field (sets, labels, intervals, coverage,
+  the saved calibration), and the MCP tool schemas against their request types.
+  74 bugs planted in the conformal code and its fixes (17 library, 26
+  connector, 20 CLI, 11 in the fixes below) are all caught; the one that turns
+  on how a float converts to int is caught only when the tests run as amd64,
+  which `build/test` does wherever the host can. Five were missed by the first
+  tests, which were then strengthened; two more removed checks that turned out
+  to be redundant, so those checks were deleted. An agent reviewer, checked by
+  agent skeptics, then found what the planted bugs had not: a hand-edited
+  one-class "multiclass" file that made `PredictSet` panic, calibration values
+  `Load` did not range-check, labels such as 1e300 that panicked on amd64 (and
+  NaN labels `Fit` accepted for Multiclass), a refused `/calibrate` or `/train`
+  that had already swapped the model, `predict -set` failing on a Regression
+  model, a rank test that never exercised the float nudge, and an untested
+  closed interval. Each now has a test that fails without its fix.
 - Each test was checked by planting bugs in the code under test, one at a time
   (27 of them, from an off-by-one regime probe to a reversed margin sign); every
   one is caught. An independent agent reviewer found five defects the first

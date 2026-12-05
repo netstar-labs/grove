@@ -1,6 +1,7 @@
 // Package serve exposes grove over a network: receive raw feature data, train a
 // model, save/load it to a model directory, score rows, and answer why a row
-// scored as it did (why, sweep, tune; see why.go). A missing feature value is
+// scored as it did (why, sweep, tune; see why.go), and calibrate it for
+// conformal prediction sets (calibrate, coverage; see conformal.go). A missing feature value is
 // sent as null. It holds one current model, swapped atomically under a lock. The
 // same core methods back both the HTTP handler (also mountable on a unix socket)
 // and the MCP server, so the three transports share one implementation.
@@ -56,9 +57,14 @@ type TrainResponse struct {
 // With assess set, each row also gets its Assess status; a model saved before
 // grove recorded feature ranges cannot be assessed, and the request is then a
 // 409 (retry without assess to get the predictions alone).
+//
+// With set, each row also gets its conformal prediction set (Regression: its
+// interval); the model must be calibrated (/calibrate), or the request is a
+// 409.
 type PredictRequest struct {
 	Features Matrix `json:"features"` // null is a missing value
 	Assess   bool   `json:"assess,omitempty"`
+	Set      bool   `json:"set,omitempty"`
 }
 
 // PredictResponse holds classification or regression outputs (whichever fits
@@ -69,6 +75,9 @@ type PredictResponse struct {
 	Probabilities [][]float64 `json:"probabilities,omitempty"` // full distribution
 	Values        []float64   `json:"values,omitempty"`        // regression predictions
 	Status        []string    `json:"status,omitempty"`        // with assess: determined, unresolved or outsideScope
+	Sets          [][]int     `json:"sets,omitempty"`          // with set: each row's conformal set; [] is empty
+	SetLabels     [][]string  `json:"set_labels,omitempty"`    // with set, when the classes are named
+	Intervals     [][2]Num    `json:"intervals,omitempty"`     // with set, Regression: [lo, hi] per row
 }
 
 // ModelInfo describes the current (or just-loaded) model.
@@ -86,6 +95,8 @@ type ModelInfo struct {
 	// a model saved before grove recorded them. The overlap sketch is omitted.
 	Ranges     []grove.Range     `json:"ranges,omitempty"`
 	Provenance *grove.Provenance `json:"provenance,omitempty"`
+	// Conformal is the calibration from /calibrate, absent until there is one.
+	Conformal *grove.Conformal `json:"conformal,omitempty"`
 }
 
 var errNoModel = errors.New("serve: no model loaded")
@@ -94,6 +105,9 @@ var errNoModel = errors.New("serve: no model loaded")
 
 // Train fits a model from the request, makes it current, and optionally saves it.
 func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
+	if err := s.checkName(req.Save); err != nil { // before the swap: a refused request changes nothing
+		return TrainResponse{}, err
+	}
 	m, err := grove.Fit(req.Features, req.Labels, req.Params)
 	if err != nil {
 		return TrainResponse{}, err
@@ -112,7 +126,7 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	}
 	if req.Save != "" {
 		if err := s.persist(req.Save, m); err != nil {
-			return resp, err
+			return resp, fmt.Errorf("serve: the new model is current but was not saved: %w", err)
 		}
 		resp.Saved = req.Save
 	}
@@ -134,6 +148,26 @@ func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
 				return PredictResponse{}, err
 			}
 			resp.Status[i] = a.Status.String()
+		}
+	}
+	if req.Set { // PredictSet and PredictInterval refuse an uncalibrated model (409) and a short row (400)
+		for _, x := range req.Features {
+			if m.Objective == grove.Regression {
+				iv, err := intervalOf(m, x)
+				if err != nil {
+					return PredictResponse{}, err
+				}
+				resp.Intervals = append(resp.Intervals, iv)
+				continue
+			}
+			set, names, err := setOf(m, x)
+			if err != nil {
+				return PredictResponse{}, err
+			}
+			resp.Sets = append(resp.Sets, set)
+			if names != nil {
+				resp.SetLabels = append(resp.SetLabels, names)
+			}
 		}
 	}
 	if m.Objective == grove.Regression {
@@ -217,7 +251,7 @@ func info(m *grove.Model, hash string) ModelInfo {
 	mi := ModelInfo{
 		Objective: m.Objective, NumClass: m.NumClass, NumFeature: m.NumFeature,
 		Trees: m.TreeCount(), Classes: m.Classes, FeatureNames: m.FeatureNames,
-		Importance: m.Importance(), Hash: hash, Ranges: m.Ranges,
+		Importance: m.Importance(), Hash: hash, Ranges: m.Ranges, Conformal: m.Conformal,
 	}
 	if m.Provenance != nil {
 		pv := *m.Provenance
@@ -225,6 +259,17 @@ func info(m *grove.Model, hash string) ModelInfo {
 		mi.Provenance = &pv
 	}
 	return mi
+}
+
+// checkName refuses a save name persist would refuse; "" means no save.
+func (s *Server) checkName(name string) error {
+	if name == "" {
+		return nil
+	}
+	if _, err := s.path(name); err != nil {
+		return badInput("%v", err)
+	}
+	return nil
 }
 
 // persist writes m to dir/<safe name>.json.
@@ -265,6 +310,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /why", post(s.Why, http.StatusBadRequest))
 	mux.HandleFunc("POST /sweep", post(s.Sweep, http.StatusBadRequest))
 	mux.HandleFunc("POST /tune", post(s.Tune, http.StatusBadRequest))
+	mux.HandleFunc("POST /calibrate", post(s.Calibrate, http.StatusBadRequest))
+	mux.HandleFunc("POST /coverage", post(s.Coverage, http.StatusBadRequest))
 	mux.HandleFunc("POST /save", s.hSave)
 	mux.HandleFunc("POST /load", s.hLoad)
 	mux.HandleFunc("GET /model", s.hInfo)
@@ -292,7 +339,8 @@ func post[Req, Resp any](fn func(Req) (Resp, error), errCode int) http.HandlerFu
 
 func statusOf(err error, def int) int {
 	switch {
-	case errors.Is(err, errNoModel), errors.Is(err, grove.ErrNoSchema): // the others become notes
+	case errors.Is(err, errNoModel), errors.Is(err, grove.ErrNoSchema), // the others become notes
+		errors.Is(err, grove.ErrNoConformal), errors.Is(err, errModelChanged):
 		return http.StatusConflict
 	case errors.Is(err, errBadInput):
 		return http.StatusBadRequest

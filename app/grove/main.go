@@ -8,6 +8,8 @@
 //	grove why     -model model.json -in rows.csv [-row N | -source S] [-cut 0.5]
 //	grove sweep   -model model.json -in rows.csv -row N -feature name [-cut 0.5]
 //	grove tune    -model model.json -in heldout.csv -target type [-metric f1]
+//	grove calibrate -model model.json -in calib.csv -target type [-alpha 0.1] [-mode class]
+//	grove coverage  -model model.json -in test.csv -target type
 //	grove serve   -http 127.0.0.1:8080 [-unix /run/grove.sock] -dir models
 //	grove mcp     -dir models
 //	grove version
@@ -30,6 +32,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/netstar-labs/grove"
 	"github.com/netstar-labs/grove/pkg/mcp"
@@ -62,6 +65,10 @@ func main() {
 		err = sweep(os.Args[2:])
 	case "tune":
 		err = tune(os.Args[2:])
+	case "calibrate":
+		err = calibrate(os.Args[2:])
+	case "coverage":
+		err = coverage(os.Args[2:])
 	case "serve":
 		err = serveCmd(os.Args[2:])
 	case "mcp":
@@ -72,13 +79,13 @@ func main() {
 		usage()
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "grove:", err)
+		fmt.Fprintln(os.Stderr, "grove:", strings.TrimPrefix(err.Error(), "grove: "))
 		os.Exit(1)
 	}
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: grove <train|predict|eval|info|why|sweep|tune|serve|mcp|version> [flags]  (see -h on each)")
+	fmt.Fprintln(os.Stderr, "usage: grove <train|predict|eval|info|why|sweep|tune|calibrate|coverage|serve|mcp|version> [flags]  (see -h on each)")
 	os.Exit(2)
 }
 
@@ -230,6 +237,7 @@ func predict(args []string) error {
 	modelPath := fs.String("model", "model.json", "model path")
 	in := fs.String("in", "", "input CSV with header (required)")
 	assess := fs.Bool("assess", false, "add a status column: determined, unresolved or outsideScope, with reasons")
+	set := fs.Bool("set", false, "add a set column: the conformal prediction set, {a|b}; {} is empty; a regression model's interval [lo, hi] (needs a calibrated model)")
 	fs.Parse(args)
 	if *in == "" {
 		return fmt.Errorf("predict needs -in")
@@ -239,12 +247,18 @@ func predict(args []string) error {
 		return err
 	}
 	srcCol := slices.Index(header, "source")
+	if *set && m.Conformal == nil {
+		return grove.ErrNoConformal
+	}
 
 	w := csv.NewWriter(os.Stdout)
 	defer w.Flush()
 	head := []string{"source", "predicted", "probability"}
 	if *assess {
 		head = append(head, "status")
+	}
+	if *set {
+		head = append(head, "set")
 	}
 	if err := w.Write(head); err != nil {
 		return err
@@ -254,12 +268,17 @@ func predict(args []string) error {
 		if err != nil {
 			return err
 		}
-		cls, p := m.PredictClassProba(x) // one ensemble pass for class + probability
 		src := ""
 		if srcCol >= 0 {
 			src = r[srcCol]
 		}
-		rec := []string{src, className(m, cls), strconv.FormatFloat(p, 'f', 4, 64)}
+		var rec []string
+		if m.Objective == grove.Regression { // the value; no probability
+			rec = []string{src, strconv.FormatFloat(m.PredictValue(x), 'g', -1, 64), ""}
+		} else {
+			cls, p := m.PredictClassProba(x) // one ensemble pass for class + probability
+			rec = []string{src, className(m, cls), strconv.FormatFloat(p, 'f', 4, 64)}
+		}
 		if *assess {
 			a, err := m.Assess(x)
 			if err != nil {
@@ -270,6 +289,19 @@ func predict(args []string) error {
 				st += "; " + is.Name + ": " + is.Reason
 			}
 			rec = append(rec, st)
+		}
+		if *set && m.Objective == grove.Regression {
+			lo, hi, err := m.PredictInterval(x)
+			if err != nil {
+				return err
+			}
+			rec = append(rec, "["+fmtNum(lo)+", "+fmtNum(hi)+"]")
+		} else if *set {
+			ps, err := m.PredictSet(x)
+			if err != nil {
+				return err
+			}
+			rec = append(rec, fmtSet(m, ps))
 		}
 		if err := w.Write(rec); err != nil {
 			return err

@@ -25,6 +25,14 @@ go build ./...
 echo "== go test -race =="
 go test -race ./...
 
+# Converting an out-of-range float to int differs by platform (arm64
+# saturates, amd64 gives the most negative int), so the label checks also run
+# as amd64 wherever this host can execute it (natively, or under Rosetta).
+if [ "$(uname -m)" = x86_64 ] || arch -x86_64 /usr/bin/true 2>/dev/null; then
+	echo "== label checks as amd64 =="
+	GOARCH=amd64 go test -run 'ClassIndex|Conformal' .
+fi
+
 echo "== fuzz smoke (${FUZZTIME} each) =="
 go test -run '^$' -fuzz FuzzFit -fuzztime "$FUZZTIME" .
 go test -run '^$' -fuzz FuzzLoadPredict -fuzztime "$FUZZTIME" .

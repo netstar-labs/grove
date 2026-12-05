@@ -4,7 +4,8 @@ grove is a flat library at the repo root (`package grove`), a thin CLI under
 `app/grove`, and two connector sub-packages (`pkg/serve` for HTTP/unix, `pkg/mcp`
 for MCP). The root is one concern per file. This doc walks the pipeline from raw
 features to a scored prediction, then the layer that explains a prediction
-(`why.go`, `tune.go`, `provenance.go`) and the connectors that carry it all over
+(`why.go`, `tune.go`, `provenance.go`), conformal prediction sets
+(`conformal.go`) and the connectors that carry it all over
 a network.
 
 ## Data flow
@@ -29,6 +30,7 @@ y []float64 ──────────────────────�
               ├─▶ Predict / PredictClass / PredictValue / Importance
               ├─▶ Assess / Explain / Sweep / Flips            (why.go: one input)
               ├─▶ TuneCut / ConfusionAt / Calibration         (tune.go: a labelled set)
+              ├─▶ Calibrate ─▶ Model.Conformal ─▶ PredictSet / PredictInterval / Coverage  (conformal.go)
               └─▶ Overlap / Sum                               (provenance.go, model.go)
 ```
 
@@ -161,17 +163,40 @@ Cost, measured on a 50-feature, 300-round, depth-6 binary model: Assess about
 interval); Flips, a Sweep per feature, about 40 ms a row. Prediction is
 unchanged at microseconds.
 
+## Conformal sets (`conformal.go`)
+
+`Calibrate` scores held-out labelled rows (`1 - P(true class)`, or
+`|y - prediction|` for Regression), and keeps the `ceil((n+1)(1-alpha))`-th
+smallest score as the threshold: one over all rows (marginal) or one per class
+from that class's rows (class, the default in the CLI and connectors). The rank
+is computed in floating point with a relative nudge downward, so a product like
+`90.00000000000001` does not round up; a test checks it against integer
+arithmetic. Too few rows for the level gives a threshold marked `all`.
+`Calibrate` returns the calibration without touching the model; storing it in
+`Model.Conformal` makes `PredictSet`, `PredictInterval` and `Coverage` work.
+It is saved with the model, covered by the hash, and checked by `Load`:
+alpha in (0,1), the threshold count against mode and classes, each `q` in
+range (0 to 1 for a classifier, at least 0 for Regression), and no negative row
+counts. `Load` also refuses a Multiclass model with fewer than two classes,
+which would be scored as Binary. Labels are checked as class indices in
+floating point before any conversion to int, because converting NaN, an
+infinity or a value past int's range gives a different int on amd64 than on
+arm64.
+A set costs one `Predict`, so it is as cheap as a prediction.
+
 ## Connectors (`pkg/serve`, `pkg/mcp`)
 
 `serve.Server` holds one current model and its content hash under a read-write
 lock. The hash is computed once, before a model becomes current (or taken from
-the file `Load` just verified), because the model never changes afterwards; a
-`/train` that fails leaves the current model in place. Every request takes one
+the file `Load` just verified), because the model never changes afterwards. A
+`/train` or `/calibrate` is checked in full (rows, labels, parameters, save
+name) before the swap, so a refused one leaves the current model in place; a
+save that fails on disk after the swap says the new model is current. Every request takes one
 snapshot of the model and works on it, so a concurrent `/train` or `/load`
 cannot tear a reply.
 
-One method per operation (`Train`, `Predict`, `Why`, `Sweep`, `Tune`, `Save`,
-`Load`, `Info`) backs both transports: an HTTP mux, also served on a unix socket,
+One method per operation (`Train`, `Predict`, `Why`, `Sweep`, `Tune`,
+`Calibrate`, `Coverage`, `Save`, `Load`, `Info`) backs both transports: an HTTP mux, also served on a unix socket,
 and the MCP stdio server, which binds each tool's JSON arguments to the same
 request types. The wire types carry what JSON cannot:
 
@@ -182,9 +207,16 @@ request types. The wire types carry what JSON cannot:
 - `Num` writes NaN as `null` and ±Inf as `"+Inf"` / `"-Inf"`, for missing values
   and the open ends of regimes and cut intervals.
 
+`Calibrate` is the one operation that changes the current model without
+retraining. It copies the model struct (the trees are shared, never written),
+sets the calibration, hashes the copy, and installs it only if the current
+model is still the one it calibrated; otherwise it fails with a 409 and the
+newer model stays. An empty conformal set goes out as `[]`, never `null`.
+
 A reply that still cannot be encoded is a 500 (HTTP) or a tool error (MCP),
 never an empty success. Errors map to 400 when the request must change and 409
-when no model is loaded or `/predict` asks to assess a model without ranges;
+when the server's state is the problem: no model, `/predict` asking to assess a
+model without ranges, a set asked of an uncalibrated model;
 `/why` on an older model answers what it can and lists the rest in `notes`.
 `/why` costs a Sweep per feature per row, so a request is limited to
 10000 / features rows; `/predict` with `assess` is the bulk path. The HTTP server
@@ -230,9 +262,16 @@ smaller additional win on top.
 - **One feature at a time.** Sweep and Flips are exact along a single feature.
   The smallest change across several features is a much harder search (MILP or
   SAT territory for an ensemble) and is not attempted.
-- **Evidence, not guarantees.** Assess says whether training data supports an
-  input (inside the range, missing values learned); it is not a statistical
-  coverage guarantee like conformal prediction.
+- **Evidence and guarantees are separate tools.** Assess says whether training
+  data supports an input (inside the range, missing values learned); it
+  promises nothing statistical. Conformal sets promise coverage, but only for
+  rows exchangeable with the calibration rows, and only on average over rows:
+  a drifted feed or a hard subgroup can be covered less. Neither replaces the
+  other.
+- **Split conformal, not full or cross conformal.** One calibration set gives
+  the promise for the price of holding those rows out of training. Cross
+  conformal would reuse every row at the cost of refitting K models and a
+  weaker guarantee; it is not offered.
 
 ## Scale
 

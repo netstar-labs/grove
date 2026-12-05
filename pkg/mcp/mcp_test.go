@@ -3,10 +3,15 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"math"
 	"math/rand"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/netstar-labs/grove/pkg/serve"
 )
 
 func req(id int, method string, params any) string {
@@ -70,8 +75,8 @@ func TestMCPFlow(t *testing.T) {
 	if m, _ := resps[0].Result.(map[string]any); m["protocolVersion"] == nil {
 		t.Errorf("initialize missing protocolVersion: %v", resps[0].Result)
 	}
-	// tools/list — 8 tools
-	if m, _ := resps[1].Result.(map[string]any); len(m["tools"].([]any)) != 8 {
+	// tools/list — 10 tools
+	if m, _ := resps[1].Result.(map[string]any); len(m["tools"].([]any)) != 10 {
 		t.Errorf("tools/list = %v", resps[1].Result)
 	}
 	// train — content text mentions trees
@@ -276,6 +281,132 @@ func TestMCPIntegerSchema(t *testing.T) {
 			if ty := props[name].(map[string]any)["type"]; ty != "integer" {
 				t.Errorf("%s.%s type %v, want integer", tl["name"], name, ty)
 			}
+		}
+	}
+}
+
+// Every tool's schema lists exactly the fields its request decodes, so an
+// agent is never told about an argument that is ignored, or kept from one
+// that exists.
+func TestMCPSchemasMatchRequests(t *testing.T) {
+	type named struct {
+		Name string `json:"name"`
+	}
+	reqs := map[string]any{
+		"grove_train": serve.TrainRequest{}, "grove_predict": serve.PredictRequest{}, "grove_save": named{},
+		"grove_load": named{}, "grove_model_info": struct{}{}, "grove_why": serve.WhyRequest{},
+		"grove_sweep": serve.SweepRequest{}, "grove_tune": serve.TuneRequest{},
+		"grove_calibrate": serve.CalibrateRequest{}, "grove_coverage": serve.CoverageRequest{},
+	}
+	if len(tools) != len(reqs) {
+		t.Errorf("%d tools, %d request types", len(tools), len(reqs))
+	}
+	var fields func(reflect.Type) []string
+	fields = func(ty reflect.Type) (out []string) {
+		for i := 0; i < ty.NumField(); i++ {
+			f := ty.Field(i)
+			if f.Anonymous {
+				out = append(out, fields(f.Type)...)
+				continue
+			}
+			out = append(out, strings.Split(f.Tag.Get("json"), ",")[0])
+		}
+		return out
+	}
+	for _, tl := range tools {
+		name := tl["name"].(string)
+		r, ok := reqs[name]
+		if !ok {
+			t.Errorf("tool %s has no request type in this test", name)
+			continue
+		}
+		props, _ := tl["inputSchema"].(map[string]any)["properties"].(map[string]any)
+		got := slices.Sorted(maps.Keys(props))
+		want := fields(reflect.TypeOf(r))
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s schema %v, request fields %v", name, got, want)
+		}
+	}
+}
+
+func TestMCPConformalTools(t *testing.T) {
+	rng := rand.New(rand.NewSource(4))
+	const n = 900
+	X := make([]any, n)
+	y := make([]float64, n)
+	for i := range X {
+		a, b := rng.Float64(), rng.Float64()
+		if a+0.3*rng.NormFloat64() > 0.5 {
+			y[i] = 1
+		}
+		X[i] = []any{a, b}
+	}
+	tool := func(id int, name string, args map[string]any) string {
+		return req(id, "tools/call", map[string]any{"name": name, "arguments": args})
+	}
+	probe := []any{[]any{0.1, 0.5}, []any{0.5, 0.5}, []any{0.9, 0.5}}
+	stream := strings.Join([]string{
+		tool(1, "grove_train", map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 20, "MaxDepth": 3}, "features": X[:300], "labels": y[:300], "classes": []string{"no", "yes"}}),
+		tool(2, "grove_predict", map[string]any{"features": probe, "set": true}),
+		tool(3, "grove_calibrate", map[string]any{"features": X[300:600], "labels": y[300:600], "alpha": 0.2}),
+		tool(4, "grove_predict", map[string]any{"features": probe, "set": true}),
+		tool(5, "grove_coverage", map[string]any{"features": X[600:], "labels": y[600:]}),
+		tool(6, "grove_model_info", map[string]any{}),
+		tool(7, "grove_why", map[string]any{"features": probe}),
+	}, "\n")
+	var out bytes.Buffer
+	if err := New(t.TempDir()).Serve(strings.NewReader(stream), &out); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var resps []rpcResp
+	for dec.More() {
+		var r rpcResp
+		if err := dec.Decode(&r); err != nil {
+			t.Fatal(err)
+		}
+		resps = append(resps, r)
+	}
+	if len(resps) != 7 {
+		t.Fatalf("got %d responses, want 7", len(resps))
+	}
+	parse := func(i int) map[string]any {
+		var v map[string]any
+		if err := json.Unmarshal([]byte(toolResultText(t, resps[i])), &v); err != nil {
+			t.Fatalf("response %d is not JSON: %v", i+1, err)
+		}
+		return v
+	}
+	if b, _ := json.Marshal(resps[1].Result); !bytes.Contains(b, []byte(`"isError":true`)) || !bytes.Contains(b, []byte("not calibrated")) {
+		t.Errorf("predict set before calibrate should be a tool error: %+v", resps[1])
+	}
+	cal := parse(2)["calibration"].(map[string]any)
+	if cal["mode"] != "class" || cal["alpha"] != 0.2 || len(cal["thresholds"].([]any)) != 2 {
+		t.Errorf("calibration: %v", cal)
+	}
+	pr := parse(3)
+	sets, labels := pr["sets"].([]any), pr["set_labels"].([]any)
+	if len(sets) != 3 || len(labels) != 3 {
+		t.Fatalf("predict sets: %v", pr)
+	}
+	// the clear rows get their own class alone
+	if s := labels[0].([]any); len(s) != 1 || s[0] != "no" {
+		t.Errorf("row 0.1: set %v, want [no]", s)
+	}
+	if s := labels[2].([]any); len(s) != 1 || s[0] != "yes" {
+		t.Errorf("row 0.9: set %v, want [yes]", s)
+	}
+	cov := parse(4)
+	if cov["rows"] != 300.0 || len(cov["per_class"].([]any)) != 2 || cov["calibration_rows"] != false {
+		t.Errorf("coverage: %v", cov)
+	}
+	if info := parse(5); info["conformal"] == nil || info["hash"] != parse(2)["hash"] {
+		t.Errorf("model info after calibrate: %v", info)
+	}
+	for i, r := range parse(6)["rows"].([]any) {
+		if r.(map[string]any)["set"] == nil {
+			t.Errorf("why row %d has no set", i)
 		}
 	}
 }

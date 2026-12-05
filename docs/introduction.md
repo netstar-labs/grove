@@ -35,7 +35,11 @@ score into what each feature pushed, and the pushes add up to the score. It lays
 how the verdict moves as one feature slides, and names the nearest change that
 would have flipped it. Ask it where to draw the line, and it finds the best cut
 on your held-out rows exactly — and calls you out if those rows were training
-data all along. Every model carries a hash and a record of what it grew from,
+data all along. Ask how often it will be wrong, and it answers with a promise
+rather than a probability: calibrate it once, and every verdict comes with a
+set of classes that holds the truth at least nine times in ten, or ninety-nine
+in a hundred, on average, for each class, the rare one included, as long as the
+rows keep looking like the ones it was calibrated on. Every model carries a hash and a record of what it grew from,
 so "which model said this?" is a fact, not a memory. From the command line, over
 HTTP, or to an agent over MCP.
 

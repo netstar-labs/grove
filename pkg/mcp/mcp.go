@@ -2,7 +2,7 @@
 // AI agents: they can train a model from raw features, save/load it, score rows,
 // and ask why a row scored as it did, through the tools grove_train /
 // grove_predict / grove_save / grove_load / grove_model_info / grove_why /
-// grove_sweep / grove_tune. It speaks newline-delimited JSON-RPC 2.0 over stdin/stdout
+// grove_sweep / grove_tune / grove_calibrate / grove_coverage. It speaks newline-delimited JSON-RPC 2.0 over stdin/stdout
 // and is backed by the same serve.Server core as the HTTP/unix transport.
 package mcp
 
@@ -144,6 +144,10 @@ func (s *Server) callTool(req *rpcReq) rpcResp {
 		payload, err = bind(call.Arguments, s.core.Sweep)
 	case "grove_tune":
 		payload, err = bind(call.Arguments, s.core.Tune)
+	case "grove_calibrate":
+		payload, err = bind(call.Arguments, s.core.Calibrate)
+	case "grove_coverage":
+		payload, err = bind(call.Arguments, s.core.Coverage)
 	default:
 		return fail(req.ID, -32602, "unknown tool: "+call.Name)
 	}
@@ -208,9 +212,10 @@ var tools = []map[string]any{
 		}, "features", "labels"),
 	},
 	{
-		"name":        "grove_predict",
-		"description": "Score feature rows with the current model; returns class labels/probabilities or regression values. With assess, also each row's status: determined, unresolved (a feature the model reads is missing where training never saw it missing) or outsideScope (a value past the training range); a model saved before grove recorded ranges cannot be assessed, and the call fails (retry without assess).",
-		"inputSchema": obj(map[string]any{"features": rows(), "assess": boolean()}, "features"),
+		"name": "grove_predict",
+		"description": "Score feature rows with the current model; returns class labels/probabilities or regression values. With assess, also each row's status: determined, unresolved (a feature the model reads is missing where training never saw it missing) or outsideScope (a value past the training range); a model saved before grove recorded ranges cannot be assessed, and the call fails (retry without assess). " +
+			"With set, also each row's conformal prediction set (class indices, [] when none is plausible; regression: an interval [lo, hi]); the model must be calibrated with grove_calibrate.",
+		"inputSchema": obj(map[string]any{"features": rows(), "assess": boolean(), "set": boolean()}, "features"),
 	},
 	{
 		"name":        "grove_save",
@@ -224,12 +229,12 @@ var tools = []map[string]any{
 	},
 	{
 		"name":        "grove_model_info",
-		"description": "Report the current model's objective, classes, tree count, feature importance, content hash, and what it was trained on (each feature's range and missing count; rows, data fingerprint, parameters).",
+		"description": "Report the current model's objective, classes, tree count, feature importance, content hash, what it was trained on (each feature's range and missing count; rows, data fingerprint, parameters), and its conformal calibration if any.",
 		"inputSchema": obj(map[string]any{}),
 	},
 	{
 		"name": "grove_why",
-		"description": "Explain the current model's verdict on each row, for a dispute or review: the prediction; status (determined, unresolved, outsideScope) with the reasons; which features moved the score (contributions that add up to the raw score, up to float rounding: a path attribution, not Shapley); and the nearest single-feature changes that change the class. " +
+		"description": "Explain the current model's verdict on each row, for a dispute or review: the prediction; status (determined, unresolved, outsideScope) with the reasons; which features moved the score (contributions that add up to the raw score, up to float rounding: a path attribution, not Shapley); and the nearest single-feature changes that change the class; with a calibrated model, the conformal set (or regression interval). " +
 			"Binary decides class 1 when log-odds >= margin; give margin (exact, from grove_tune) or cut (a probability in (0,1)), default 0.5. At most 10000/num_feature rows per call; a model too old for a part says so in notes.",
 		"inputSchema": obj(map[string]any{"features": rows(), "margin": num(), "cut": num()}, "features"),
 	},
@@ -246,6 +251,18 @@ var tools = []map[string]any{
 			"features": rows(), "labels": arr(num()), "metric": str(),
 			"fp_cost": num(), "fn_cost": num(), "min_precision": num(), "bins": integer(),
 		}, "features", "labels"),
+	},
+	{
+		"name": "grove_calibrate",
+		"description": "Calibrate the current model for conformal prediction on labelled rows it was not trained on (labels as for grove_train, never null), and make the calibrated model current. Afterwards each prediction has a set of classes that holds the true class with probability at least 1-alpha (regression: an interval), on rows like the calibration rows. " +
+			"alpha default 0.1. mode \"class\" (default) keeps the promise for every class, which a rare class needs; \"marginal\" only on average, and can miss a rare class almost always. The model hash changes; its scores do not. Keep test rows apart from these.",
+		"inputSchema": obj(map[string]any{"features": rows(), "labels": arr(num()), "alpha": num(), "mode": str(), "save": str()}, "features", "labels"),
+	},
+	{
+		"name": "grove_coverage",
+		"description": "Check the current model's conformal calibration on labelled rows used for neither training nor calibration: coverage overall and per true class against 1-alpha, set sizes, and per class how many rows had that class alone and how many of those were right. " +
+			"Coverage promises the true class is in the set, not that a one-class set is right.",
+		"inputSchema": obj(map[string]any{"features": rows(), "labels": arr(num())}, "features", "labels"),
 	},
 }
 

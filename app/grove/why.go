@@ -52,6 +52,7 @@ func info(args []string) error {
 	} else {
 		fmt.Println("trained:   no provenance (saved by an older grove; retrain to record it)")
 	}
+	printCalibration(m)
 	imp := m.Importance()
 	fmt.Printf("%-28s %12s %12s %8s %8s %12s\n", "feature", "train min", "train max", "seen", "missing", "gain")
 	for f := 0; f < m.NumFeature; f++ {
@@ -127,6 +128,7 @@ func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel st
 		class = m.ClassOf(p)
 		fmt.Printf("%s: predicted %s, P = %.4f\n", label, className(m, class), p[class])
 	}
+	whySet(m, x)
 
 	switch a, err := m.Assess(x); {
 	case err != nil:
@@ -207,6 +209,35 @@ func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel st
 		fmt.Println("  none: no single-feature change flips this row")
 	}
 	return nil
+}
+
+// whySet prints the row's conformal set (or interval) when the model is
+// calibrated.
+func whySet(m *grove.Model, x []float64) {
+	c := m.Conformal
+	if c == nil {
+		return
+	}
+	level := pct(1 - c.Alpha)
+	if m.Objective == grove.Regression {
+		lo, hi, err := m.PredictInterval(x)
+		if err == nil {
+			fmt.Printf("interval at %s: [%s, %s]\n", level, fmtNum(lo), fmtNum(hi))
+		}
+		return
+	}
+	set, err := m.PredictSet(x)
+	if err != nil {
+		return
+	}
+	switch len(set) {
+	case 0:
+		fmt.Printf("set at %s: {}; no class is plausible at this level: the row is unlike the calibration rows\n", level)
+	case 1:
+		fmt.Printf("set at %s: %s\n", level, fmtSet(m, set))
+	default:
+		fmt.Printf("set at %s: %s; the model cannot tell these apart at this level\n", level, fmtSet(m, set))
+	}
 }
 
 // ---- sweep -----------------------------------------------------------------

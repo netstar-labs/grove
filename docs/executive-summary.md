@@ -41,8 +41,13 @@ changed it.
 - **Threshold setting you can defend.** The exact best cut for f1, cost or a
   precision floor on held-out rows, the counts at it, a calibration table, and
   a warning when the "held-out" rows are training rows.
-- All of it from the CLI (`why`, `sweep`, `tune`, `info`), over HTTP, and to AI
-  agents over MCP.
+- **Error rates with a guarantee.** Conformal prediction turns each verdict into
+  a set of plausible classes that holds the true class at a promised rate (90%,
+  99%), for each class separately, with no assumption about the model. For
+  triage, this means: clear the rows whose set is "legit" alone, and review the
+  rest, knowing at least the promised share of phish lands in review.
+- All of it from the CLI (`why`, `sweep`, `tune`, `calibrate`, `coverage`,
+  `info`), over HTTP, and to AI agents over MCP.
 - Reproducibility — a seeded fit is bit-for-bit repeatable.
 
 **What it is not.** Not a distributed trainer, not a GPU engine, not a kitchen
@@ -50,5 +55,6 @@ sink of objectives and callbacks. For billions of rows or leaderboard-chasing
 accuracy, use the C++ giants. For a few dozen features scored inline with no
 dependencies, grove is the right-sized tool. Its explanations are a fast path
 attribution, not Shapley values, and its "what would flip it" searches one
-feature at a time, not combinations; see [why.md](why.md) for each tool's
-exactness and limits.
+feature at a time, not combinations. The conformal promise holds only for data
+like the calibration rows; when the feed drifts, recalibrate. See
+[why.md](why.md) for each tool's exactness and limits.

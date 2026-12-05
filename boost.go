@@ -2,6 +2,7 @@ package grove
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"math/rand"
 )
@@ -33,8 +34,8 @@ func Fit(X [][]float64, y []float64, p Params) (*Model, error) {
 	case Multiclass:
 		k = p.NumClass
 		for _, yi := range y {
-			if yi < 0 || int(yi) >= k {
-				return nil, errors.New("grove: label out of range for NumClass")
+			if !classIndex(yi, k) {
+				return nil, fmt.Errorf("grove: label %g is not a class index in [0,%d)", yi, k)
 			}
 		}
 	case Binary:

@@ -59,8 +59,8 @@ func FuzzLoadName(f *testing.F) {
 	})
 }
 
-// FuzzWhyBody feeds arbitrary bodies to /why, /sweep, /tune and /predict
-// against a trained model. Never panic, and never a 500: every reply must
+// FuzzWhyBody feeds arbitrary bodies to /why, /sweep, /tune, /predict,
+// /calibrate and /coverage against a trained, calibrated model. Never panic, and never a 500: every reply must
 // encode, so a NaN or infinity that escaped Num would show up here.
 func FuzzWhyBody(f *testing.F) {
 	f.Add(uint8(0), []byte(`{"features":[[1,null,3],[1e308,-1e308,0]],"cut":0.2}`))
@@ -69,6 +69,9 @@ func FuzzWhyBody(f *testing.F) {
 	f.Add(uint8(2), []byte(`{"features":[[1,2,3],[3,2,1]],"labels":[0,1],"metric":"cost","fp_cost":3}`))
 	f.Add(uint8(3), []byte(`{"features":[[null,null,null]],"assess":true}`))
 	f.Add(uint8(0), []byte(`{"features":[[]]}`))
+	f.Add(uint8(3), []byte(`{"features":[[1,2,3],[null,1,1]],"set":true}`))
+	f.Add(uint8(4), []byte(`{"features":[[1,2,3],[3,2,1],[2,2,2]],"labels":[0,1,1],"alpha":0.3,"mode":"marginal"}`))
+	f.Add(uint8(5), []byte(`{"features":[[1,2,3],[3,2,1]],"labels":[0,1]}`))
 	s := New(f.TempDir())
 	X, y := trainData(300)
 	for i := range y {
@@ -77,8 +80,11 @@ func FuzzWhyBody(f *testing.F) {
 	if _, err := s.Train(TrainRequest{Params: grove.Params{Objective: grove.Binary, Rounds: 10, MaxDepth: 3}, Features: X, Labels: y, FeatureNames: []string{"a", "b", "c"}}); err != nil {
 		f.Fatal(err)
 	}
+	if _, err := s.Calibrate(CalibrateRequest{Features: X[:100], Labels: y[:100]}); err != nil {
+		f.Fatal(err)
+	}
 	h := s.Handler()
-	paths := []string{"/why", "/sweep", "/tune", "/predict"}
+	paths := []string{"/why", "/sweep", "/tune", "/predict", "/calibrate", "/coverage"}
 	f.Fuzz(func(t *testing.T, which uint8, body []byte) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, paths[int(which)%len(paths)], bytes.NewReader(body)))

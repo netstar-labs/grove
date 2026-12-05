@@ -252,6 +252,12 @@ type WhyRow struct {
 	Issues        []IssueOut   `json:"issues,omitempty"`
 	Explanation   *Explanation `json:"explanation,omitempty"`
 	Flips         []FlipOut    `json:"flips,omitempty"` // nearest first; only features with a move
+	// With a calibrated model: the conformal set (class indices; [] when no
+	// class is plausible at the calibrated level) and its labels, or for
+	// Regression the interval [lo, hi].
+	Set       *[]int   `json:"set,omitempty"`
+	SetLabels []string `json:"set_labels,omitempty"`
+	Interval  *[2]Num  `json:"interval,omitempty"`
 }
 
 // IssueOut is one reason a row is not determined.
@@ -350,6 +356,21 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 			r.Probabilities = m.Predict(x)
 			class = decide(m, x, r.Probabilities, margin)
 			r.Class, r.Label = &class, label(m, class)
+		}
+		if m.Conformal != nil {
+			if m.Objective == grove.Regression {
+				iv, err := intervalOf(m, x)
+				if err != nil {
+					return WhyResponse{}, err
+				}
+				r.Interval = &iv
+			} else {
+				set, names, err := setOf(m, x)
+				if err != nil {
+					return WhyResponse{}, err
+				}
+				r.Set, r.SetLabels = &set, names
+			}
 		}
 
 		if a, err := m.Assess(x); err != nil {
@@ -593,11 +614,8 @@ func (s *Server) Tune(req TuneRequest) (TuneResponse, error) {
 	if m.Objective != grove.Binary {
 		return TuneResponse{}, badInput("tune needs a binary model, the current one is %s", m.Objective)
 	}
-	if err := checkRows(m, req.Features); err != nil {
+	if err := checkLabelled(m, req.Features, req.Labels); err != nil {
 		return TuneResponse{}, err
-	}
-	if len(req.Labels) != len(req.Features) {
-		return TuneResponse{}, badInput("%d labels for %d rows", len(req.Labels), len(req.Features))
 	}
 	n := len(req.Features)
 	raw, prob, y := make([]float64, n), make([]float64, n), make([]int, n)
@@ -630,11 +648,7 @@ func (s *Server) Tune(req TuneRequest) (TuneResponse, error) {
 	}
 
 	resp := TuneResponse{AtHalf: confusionOut(grove.ConfusionAt(raw, y, 0)), Brier: brier}
-	if o, err := m.Overlap(req.Features, req.Labels); err != nil {
-		resp.OverlapNote = err.Error()
-	} else {
-		resp.Overlap = &OverlapOut{SameData: o.SameData, Rows: o.Rows, Sampled: o.Sampled, Found: o.Found, Exact: o.Exact, Fraction: o.Fraction()}
-	}
+	resp.Overlap, resp.OverlapNote = overlapOut(m, req.Features, req.Labels)
 	resp.Best = CutOut{Metric: mt.Kind, Cut: best.Cut, Margin: best.Margin, MarginLo: Num(best.MarginLo), MarginHi: Num(best.MarginHi),
 		CutExact: cutExact(best), Value: best.Value, Ties: best.Ties, Confusion: confusionOut(best.Confusion)}
 	for _, b := range cal {

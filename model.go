@@ -37,6 +37,10 @@ type Model struct {
 	// sample of row hashes for overlap checks, and the parameters. Nil in
 	// models saved before it existed.
 	Provenance *Provenance `json:"provenance,omitempty"`
+	// Conformal is a conformal calibration from Calibrate, which turns
+	// predictions into sets (or intervals) with a coverage guarantee. Nil
+	// until the model is calibrated.
+	Conformal *Conformal `json:"conformal,omitempty"`
 	// Hash is the SHA-256 of the model's compact JSON with Hash itself empty,
 	// written by Save and checked by Load. Empty in models never saved by a
 	// version that sets it.
@@ -333,6 +337,11 @@ func (m *Model) validate() error {
 	if m.NumClass < 1 {
 		return fmt.Errorf("grove: num_class %d < 1", m.NumClass)
 	}
+	// as Fit makes them: one score for Binary and Regression, two or more for
+	// Multiclass (a one-class multiclass model would be scored as Binary)
+	if (m.Objective == Multiclass) != (m.NumClass >= 2) {
+		return fmt.Errorf("grove: %s model with num_class %d", m.Objective, m.NumClass)
+	}
 	if len(m.Base) != m.NumClass {
 		return fmt.Errorf("grove: base has %d scores, want num_class %d", len(m.Base), m.NumClass)
 	}
@@ -341,6 +350,9 @@ func (m *Model) validate() error {
 	}
 	if m.Ranges != nil && len(m.Ranges) != m.NumFeature {
 		return fmt.Errorf("grove: ranges has %d entries, want num_feature %d", len(m.Ranges), m.NumFeature)
+	}
+	if err := m.validateConformal(); err != nil {
+		return err
 	}
 	for r, round := range m.Rounds {
 		if len(round) != m.NumClass {

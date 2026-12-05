@@ -162,24 +162,48 @@ curl -s localhost:8080/tune -d '{"features":[...held-out rows...],"labels":[...]
 
 # then decide at the tuned cut, exactly
 curl -s localhost:8080/why -d '{"features":[[50,null]],"margin":0.2323055764813753}'
+
+# conformal sets: calibrate on held-out rows (not training, not test), check on others
+curl -s localhost:8080/calibrate -d '{"features":[...calibration rows...],"labels":[...],"alpha":0.1}'
+# → {"calibration":{"alpha":0.1,"mode":"class","rows":1500,"data_hash":"d013...",
+#      "thresholds":[{"n":1362,"q":0.0493},{"n":138,"q":0.9835}]},
+#    "min_rows":9,"hash":"7d01...","previous_hash":"0f8c...","overlap":{...}}
+curl -s localhost:8080/coverage -d '{"features":[...test rows...],"labels":[...]}'
+# → {"alpha":0.1,"mode":"class","rows":1500,"covered":1362,"coverage":0.908,
+#    "per_class":[{"label":"benign","rows":1378,"coverage":0.9049,"alone":199,"right":192,...},
+#                 {"label":"bad","rows":122,"coverage":0.9426,"alone":226,"right":95,...}],
+#    "empty":0,"single":425,"multi":1075,"mean_size":1.7167,"calibration_rows":false,...}
+curl -s localhost:8080/predict -d '{"features":[[50,30],[700,3]],"set":true}'
+# → {..., "probabilities":[[0.9801],[0.0210]], "sets":[[1],[0,1]], "set_labels":[["bad"],["benign","bad"]]}
 ```
 
 `margin` is the binary decision threshold on the log-odds; `cut` is the same as
 a probability in (0,1) (give one, not both; neither, or `cut` 0, means 0.5).
 Pass `tune`'s `margin` rather than its rounded `cut`; `best.cut_exact` says
 whether the cut would do. Pin the model's `hash` next to any cut you keep: a
-retrained model needs a new one.
+retrained model needs a new one. `/calibrate` changes the hash but not the
+scores. In the reply above, "bad" is in a row's set whenever P(bad) is at least
+1 − 0.9835 = 0.0165: the 3% label noise puts some "bad" labels on benign-looking
+rows, and covering 90% of the bad labels means reaching down for them. So a row
+at P(bad) = 0.021 gets both classes, and only 95 of the 226 rows with "bad"
+alone were bad. Conformal sets promise coverage, not one-class verdicts. `mode`
+defaults to `class`, which keeps the promise for each class
+([why.md](why.md#conformal-sets-which-classes-are-plausible-at-a-promised-rate)
+explains why marginal is wrong for a rare class, and how to read a set).
 
 `/why` sweeps every feature of every row, which costs far more than scoring
 (tens of milliseconds a row on a large model), so a request takes at most
 10000 / features rows. For many rows, use `/predict` with `assess`.
 
 Endpoints: `POST /train`, `POST /predict`, `POST /why`, `POST /sweep`,
-`POST /tune`, `POST /save?name=`, `POST /load?name=`, `GET /model`. Model names
+`POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /save?name=`,
+`POST /load?name=`, `GET /model`. Model names
 must be plain base names (no path separators). A request that must change is a
 400 (with the reason); `/load` of a missing name is a 404; no model loaded is a
 409, as is `/predict` with `assess` on a model saved before grove recorded
-ranges. A failed `/train` leaves the current model in place. A model saved
+ranges, and `/predict` with `set` or `/coverage` before `/calibrate`. A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)
+leaves the current model in place; if only the save to disk fails, the new
+model is current and the error says so. A model saved
 before the why tools still answers `/why` (listing what it cannot do in
 `notes`), `/sweep` and `/tune` (with `overlap_note` instead of `overlap`).
 
@@ -191,7 +215,7 @@ grove mcp -dir models
 
 Newline-delimited JSON-RPC 2.0 on stdin/stdout, tools: `grove_train`,
 `grove_predict`, `grove_save`, `grove_load`, `grove_model_info`, `grove_why`,
-`grove_sweep`, `grove_tune`. Arguments mirror the HTTP request bodies; results
+`grove_sweep`, `grove_tune`, `grove_calibrate`, `grove_coverage`. Arguments mirror the HTTP request bodies; results
 come back as a JSON text content block, and an error as a tool result with
 `isError` set.
 

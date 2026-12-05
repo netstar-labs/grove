@@ -38,13 +38,21 @@ res, _ := grove.TuneCut(raw, y, grove.Metric{Kind: "f1"}) // exact best Binary c
 bins, brier, _ := grove.Calibration(prob, y, 10)
 o, _   := m.Overlap(X, y)           // is this labelled set the training data, or how much of it is?
 sum, _ := m.Sum()                   // content hash
+
+// conformal sets: calibrate on held-out labelled rows, then sets hold the true class >= 1-alpha of the time
+m.Conformal, _ = m.Calibrate(Xcal, ycal, 0.1, grove.ConformalByClass) // ConformalMarginal: only on average
+set, _ := m.PredictSet(x)           // []int classes; empty = none plausible
+lo, hi, _ := m.PredictInterval(x)   // Regression: prediction ± calibrated half-width
+cov, _ := m.Coverage(Xtest, ytest)  // coverage overall and per class, set sizes, singletons
 ```
 
 `margin` is the Binary decision threshold on the raw score (class 1 when
 raw >= margin); 0 is P(class 1) >= 0.5, what `PredictClass` uses, and
 `grove.Margin(cut)` converts a probability cut. The CLI (`why`, `sweep`,
-`tune`, `info`) and the connectors (`/why`, `/sweep`, `/tune`, `/model`, and
-the MCP tools) expose the same tools.
+`tune`, `info`, `calibrate`, `coverage`) and the connectors (`/why`, `/sweep`,
+`/tune`, `/calibrate`, `/coverage`, `/model`, and the MCP tools) expose the
+same tools. Use class mode for imbalanced data: marginal can leave a rare class
+out of its own set almost always ([why.md](why.md#per-class-not-on-average)).
 
 ### Params
 
@@ -69,7 +77,9 @@ grove.Params{Objective: grove.Binary})` is valid.
 
 `Fit` refuses, with an error, a NaN or infinite `LearningRate`, `Lambda`,
 `Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a Regression label
-that is NaN or infinite; and a fit whose scores overflow (finite labels near
+that is NaN or infinite; a Multiclass label that is not a whole number in
+`[0, NumClass)` (NaN, 1.5 and 1e300 included; earlier versions truncated a
+fractional label); and a fit whose scores overflow (finite labels near
 ±1e308; rescale them). A model it returns is always finite, so it can be saved
 and served.
 
@@ -107,11 +117,26 @@ grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -mar
 grove tune -model model.json -in heldout.csv -target type [-metric f1] \
     [-fp-cost 1 -fn-cost 1] [-min-precision 0.95]
 
+# calibrate — conformal calibration on held-out labelled rows, stored in the
+# model (-out, default: overwrite -model); prints each class's threshold
+grove calibrate -model model.json -in calib.csv -target type [-alpha 0.1] [-mode class|marginal] [-out m2.json]
+
+# coverage — check the calibration on rows used for neither training nor
+# calibration: coverage per class against 1-alpha, set sizes, singletons
+grove coverage -model model.json -in test.csv -target type
+
 grove version
 ```
 
-`eval` and `tune` print an in-sample warning when the rows they score are, or
-partly are, the training rows. `predict -assess` adds a `status` column.
+`eval`, `tune` and `calibrate` print an in-sample warning when the rows they
+score are, or partly are, the training rows; `coverage` also warns when its
+rows are the calibration rows. `predict -assess` adds a `status` column, and
+`predict -set` a `set` column (`{legit}`, `{legit|phish}`, `{}` for empty) on a
+calibrated model. `why` and `info` show the set and the calibration. The CLI
+calibrates classifiers; calibrate a Regression model through the library or the
+connectors. On a Regression model (saved by the library or a connector),
+`predict` prints the value with an empty probability, and `-set` the interval
+`[lo, hi]`.
 
 ### train flags
 
@@ -125,9 +150,9 @@ partly are, the training rows. `predict -assess` adds a `status` column.
 | `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction / RNG seed |
 | `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off) / hold-out fraction |
 
-`predict`, `eval`, `why`, `sweep` and `tune` align input columns to the model's
+`predict`, `eval`, `why`, `sweep`, `tune`, `calibrate` and `coverage` align input columns to the model's
 stored feature names by name, so column order in the input need not match
-training. `train`, `predict`, `eval` and `tune` refuse empty or non-numeric
+training. `train`, `predict`, `eval`, `tune`, `calibrate` and `coverage` refuse empty or non-numeric
 cells; `why` and `sweep` read an empty cell as a missing value.
 
 ## Model format
@@ -145,6 +170,7 @@ Models trained by this version also carry:
 | node `ml` | missing values reached this node in training, so its `dl` direction was learned | `Assess` |
 | `ranges` | per feature: training `lo`, `hi`, `seen`, `missing` | `Assess`, `Flips`, `info` |
 | `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params` | `Overlap`, `info` |
+| `conformal` | `alpha`, `mode`, `thresholds` (`n`, `q`, `all`), calibration `rows` and `data_hash`; only after `Calibrate` | `PredictSet`, `PredictInterval`, `Coverage`, `info` |
 | `hash` | SHA-256 of the compact JSON with `hash` empty; written by `Save`, checked by `Load` | `Load`, `info` |
 
 All of them are optional: an older model loads and predicts as before, and the
@@ -168,13 +194,15 @@ HTTP endpoints (the unix socket serves the same mux):
 | Method + path | Body / query | Returns |
 |---|---|---|
 | `POST /train` | `{params, features, labels, feature_names?, classes?, save?}` | model summary, importance, hash |
-| `POST /predict` | `{features:[[...]], assess?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row |
-| `POST /why` | `{features:[[...]], margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation`, `flips`; `notes` for any part an older model cannot do |
+| `POST /predict` | `{features:[[...]], assess?, set?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row; with `set`, `sets` + `set_labels` (regression: `intervals`) |
+| `POST /why` | `{features:[[...]], margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation`, `flips`, and on a calibrated model `set` + `set_labels` (regression: `interval`); `notes` for any part an older model cannot do |
 | `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |
 | `POST /tune` | `{features, labels, metric?, fp_cost?, fn_cost?, min_precision?, bins?}` | `best` cut and exact `margin`, counts, `at_half`, `calibration`, `brier`, `overlap` (or `overlap_note` for an older model) |
+| `POST /calibrate` | `{features, labels, alpha? (0.1), mode? ("class" \| "marginal"), save?}` | the `calibration`, `min_rows`, the new `hash` and `previous_hash`, `overlap`; the calibrated model becomes current |
+| `POST /coverage` | `{features, labels}` | `coverage` overall and `per_class` (with `alone` / `right` singletons), `empty` / `single` / `multi`, `mean_size`, `calibration_rows`, `overlap` |
 | `POST /save?name=` | — | `{saved}` |
 | `POST /load?name=` | — | model metadata (reloads from disk) |
-| `GET /model` | — | current model metadata: also `hash`, `ranges`, `provenance` |
+| `GET /model` | — | current model metadata: also `hash`, `ranges`, `provenance`, `conformal` |
 
 `params` mirrors the `Params` struct (fields by name, e.g. `MaxDepth`; an
 unknown field is ignored). Model names must be plain base names — no path
@@ -189,15 +217,18 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 | 400 | the request must change: bad JSON, a short row, a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a fit that cannot be trained |
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |
-| 409 | no model is loaded; or `/predict` with `assess` on a model saved before grove recorded ranges (retry without `assess`) |
+| 409 | no model is loaded; `/predict` with `assess` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |
 | 500 | a reply that cannot be encoded; a bug, never a 200 with an empty body |
 
 A model saved before the why tools still works with `/why` (its `notes` say
 what it cannot do), `/sweep` and `/tune` (an `overlap_note` instead of
-`overlap`). A failed `/train` leaves the current model in place. See
+`overlap`). A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)
+leaves the current model in place; if only the save to disk fails, the new
+model is current and the error says so. See
 [why.md](why.md) for what each why tool answers. MCP exposes the same operations
 as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
-`grove_model_info` / `grove_why` / `grove_sweep` / `grove_tune`.
+`grove_model_info` / `grove_why` / `grove_sweep` / `grove_tune` /
+`grove_calibrate` / `grove_coverage`.
 
 ## Building
 
