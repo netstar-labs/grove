@@ -75,5 +75,13 @@ func FuzzLoadPredict(f *testing.F) {
 		m.Predict(x)
 		m.Importance()
 		m.PredictClass(nil) // short vector must be handled, not crash
+		// the explanation tools read the same trees and must be as safe
+		m.Assess(x)
+		m.Explain(x, 0)
+		if m.NumFeature > 0 && m.NumFeature <= 64 {
+			m.Sweep(x, 0, 0)
+			m.Flips(x, 0)
+		}
+		m.Sum()
 	})
 }

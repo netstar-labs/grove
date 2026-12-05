@@ -177,6 +177,8 @@ func Fit(X [][]float64, y []float64, p Params) (*Model, error) {
 	if p.EarlyStop > 0 && bestRound >= 0 && bestRound+1 < len(m.Rounds) {
 		m.Rounds = m.Rounds[:bestRound+1]
 	}
+	m.Ranges = newRanges(X, trainIdx, d)
+	m.Provenance = newProvenance(X, y, len(trainIdx), p)
 	return m, nil
 }
 

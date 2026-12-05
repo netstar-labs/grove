@@ -1,0 +1,149 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// capture runs fn with stdout redirected and returns what it printed.
+func capture(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	ferr := fn()
+	w.Close()
+	os.Stdout = old
+	return <-done, ferr
+}
+
+// whyFixture writes a training CSV, a held-out CSV and a review CSV, and
+// trains a model on the first.
+func whyFixture(t *testing.T) (dir, model string) {
+	t.Helper()
+	dir = t.TempDir()
+	rng := rand.New(rand.NewSource(9))
+	write := func(name string, n int) {
+		var b strings.Builder
+		b.WriteString("source,age,ips,noise,label\n")
+		for i := 0; i < n; i++ {
+			age, ips := rng.Intn(1000), rng.Intn(50)
+			lbl := "benign"
+			if (age < 100 && ips > 20) || rng.Float64() < 0.03 {
+				lbl = "bad"
+			}
+			fmt.Fprintf(&b, "%s%d,%d,%d,%.3f,%s\n", name, i, age, ips, rng.Float64(), lbl)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".csv"), []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("train", 2000)
+	write("held", 800)
+	review := "source,age,ips,noise,label\nfast,10,40,0.5,bad\nfar,5000,40,0.5,benign\ngap,10,,0.5,bad\n"
+	if err := os.WriteFile(filepath.Join(dir, "review.csv"), []byte(review), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	model = filepath.Join(dir, "m.json")
+	if _, err := capture(t, func() error {
+		return train([]string{"-in", filepath.Join(dir, "train.csv"), "-target", "label", "-ignore", "source", "-out", model, "-rounds", "40", "-depth", "4"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return dir, model
+}
+
+func TestWhyCommands(t *testing.T) {
+	dir, model := whyFixture(t)
+	review := filepath.Join(dir, "review.csv")
+	cases := []struct {
+		name string
+		run  func() error
+		want []string
+	}{
+		{"info", func() error { return info([]string{"-model", model}) },
+			[]string{"(verified)", "trained:   2000 rows", "early stop off", "age"}},
+		{"why", func() error { return why([]string{"-model", model, "-in", review}) },
+			[]string{"row 1 (fast): predicted bad", "status: determined",
+				"row 2 (far)", "status: outsideScope", "age = 5000: above training maximum",
+				"row 3 (gap)", "status: unresolved", "ips = missing", "nearest flips"}},
+		{"why one row", func() error { return why([]string{"-model", model, "-in", review, "-source", "fast", "-cut", "0.9"}) },
+			[]string{"cut 0.9", "log-odds of benign"}},
+		{"why with a margin", func() error { return why([]string{"-model", model, "-in", review, "-row", "3", "-margin", "0"}) },
+			[]string{"cut at log-odds 0", "status: unresolved"}},
+		{"sweep", func() error {
+			return sweep([]string{"-model", model, "-in", review, "-row", "1", "-feature", "ips"})
+		}, []string{"ips for row 1 (value 40)", "training range [0, 49]", "<- this row", "* class changes", "missing"}},
+		{"tune held-out", func() error {
+			return tune([]string{"-model", model, "-in", filepath.Join(dir, "held.csv"), "-target", "label"})
+		}, []string{"in-sample check: no training rows found", "best cut for f1", "at 0.5, for comparison", "calibration (Brier"}},
+		{"tune on training rows", func() error {
+			return tune([]string{"-model", model, "-in", filepath.Join(dir, "train.csv"), "-target", "label", "-metric", "cost", "-fp-cost", "5"})
+		}, []string{"WARNING: these are exactly the training rows", "best cut for cost"}},
+		{"eval warns", func() error {
+			return eval([]string{"-model", model, "-in", filepath.Join(dir, "train.csv"), "-target", "label"})
+		}, []string{"WARNING: these are exactly the training rows", "accuracy:"}},
+		{"predict -assess", func() error {
+			return predict([]string{"-model", model, "-in", filepath.Join(dir, "held.csv"), "-assess"})
+		}, []string{"source,predicted,probability,status", ",determined"}},
+	}
+	for _, c := range cases {
+		out, err := capture(t, c.run)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", c.name, err, out)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s: output lacks %q:\n%s", c.name, w, out)
+			}
+		}
+	}
+}
+
+func TestWhyCommandErrors(t *testing.T) {
+	dir, model := whyFixture(t)
+	review := filepath.Join(dir, "review.csv")
+	bad := []struct {
+		name string
+		run  func() error
+		want string
+	}{
+		{"row and source", func() error { return why([]string{"-model", model, "-in", review, "-row", "1", "-source", "fast"}) }, "not both"},
+		{"row out of range", func() error { return why([]string{"-model", model, "-in", review, "-row", "9"}) }, "out of range"},
+		{"unknown source", func() error { return why([]string{"-model", model, "-in", review, "-source", "nope"}) }, "no row has source"},
+		{"sweep needs one row", func() error { return sweep([]string{"-model", model, "-in", review, "-feature", "ips"}) }, "exactly one row"},
+		{"sweep unknown feature", func() error { return sweep([]string{"-model", model, "-in", review, "-row", "1", "-feature", "zz"}) }, "no feature"},
+		{"bad cut", func() error { return why([]string{"-model", model, "-in", review, "-cut", "1.5"}) }, "not in (0,1)"},
+		{"bad margin", func() error { return why([]string{"-model", model, "-in", review, "-margin", "NaN"}) }, "not a number"},
+		{"tune unknown label", func() error { return tune([]string{"-model", model, "-in", review, "-target", "source"}) }, "not one of the model's classes"},
+	}
+	for _, c := range bad {
+		_, err := capture(t, c.run)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err %v, want %q", c.name, err, c.want)
+		}
+	}
+	// a model file edited by hand fails its hash check
+	b, _ := os.ReadFile(model)
+	edited := strings.Replace(string(b), `"learning_rate": 0.1`, `"learning_rate": 0.2`, 1)
+	if edited == string(b) {
+		t.Fatal("fixture: learning_rate not found to edit")
+	}
+	os.WriteFile(model, []byte(edited), 0o644)
+	if _, err := capture(t, func() error { return info([]string{"-model", model}) }); err == nil || !strings.Contains(err.Error(), "hash mismatch") {
+		t.Errorf("edited model: err %v, want a hash mismatch", err)
+	}
+}

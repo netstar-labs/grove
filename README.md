@@ -28,6 +28,8 @@ host, no Python, no native library.
   finding, the boosting loop, the model format, trade-offs).
 - **Operations** — [docs/userguide.md](docs/userguide.md) (library API, CLI
   flags, CSV/model formats).
+- **Why this prediction** — [docs/why.md](docs/why.md) (assess, explain, sweep,
+  flips, tune: what each answers, how exact it is, and its limits).
 - **Examples** — [example/README.md](example/README.md) (runnable programs).
 - **How-to** — [docs/howto.md](docs/howto.md) (step-by-step: library, CLI, and the HTTP/unix/MCP connectors).
 
@@ -38,12 +40,19 @@ m, _ := grove.Fit(X, y, grove.Params{Objective: grove.Binary, Rounds: 120, MaxDe
 p := m.Predict(x)          // []float64 probabilities
 c := m.PredictClass(x)     // argmax class
 imp := m.Importance()      // per-feature total split gain
+a, _ := m.Assess(x)        // can the model speak to x? determined / unresolved / outsideScope
+e, _ := m.Explain(x, 0)    // which features moved this score, and by how much
+fl, _ := m.Flips(x, 0)     // the smallest single-feature change that flips the class
 ```
 
 ```sh
 grove train   -in data.csv -target type -out model.json
 grove predict -model model.json -in data.csv
 grove eval    -model model.json -in data.csv -target type
+grove why     -model model.json -in rows.csv -row 3      # why this verdict, and what flips it
+grove sweep   -model model.json -in rows.csv -row 3 -feature x
+grove tune    -model model.json -in heldout.csv -target type
+grove info    -model model.json                          # hash, provenance, training ranges
 ```
 
 ## Layout
@@ -54,8 +63,11 @@ grove eval    -model model.json -in data.csv -target type
 | [`bins.go`](bins.go) | quantile feature binning (the histogram substrate) |
 | [`tree.go`](tree.go) | regression tree: node/tree types, histogram split finding, growth |
 | [`boost.go`](boost.go) | the boosting loop (`Fit`), base scores, logistic/softmax/regression gradients, early stopping |
-| [`model.go`](model.go) | `Model`: `Predict`/`PredictClass`/`PredictValue`, batch, `Importance`, versioned JSON save/load |
-| [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`serve`/`mcp` |
+| [`model.go`](model.go) | `Model`: `Predict`/`PredictClass`/`PredictValue`, batch, `Importance`, versioned JSON save/load with a content hash |
+| [`why.go`](why.go) | per-input "why": `Assess`, `Explain`, `Sweep`, `Flips` ([docs/why.md](docs/why.md)) |
+| [`tune.go`](tune.go) | labelled-set checks: `TuneCut`, `ConfusionAt`, `Calibration` |
+| [`provenance.go`](provenance.go) | training fingerprint, feature ranges, `Overlap` (in-sample check) |
+| [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`info`/`why`/`sweep`/`tune`/`serve`/`mcp` |
 | [`pkg/serve/`](pkg/serve) | HTTP + unix-socket connector: train/predict/save/load/model |
 | [`pkg/mcp/`](pkg/mcp) | MCP stdio connector (same core) for AI agents |
 | [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip) |

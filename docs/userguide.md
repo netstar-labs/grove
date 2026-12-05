@@ -18,9 +18,30 @@ class := m.PredictClass(x)  // int argmax (classification)
 val   := m.PredictValue(x)  // float64 raw target (Regression)
 imp   := m.Importance()     // []float64 per-feature total split gain
 
-m.Save(w)                   // JSON
+m.Save(w)                   // JSON, with a content hash that Load verifies
 m2, _ := grove.Load(r)
 ```
+
+### Why this prediction
+
+These answer "why" for one input and "how good" for a labelled set. Each is
+explained, with its exactness and limits, in [why.md](why.md).
+
+```go
+a, _   := m.Assess(x)               // Determined, Unresolved (missing where never learned) or OutsideScope (outside training range)
+p, a, _ := m.PredictChecked(x)      // Predict and Assess together
+e, _   := m.Explain(x, class)       // raw score = e.Bias + sum of e.Contribs[i].Delta
+s, _   := m.Sweep(x, f, margin)     // exact output along feature f, other features fixed
+fl, _  := m.Flips(x, margin)        // nearest single-feature change that changes the class, per feature
+res, _ := grove.TuneCut(raw, y, grove.Metric{Kind: "f1"}) // exact best Binary cut; res.Margin feeds Sweep/Flips
+bins, brier, _ := grove.Calibration(prob, y, 10)
+o, _   := m.Overlap(X, y)           // is this labelled set the training data, or how much of it is?
+sum, _ := m.Sum()                   // content hash
+```
+
+`margin` is the Binary decision threshold on the raw score (class 1 when
+raw >= margin); 0 is P(class 1) >= 0.5, what `PredictClass` uses, and
+`grove.Margin(cut)` converts a probability cut.
 
 ### Params
 
@@ -61,8 +82,27 @@ grove predict -model model.json -in data.csv
 # actual→predicted confusion, against a labelled column
 grove eval -model model.json -in data.csv -target type
 
+# info — content hash (verified), training provenance, per-feature training range and gain
+grove info -model model.json
+
+# why — per row: prediction, whether the model can speak to it, what drove it,
+# and the nearest single-feature change that flips it (empty cell = missing)
+grove why -model model.json -in rows.csv [-row N | -source S] [-cut 0.5 | -margin m] [-top 8]
+
+# sweep — the exact output along one feature for one row, every regime listed
+grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -margin m]
+
+# tune — exact best Binary cut on labelled rows (f1, youden, accuracy, cost,
+# precision), the counts at it and at 0.5, a calibration table, and an
+# in-sample warning when the rows overlap the training data
+grove tune -model model.json -in heldout.csv -target type [-metric f1] \
+    [-fp-cost 1 -fn-cost 1] [-min-precision 0.95]
+
 grove version
 ```
+
+`eval` and `tune` print an in-sample warning when the rows they score are, or
+partly are, the training rows. `predict -assess` adds a `status` column.
 
 ### train flags
 
@@ -76,8 +116,10 @@ grove version
 | `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction / RNG seed |
 | `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off) / hold-out fraction |
 
-`predict` and `eval` align input columns to the model's stored feature names by
-name, so column order in the input need not match training.
+`predict`, `eval`, `why`, `sweep` and `tune` align input columns to the model's
+stored feature names by name, so column order in the input need not match
+training. `train`, `predict`, `eval` and `tune` refuse empty or non-numeric
+cells; `why` and `sweep` read an empty cell as a missing value.
 
 ## Model format
 
@@ -85,6 +127,22 @@ A model is JSON: `version`, `objective`, `num_class`, `num_feature`, `base` (per
 scores), `learning_rate`, `rounds` (a list of rounds, each a list of trees; a
 tree is a flat `nodes` array), and optional `feature_names` / `classes`. It is
 inspectable and diffable — a retrain's changes show up in a `git diff`.
+
+Models trained by this version also carry:
+
+| Field | What it is | Used by |
+|---|---|---|
+| node `c` | the node's training cover (summed hessian, 6 significant digits) | `Explain` |
+| node `ml` | missing values reached this node in training, so its `dl` direction was learned | `Assess` |
+| `ranges` | per feature: training `lo`, `hi`, `seen`, `missing` | `Assess`, `Flips`, `info` |
+| `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params` | `Overlap`, `info` |
+| `hash` | SHA-256 of the compact JSON with `hash` empty; written by `Save`, checked by `Load` | `Load`, `info` |
+
+All of them are optional: an older model loads and predicts as before, and the
+tools that need a field return `ErrNoCover`, `ErrNoSchema` or `ErrNoProvenance`
+until it is retrained. They make a saved model roughly a third larger (27% to
+47% measured, more for deep trees). The format
+version stays 1, because older binaries ignore the fields and predict the same.
 
 ## Connectors (`serve` / `mcp`)
 
