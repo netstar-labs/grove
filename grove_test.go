@@ -383,6 +383,7 @@ func TestGainOverflowRefused(t *testing.T) {
 	if _, err := Fit(X, y, Params{Objective: Regression, Rounds: 2, MaxDepth: 2}); err == nil || !strings.Contains(err.Error(), "rescale the labels") {
 		t.Errorf("labels near 1e160: error %v", err)
 	}
+	// (FuzzFit's seed "80\xff\xff0" reaches the same through a weight of 1e300)
 	// just below the overflow, the model saves
 	y = []float64{0, 0, 0, 1e150, 1e150, 1e150}
 	m, err := Fit(X, y, Params{Objective: Regression, Rounds: 2, MaxDepth: 2})

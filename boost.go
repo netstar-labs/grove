@@ -13,7 +13,33 @@ import (
 // Unset Params fields take the defaults from Default. The fit is deterministic
 // for a given Seed.
 func Fit(X [][]float64, y []float64, p Params) (*Model, error) {
-	return fit(X, y, nil, p)
+	return fit(X, y, Options{Params: p})
+}
+
+// Options configures FitWith: the parameters, and what comes one value per
+// row, in the same order as X.
+type Options struct {
+	Params Params
+	// Groups names each row's group, as any int; the early-stopping hold-out
+	// then takes whole groups (see FitGrouped). Nil holds out rows at random.
+	Groups []int
+	// Weights says how much each row counts in the loss: a row with weight 2
+	// counts as two copies of it would. Each must be finite and not negative.
+	// A row with weight 0 grows nothing: it is left out of the base score, the
+	// trees and the feature ranges, though it still shapes the bin edges and
+	// can be held out, where it counts for nothing. Weights are not rescaled,
+	// so MinChildWeight and Lambda see their scale: weights that average about
+	// 1 keep the defaults meaningful. Nil weighs every row 1.
+	Weights []float64
+}
+
+// FitWith is Fit with per-row options: groups for the early-stopping hold-out
+// and row weights. Zero Options other than Params give the same model as
+// Fit. The model records that it was weighted (Provenance.Weighted) and how
+// many training rows weighed 0, not the weights, so refitting from the saved
+// Params alone trains unweighted.
+func FitWith(X [][]float64, y []float64, o Options) (*Model, error) {
+	return fit(X, y, o)
 }
 
 // FitGrouped is Fit for rows that come in groups, such as a customer's orders
@@ -30,10 +56,11 @@ func FitGrouped(X [][]float64, y []float64, groups []int, p Params) (*Model, err
 	if groups == nil {
 		return nil, errors.New("grove: FitGrouped needs groups")
 	}
-	return fit(X, y, groups, p)
+	return fit(X, y, Options{Params: p, Groups: groups})
 }
 
-func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
+func fit(X [][]float64, y []float64, o Options) (*Model, error) {
+	p, groups, w := o.Params, o.Groups, o.Weights
 	if err := p.fill(); err != nil {
 		return nil, err
 	}
@@ -88,6 +115,16 @@ func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
 			return nil, errors.New("grove: groups need at least two distinct groups")
 		}
 	}
+	if w != nil {
+		if len(w) != n {
+			return nil, fmt.Errorf("grove: %d weights for %d rows", len(w), n)
+		}
+		for i, wi := range w {
+			if !(wi >= 0) || math.IsInf(wi, 1) { // !(>=) catches NaN
+				return nil, fmt.Errorf("grove: weight %d is %g; weights must be finite and not negative", i, wi)
+			}
+		}
+	}
 
 	// optional train/validation split for early stopping. Val rows never enter a
 	// tree and don't shape the base score; their running score is kept only to
@@ -108,12 +145,26 @@ func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
 			valIdx, trainIdx = trainIdx[:nv], trainIdx[nv:]
 		}
 	}
+	// a row with weight 0 grows nothing; growIdx is the training rows that do
+	growIdx := trainIdx
+	if w != nil {
+		growIdx = slices.DeleteFunc(slices.Clone(trainIdx), func(i int) bool { return w[i] == 0 })
+		if len(growIdx) == 0 {
+			return nil, errors.New("grove: every training row has weight 0")
+		}
+		if sumIdx(w, growIdx) > math.MaxFloat64 {
+			return nil, errors.New("grove: the weights sum past the float64 range; rescale them")
+		}
+		if len(valIdx) > 0 && sumIdx(w, valIdx) == 0 {
+			return nil, errors.New("grove: every row in the early-stopping hold-out has weight 0")
+		}
+	}
 
 	var base []float64
 	if p.Objective == Regression {
-		base = []float64{meanIdx(y, trainIdx)} // start from the training-target mean
+		base = []float64{meanIdx(y, growIdx, w)} // start from the training-target mean
 	} else {
-		base = baseScores(y, trainIdx, k)
+		base = baseScores(y, growIdx, k, w)
 	}
 
 	// raw[i] holds the running per-class score for sample i (init to base).
@@ -139,8 +190,8 @@ func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
 	}
 
 	prob := make([]float64, k)
-	perm := append([]int(nil), trainIdx...)
-	nt := len(trainIdx)
+	perm := append([]int(nil), growIdx...)
+	nt := len(growIdx)
 	ks := nt
 	if p.Subsample < 1 {
 		if ks = int(p.Subsample * float64(nt)); ks < 1 {
@@ -185,6 +236,12 @@ func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
 					g[i], h[i] = gradHess(sigmoid(raw[i][0]), y[i])
 				}
 			}
+			if w != nil {
+				for i := range g {
+					g[i] *= w[i]
+					h[i] *= w[i]
+				}
+			}
 			t := buildTree(bt, bnr.edges, g, h, sample(), tp, ar)
 			for i := range raw {
 				raw[i][0] += t.predict(X[i])
@@ -200,6 +257,10 @@ func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
 						yc = 1
 					}
 					gc[c][i], hc[c][i] = gradHess(prob[c], yc)
+					if w != nil {
+						gc[c][i] *= w[i]
+						hc[c][i] *= w[i]
+					}
 				}
 			}
 			for c := 0; c < k; c++ {
@@ -213,7 +274,7 @@ func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
 		m.Rounds = append(m.Rounds, trees)
 
 		if p.EarlyStop > 0 && len(valIdx) > 0 {
-			loss := valLoss(raw, y, valIdx, k, p.Objective)
+			loss := valLoss(raw, y, valIdx, k, p.Objective, w)
 			if loss < bestLoss-1e-12 {
 				bestLoss, bestRound, since = loss, round, 0
 			} else if since++; since >= p.EarlyStop {
@@ -228,11 +289,18 @@ func fit(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
 	if !m.finite() {
 		// finite labels or weights whose sums overflow: a split's gain squares
 		// a gradient sum, so it goes first, past about 1e154
+		if w != nil {
+			return nil, errors.New("grove: the fit overflowed to a non-finite score; rescale the labels or the weights")
+		}
 		return nil, errors.New("grove: the fit overflowed to a non-finite score; rescale the labels")
 	}
-	m.Ranges = newRanges(X, trainIdx, d)
-	m.Provenance = newProvenance(X, y, len(trainIdx), p)
+	m.Ranges = newRanges(X, growIdx, d)
+	m.Provenance = newProvenance(X, y, len(growIdx), p)
 	m.Provenance.ValGroups = heldGroups
+	if w != nil {
+		m.Provenance.Weighted = true
+		m.Provenance.ZeroWeightRows = len(trainIdx) - len(growIdx)
+	}
 	return m, nil
 }
 
@@ -298,10 +366,14 @@ func (m *Model) finite() bool {
 }
 
 // valLoss is the mean held-out loss used for early stopping: squared error for
-// Regression, log loss for classification.
-func valLoss(raw [][]float64, y []float64, idx []int, k int, objective string) float64 {
+// Regression, log loss for classification. With weights it is the weighted
+// mean.
+func valLoss(raw [][]float64, y []float64, idx []int, k int, objective string, w []float64) float64 {
 	if len(idx) == 0 {
 		return 0
+	}
+	if w != nil {
+		return weightedValLoss(raw, y, idx, k, objective, w)
 	}
 	var s float64
 	switch {
@@ -329,10 +401,50 @@ func valLoss(raw [][]float64, y []float64, idx []int, k int, objective string) f
 	return s / float64(len(idx))
 }
 
+// weightedValLoss is valLoss's weighted mean, kept apart so the unweighted
+// path keeps its exact arithmetic (and every unweighted model its bits).
+func weightedValLoss(raw [][]float64, y []float64, idx []int, k int, objective string, w []float64) float64 {
+	var s, sw float64
+	prob := make([]float64, k)
+	for _, i := range idx {
+		var l float64
+		switch {
+		case objective == Regression:
+			d := raw[i][0] - y[i]
+			l = d * d
+		case k == 1:
+			p := clamp(sigmoid(raw[i][0]), 1e-15, 1-1e-15)
+			if y[i] == 1 {
+				l = -math.Log(p)
+			} else {
+				l = -math.Log(1 - p)
+			}
+		default:
+			softmax(raw[i], prob)
+			l = -math.Log(clamp(prob[int(y[i])], 1e-15, 1))
+		}
+		s += w[i] * l
+		sw += w[i]
+	}
+	return s / sw
+}
+
+// sumIdx is the sum of w over the given indices.
+func sumIdx(w []float64, idx []int) float64 {
+	var s float64
+	for _, i := range idx {
+		s += w[i]
+	}
+	return s
+}
+
 // baseScores returns the initial per-class raw score (the constant model) over
 // the training rows idx: the label log-odds for Binary, per-class log-frequency
-// for Multiclass.
-func baseScores(y []float64, idx []int, k int) []float64 {
+// for Multiclass; with weights, the weighted ones.
+func baseScores(y []float64, idx []int, k int, w []float64) []float64 {
+	if w != nil {
+		return weightedBaseScores(y, idx, k, w)
+	}
 	n := float64(len(idx))
 	if k == 1 {
 		var pos float64
@@ -353,10 +465,40 @@ func baseScores(y []float64, idx []int, k int) []float64 {
 	return base
 }
 
-// meanIdx is the mean of y over the given indices (the regression base score).
-func meanIdx(y []float64, idx []int) float64 {
+// weightedBaseScores is baseScores with each row counted w[i] times.
+func weightedBaseScores(y []float64, idx []int, k int, w []float64) []float64 {
+	n := sumIdx(w, idx)
+	if k == 1 {
+		var pos float64
+		for _, i := range idx {
+			pos += w[i] * y[i]
+		}
+		mean := clamp(pos/n, 1e-6, 1-1e-6)
+		return []float64{math.Log(mean / (1 - mean))}
+	}
+	cnt := make([]float64, k)
+	for _, i := range idx {
+		cnt[int(y[i])] += w[i]
+	}
+	base := make([]float64, k)
+	for c := range base {
+		base[c] = math.Log(clamp(cnt[c]/n, 1e-6, 1))
+	}
+	return base
+}
+
+// meanIdx is the mean of y over the given indices (the regression base
+// score), weighted when w is not nil.
+func meanIdx(y []float64, idx []int, w []float64) float64 {
 	if len(idx) == 0 {
 		return 0
+	}
+	if w != nil {
+		var s float64
+		for _, i := range idx {
+			s += w[i] * y[i]
+		}
+		return s / sumIdx(w, idx)
 	}
 	var s float64
 	for _, i := range idx {

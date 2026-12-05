@@ -10,3 +10,4 @@ fraud/test-now.csv
 fraud/train-card.csv
 loan/*.json
 loan/advised.csv
+fraud/sample.csv

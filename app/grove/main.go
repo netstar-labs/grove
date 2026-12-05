@@ -1,7 +1,7 @@
 // Command grove trains and applies gradient-boosted-tree models over any CSV
 // feature matrix (numeric columns + a categorical target). Subcommands:
 //
-//	grove train   -in data.csv -target type [-ignore source,rule_score] -out model.json [-earlystop N [-valgroup col]]
+//	grove train   -in data.csv -target type [-ignore source,rule_score] -out model.json [-rowweight col] [-earlystop N [-valgroup col]]
 //	grove predict -model model.json -in data.csv
 //	grove eval    -model model.json -in data.csv -target type
 //	grove info    -model model.json
@@ -147,6 +147,7 @@ func train(args []string) error {
 	earlyStop := fs.Int("earlystop", 0, "stop after N rounds without val-loss improvement (0=off)")
 	valFrac := fs.Float64("valfrac", 0.1, "validation hold-out fraction (used with -earlystop)")
 	valGroup := fs.String("valgroup", "", "column naming each row's group: the -earlystop hold-out takes whole groups (the column is not a feature)")
+	rowWeight := fs.String("rowweight", "", "column giving each row's weight in the loss: finite, not negative, 0 leaves the row out (the column is not a feature)")
 	seed := fs.Int64("seed", 1, "RNG seed")
 	fs.Parse(args)
 	if *in == "" || *target == "" {
@@ -170,6 +171,19 @@ func train(args []string) error {
 			return fmt.Errorf("-valgroup column %q not in header", *valGroup)
 		}
 		drop[*valGroup] = true
+	}
+	wCol := -1
+	if *rowWeight != "" {
+		switch {
+		case *rowWeight == *target:
+			return fmt.Errorf("-rowweight %q is the target column", *rowWeight)
+		case *rowWeight == *valGroup:
+			return fmt.Errorf("-rowweight and -valgroup both name column %q", *rowWeight)
+		}
+		if wCol = slices.Index(header, *rowWeight); wCol < 0 {
+			return fmt.Errorf("-rowweight column %q not in header", *rowWeight)
+		}
+		drop[*rowWeight] = true
 	}
 	featCols, featNames, tCol, err := columns(header, *target, drop)
 	if err != nil {
@@ -222,6 +236,21 @@ func train(args []string) error {
 			return fmt.Errorf("-valgroup %q has one distinct value; it needs at least two groups", *valGroup)
 		}
 	}
+	var weights []float64
+	if wCol >= 0 {
+		weights = make([]float64, len(rows))
+		for i, r := range rows {
+			s := strings.TrimSpace(r[wCol])
+			if s == "" {
+				return fmt.Errorf("line %d: column %q: empty; every row needs a weight", i+2, *rowWeight)
+			}
+			v, err := strconv.ParseFloat(s, 64)
+			if err != nil || !(v >= 0) || math.IsInf(v, 1) {
+				return fmt.Errorf("line %d: column %q: %q is not a finite weight of 0 or more", i+2, *rowWeight, s)
+			}
+			weights[i] = v
+		}
+	}
 	if len(classes) == 2 {
 		// sorted distinct classes map to {0,1}, so y is already 0/1
 		p.Objective = grove.Binary
@@ -229,12 +258,7 @@ func train(args []string) error {
 		p.Objective, p.NumClass = grove.Multiclass, len(classes)
 	}
 
-	var m *grove.Model
-	if groupIDs != nil {
-		m, err = grove.FitGrouped(X, y, groupIDs, p)
-	} else {
-		m, err = grove.Fit(X, y, p)
-	}
+	m, err := grove.FitWith(X, y, grove.Options{Params: p, Groups: groupIDs, Weights: weights})
 	if err != nil {
 		return err
 	}
@@ -246,8 +270,16 @@ func train(args []string) error {
 	}
 	fmt.Printf("trained %s model: %d rows, %d features, %d classes %v, %d trees -> %s\n",
 		p.Objective, len(X), len(featNames), len(classes), classes, m.TreeCount(), *out)
-	if pv := m.Provenance; pv != nil && pv.ValGroups > 0 {
-		fmt.Printf("early-stopping hold-out: %d of %d groups (%d rows)\n", pv.ValGroups, len(groups), pv.Rows-pv.TrainRows)
+	pv := m.Provenance
+	if pv.ValGroups > 0 {
+		fmt.Printf("early-stopping hold-out: %d of %d groups (%d rows)\n", pv.ValGroups, len(groups), pv.Rows-pv.TrainRows-pv.ZeroWeightRows)
+	}
+	if weights != nil {
+		var sum float64
+		for _, v := range weights {
+			sum += v
+		}
+		fmt.Printf("row weights from %q: mean %.4g; %d training rows weigh 0 and grew nothing\n", *rowWeight, sum/float64(len(weights)), pv.ZeroWeightRows)
 	}
 	printImportance(m)
 	return nil

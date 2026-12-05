@@ -98,6 +98,16 @@ at the p≈0/1 extremes); softmax gives the per-class analogue; regression
 (squared error) gives `g = pred − y`, `h = 1`. Optional row `Subsample` (seeded) adds stochastic
 regularization. The whole loop is deterministic for a fixed `Seed`.
 
+`FitWith`'s row weights multiply each row's gradient and hessian, so a node's
+sums, its leaf value and `MinChildWeight` all count weighted rows, and the base
+score is the weighted log-odds, class frequency or mean. Rows of weight 0 are
+dropped from the rows that grow trees before the first round, so they shape
+neither the base score, the subsample, nor the ranges; the bin edges still come
+from every row. The unweighted path keeps its own arithmetic (the weighted
+base score and hold-out loss are separate functions) because rewriting `s +=
+d*d` as `s += w*(d*d)` would change where the compiler fuses a multiply-add,
+and so the bits of every unweighted model.
+
 Early stopping holds out `ValFraction` of the rows, chosen by a seeded shuffle,
 before the first round. Held-out rows grow no tree and do not shape the base
 score or the ranges (the bin edges come from every row); their running score
@@ -106,7 +116,9 @@ only measures held-out loss, and the fit keeps the trees up to the best round.
 distinct groups and holds out each one that still fits within `ValFraction` of
 the rows, stopping when it has exactly that many. The hold-out shares no group
 with training, and at least half the rows always train. The ids are not saved;
-`Provenance.ValGroups` records how many groups were held out.
+`Provenance.ValGroups` records how many groups were held out. With weights, the
+held-out loss is the weighted mean; the split itself ignores them, so a seed
+holds out the same rows weighted or not.
 
 ## Model + inference (`model.go`)
 
@@ -127,7 +139,8 @@ distinct row hashes. `Save` writes a SHA-256 content `hash` of the compact JSON
 longer matches it; `Sum` computes it without saving. All of these fields are
 optional, so older models load and predict unchanged, and the format version
 stays 1. An older binary refuses a newer model that carries a field it does not
-know (`conformal` before 0.2.0, `provenance.val_groups` before 0.4.0), because
+know (`conformal` before 0.2.0, `provenance.val_groups` before 0.4.0,
+`provenance.weighted` and `zero_weight_rows` before 0.5.0), because
 it drops the field and the hash no longer matches.
 
 `Fit` refuses non-finite parameters and Regression labels, and checks the

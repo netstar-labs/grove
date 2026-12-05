@@ -33,7 +33,7 @@ Over the network, `grove serve` answers the same questions at `POST /why`
 and `grove_model_info`. Each reply carries the
 library's answer (`/why` lists only the features that have a flip, and takes at
 most 10000 / features rows a request); see
-[howto.md](howto.md#8-connectors--http--unix--mcp). `/why` and `grove_why` take
+[howto.md](howto.md#9-connectors--http--unix--mcp). `/why` and `grove_why` take
 `method`: `shap` (the default) or `saabas`.
 
 ## Assess: determined, unresolved, outsideScope

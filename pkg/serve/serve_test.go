@@ -3,10 +3,12 @@ package serve
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/netstar-labs/grove"
@@ -138,5 +140,35 @@ func TestTrainValGroups(t *testing.T) {
 	}
 	if w, out := hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y, Groups: groups[1:]}); w.Code != 400 {
 		t.Errorf("short groups: %d %v, want 400", w.Code, out)
+	}
+}
+
+// weights reach FitWith beside groups; bad weights are a 400.
+func TestTrainWeights(t *testing.T) {
+	dir := t.TempDir()
+	X, y := trainData(600)
+	groups, weights := make([]int, len(X)), make([]float64, len(X))
+	for i := range groups {
+		groups[i], weights[i] = i/6, float64(i%3) // a third weigh 0
+	}
+	h := New(dir).Handler()
+	p := grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 300, MaxDepth: 3, EarlyStop: 10, ValFraction: 0.2}
+	if w, out := hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y, Groups: groups, Weights: weights, Save: "w"}); w.Code != 200 {
+		t.Fatalf("train: %d %v", w.Code, out)
+	}
+	m, err := grove.LoadFile(filepath.Join(dir, "w.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := grove.FitWith(X, y, grove.Options{Params: p, Groups: groups, Weights: weights})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pv, wv := m.Provenance, want.Provenance; !pv.Weighted || pv.ValGroups != 20 || pv.ZeroWeightRows != wv.ZeroWeightRows || pv.ZeroWeightRows == 0 || m.TreeCount() != want.TreeCount() {
+		t.Errorf("provenance %+v, want %+v; trees %d, want %d", pv, wv, m.TreeCount(), want.TreeCount())
+	}
+	weights[5] = -2
+	if w, out := hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y, Weights: weights}); w.Code != 400 || !strings.Contains(fmt.Sprint(out), "weight 5 is -2") {
+		t.Errorf("negative weight: %d %v, want 400", w.Code, out)
 	}
 }

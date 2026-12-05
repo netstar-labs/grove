@@ -78,7 +78,7 @@ grove coverage  -model model.json -in test.csv -target type
 | [`grove.go`](grove.go) | package doc, `Params`, defaults, numeric helpers (sigmoid/softmax) |
 | [`bins.go`](bins.go) | quantile feature binning (the histogram substrate) |
 | [`tree.go`](tree.go) | regression tree: node/tree types, histogram split finding, growth |
-| [`boost.go`](boost.go) | the boosting loop (`Fit`, `FitGrouped`), base scores, logistic/softmax/regression gradients, early stopping (on whole groups with `FitGrouped`) |
+| [`boost.go`](boost.go) | the boosting loop (`Fit`, `FitGrouped`, `FitWith` with row weights), base scores, logistic/softmax/regression gradients, early stopping (on whole groups with `FitGrouped`) |
 | [`model.go`](model.go) | `Model`: `Predict`/`PredictClass`/`PredictValue`, batch, `Importance`, versioned JSON save/load with a content hash |
 | [`why.go`](why.go) | per-input "why": `Assess`, `Explain`, `Sweep`, `Flips` ([docs/why.md](docs/why.md)) |
 | [`counterfactual.go`](counterfactual.go) | `Counterfactuals`: the cheapest change to one or two features that flips the class |

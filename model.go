@@ -59,7 +59,7 @@ type Range struct {
 // Provenance describes the fit that produced a model.
 type Provenance struct {
 	Rows      int    `json:"rows"`       // rows passed to Fit
-	TrainRows int    `json:"train_rows"` // rows that grew trees (Rows minus the early-stopping hold-out)
+	TrainRows int    `json:"train_rows"` // rows that grew trees (Rows minus the early-stopping hold-out and rows of weight 0)
 	DataHash  string `json:"data_hash"`  // order-independent fingerprint of every (x, y) row; see DataHash
 	// Sketch is the bottom-k of the distinct row hashes (hex), sorted. A row
 	// whose hash is at most the largest entry is in the training data exactly
@@ -71,6 +71,12 @@ type Provenance struct {
 	// 0.4.0 or later to load: an older Load drops the field, and the content
 	// hash no longer matches.
 	ValGroups int `json:"val_groups,omitempty"`
+	// Weighted reports a FitWith fit with row weights, and ZeroWeightRows how
+	// many rows outside the hold-out weighed 0 and so grew nothing (TrainRows
+	// leaves them out). The weights themselves are not saved. A model that
+	// records either needs grove 0.5.0 or later to load.
+	Weighted       bool `json:"weighted,omitempty"`
+	ZeroWeightRows int  `json:"zero_weight_rows,omitempty"`
 }
 
 // rawScores returns the accumulated per-class score (base + every tree).

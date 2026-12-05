@@ -89,6 +89,23 @@ groups were held out (`provenance.val_groups`), not the ids, so refitting from
 the saved `params` alone holds out rows at random. A model that records it
 needs grove 0.4.0 or later to load.
 
+`grove.FitWith(X, y, grove.Options{Params: p, Groups: g, Weights: w})` takes
+everything that comes one value per row; `Fit` and `FitGrouped` are `FitWith`
+with only `Params`, or `Params` and `Groups`, and give the same model.
+`Weights[i]` says how much row `i` counts in the loss: weight 2 counts as two
+copies of the row would. Use it when rows stand for more than one (a sample of
+the common class kept one in five weighs 5) or matter more. Weights multiply
+each row's gradient and hessian and are not rescaled, so `MinChildWeight` and
+`Lambda` see their scale; weights that average about 1 keep the defaults
+meaningful. A row with weight 0 grows nothing: it is left out of the base
+score, the trees and the feature ranges, though it still shapes the bin edges
+and can be held out for early stopping, where it counts for nothing (the
+held-out loss is the weighted mean). The model records that it was weighted
+and how many training rows weighed 0 (`provenance.weighted`,
+`provenance.zero_weight_rows`), not the weights, so refitting from the saved
+`params` alone trains unweighted. A model that records them needs grove 0.5.0
+or later to load.
+
 `Fit` refuses, with an error, a NaN or infinite `LearningRate`, `Lambda`,
 `Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a Regression label
 that is NaN or infinite; a Multiclass label that is not a whole number in
@@ -98,7 +115,10 @@ squares a sum of gradients, so regression labels or weights large enough for
 such a sum to pass about 1e154 do it; rescale them). A model it returns is
 always finite, so it can be saved and served. `FitGrouped` also refuses groups whose length is not the number of
 rows, groups without `EarlyStop`, fewer than two distinct groups, and groups
-that are each larger than the hold-out may be.
+that are each larger than the hold-out may be. `FitWith` refuses the same, and
+weights whose length is not the number of rows, a weight that is negative,
+NaN or infinite, weights that sum past the float64 range, weight 0 on every
+training row, and weight 0 on every row of the early-stopping hold-out.
 
 ## CLI (`app/grove`)
 
@@ -173,6 +193,7 @@ connectors. On a Regression model (saved by the library or a connector),
 | `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction / RNG seed |
 | `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off) / hold-out fraction |
 | `-valgroup` | — | column naming each row's group: the `-earlystop` hold-out takes whole groups (`FitGrouped`; needs `-earlystop`). The column is not a feature; its values may be text, are trimmed, and may not be empty |
+| `-rowweight` | — | column giving each row's weight in the loss (`FitWith`'s `Weights`): a number, 0 or more and finite; 0 leaves the row out of training. The column is not a feature, and every row needs a value. Train prints the mean weight and how many training rows weigh 0 |
 
 `predict`, `eval`, `why`, `sweep`, `tune`, `calibrate` and `coverage` align input columns to the model's
 stored feature names by name, so column order in the input need not match
@@ -193,7 +214,7 @@ Models trained by this version also carry:
 | node `c` | the node's training cover (summed hessian, 6 significant digits) | `Explain`, `SHAP` |
 | node `ml` | missing values reached this node in training, so its `dl` direction was learned | `Assess` |
 | `ranges` | per feature: training `lo`, `hi`, `seen`, `missing` | `Assess`, `Flips`, `info` |
-| `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params`, and `val_groups` when the early-stopping hold-out took whole groups | `Overlap`, `info` |
+| `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params`, `val_groups` when the early-stopping hold-out took whole groups, and `weighted` and `zero_weight_rows` after a fit with row weights | `Overlap`, `info` |
 | `conformal` | `alpha`, `mode`, `thresholds` (`n`, `q`, `all`), calibration `rows` and `data_hash`; only after `Calibrate` | `PredictSet`, `PredictInterval`, `Coverage`, `info` |
 | `hash` | SHA-256 of the compact JSON with `hash` empty; written by `Save`, checked by `Load` | `Load`, `info` |
 
@@ -203,13 +224,14 @@ until it is retrained. They make a saved model roughly a third larger (27% to
 47% measured, more for deep trees). The format version stays 1. The other way
 round does not hold: an older binary refuses a model that carries a field it
 does not know, because the content hash covers that field and the older binary
-drops it before checking. A model with `conformal` needs 0.2.0 or later, and
-one with `provenance.val_groups` needs 0.4.0 or later.
+drops it before checking. A model with `conformal` needs 0.2.0 or later, one
+with `provenance.val_groups` needs 0.4.0 or later, and one with
+`provenance.weighted` or `provenance.zero_weight_rows` needs 0.5.0 or later.
 
 ## Connectors (`serve` / `mcp`)
 
 One model server, three transports over the same core. Full walkthrough in
-[howto.md](howto.md#8-connectors--http--unix--mcp).
+[howto.md](howto.md#9-connectors--http--unix--mcp).
 
 ```sh
 grove serve -http :8080 -unix /run/grove.sock -dir models   # HTTP and/or unix
@@ -220,7 +242,7 @@ HTTP endpoints (the unix socket serves the same mux):
 
 | Method + path | Body / query | Returns |
 |---|---|---|
-| `POST /train` | `{params, features, labels, groups?, feature_names?, classes?, save?}`; `groups` (one integer per row, with `params.EarlyStop`) holds out whole groups, as `FitGrouped` | model summary, importance, hash |
+| `POST /train` | `{params, features, labels, groups?, weights?, feature_names?, classes?, save?}`; `groups` (one integer per row, with `params.EarlyStop`) holds out whole groups, as `FitGrouped`; `weights` (one number per row, finite and not negative) weighs each row in the loss, as `FitWith` | model summary, importance, hash |
 | `POST /predict` | `{features:[[...]], assess?, set?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row; with `set`, `sets` + `set_labels` (regression: `intervals`) |
 | `POST /why` | `{features:[[...]], method? ("shap" (default) \| "saabas"), margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation` (with its `method`), `flips`, and on a calibrated model `set` + `set_labels` (regression: `interval`); `notes` for any part an older model cannot do |
 | `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |

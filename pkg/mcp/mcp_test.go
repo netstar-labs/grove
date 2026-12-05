@@ -515,3 +515,46 @@ func TestMCPTrainGroups(t *testing.T) {
 		t.Errorf("short groups: %s", b)
 	}
 }
+
+// grove_train passes weights through: the saved model is weighted, and a
+// negative weight is a tool error.
+func TestMCPTrainWeights(t *testing.T) {
+	X, y, weights := make([][]float64, 400), make([]float64, 400), make([]float64, 400)
+	for i := range X {
+		X[i] = []float64{float64(i % 17), float64(i % 5)}
+		y[i] = float64(i % 2)
+		weights[i] = float64(i % 4) // a quarter weigh 0
+	}
+	call := func(id int, args map[string]any) string {
+		return req(id, "tools/call", map[string]any{"name": "grove_train", "arguments": args})
+	}
+	p := map[string]any{"Objective": "binary", "Rounds": 20}
+	neg := slices.Clone(weights)
+	neg[7] = -1
+	dir := t.TempDir()
+	stream := call(1, map[string]any{"params": p, "features": X, "labels": y, "weights": weights, "save": "w"}) + "\n" +
+		call(2, map[string]any{"params": p, "features": X, "labels": y, "weights": neg})
+	var out bytes.Buffer
+	if err := New(dir).Serve(strings.NewReader(stream), &out); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var ok, bad rpcResp
+	if err := dec.Decode(&ok); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&bad); err != nil {
+		t.Fatal(err)
+	}
+	toolResultText(t, ok)
+	m, err := grove.LoadFile(filepath.Join(dir, "w.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pv := m.Provenance; !pv.Weighted || pv.ZeroWeightRows != 100 || pv.TrainRows != 300 {
+		t.Errorf("provenance %+v", pv)
+	}
+	if b, _ := json.Marshal(bad); !strings.Contains(string(b), "weight 7 is -1") {
+		t.Errorf("negative weight: %s", b)
+	}
+}

@@ -69,7 +69,29 @@ Over HTTP and MCP, send `groups` beside `params` in the train request. On the
 CLI, `-valgroup customer` names the column
 ([example/data/fraud](../example/data/fraud/README.md#4-how-many-rounds-the-knobs-and-a-trap-in-early-stopping)).
 
-## 5. Missing values
+## 5. Row weights
+
+When a row stands for more than one (you kept one common-class row in five to
+train faster) or matters more, weigh it:
+
+```go
+// w[i] is how many rows row i counts as: 5 for a kept honest purchase, 1 for a fraud
+m, _ := grove.FitWith(X, y, grove.Options{
+    Params:  grove.Params{Objective: grove.Binary, Rounds: 50, MaxDepth: 4},
+    Weights: w,
+})
+// m.Provenance.Weighted is true; weight 0 leaves a row out of training
+```
+
+`Options` also takes `Groups`, so grouped early stopping and weights combine.
+Weights are not rescaled, and `MinChildWeight` counts weighted hessian, so keep
+them near 1 on average. A cost known when a row is scored, such as a
+purchase's amount, belongs in the decision (rank by P × amount), not in the
+weights. Over HTTP and MCP, send `weights` beside `params`; on the CLI,
+`-rowweight share` names the column
+([example/data/fraud](../example/data/fraud/README.md#7-weights-rows-that-stand-for-more-than-one)).
+
+## 6. Missing values
 
 A `NaN` feature is fine — it gets its own bin and a learned default direction:
 
@@ -80,7 +102,7 @@ m, _ := grove.Fit(X, y, grove.Params{Objective: grove.Binary, Rounds: 100})
 // A NaN feature at predict time follows the split's learned direction.
 ```
 
-## 6. Save, load, batch score
+## 7. Save, load, batch score
 
 ```go
 var buf bytes.Buffer
@@ -101,7 +123,7 @@ m.Classes = []string{"bulk", "phish", "scam"}
 Runnable: [`example/embed`](../example/embed), [`example/roundtrip`](../example/roundtrip),
 [`example/validate`](../example/validate).
 
-## 7. CLI over CSV
+## 8. CLI over CSV
 
 Any CSV with a header; non-feature columns are dropped with `-ignore`.
 
@@ -114,7 +136,7 @@ grove eval    -model model.json -in data.csv -target label
 #   accuracy, log loss, per-class precision/recall/F1, macro-F1, confusion
 ```
 
-## 8. Connectors — HTTP / unix / MCP
+## 9. Connectors — HTTP / unix / MCP
 
 One model server; three transports over the same core.
 
@@ -270,7 +292,7 @@ Newline-delimited JSON-RPC 2.0 on stdin/stdout, tools: `grove_train`,
 come back as a JSON text content block, and an error as a tool result with
 `isError` set.
 
-## 9. Scale — how big before this stops fitting in memory
+## 10. Scale — how big before this stops fitting in memory
 
 grove is single-machine, in-memory `float64`. Footprint ≈ `9·n·d` bytes (the
 feature matrix dominates); fit time ≈ `rounds·K·n·d·depth` (halved by histogram

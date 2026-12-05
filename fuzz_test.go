@@ -2,6 +2,7 @@ package grove
 
 import (
 	"bytes"
+	"io"
 	"testing"
 )
 
@@ -11,6 +12,7 @@ import (
 func FuzzFit(f *testing.F) {
 	f.Add([]byte{5, 3, 2, 7, 11, 13, 17, 19, 23, 29})
 	f.Add([]byte{2, 1, 3, 0, 0, 0, 0, 0})
+	f.Add([]byte("80\xff\xff0")) // a weight of 1e300 overflowed a split's gain to +Inf
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) < 4 {
 			return
@@ -44,6 +46,37 @@ func FuzzFit(f *testing.F) {
 		m.Predict(X[0])
 		m.PredictClassProba(X[0])
 		m.Importance()
+
+		// weights, zero, subnormal and huge among them, with no L2 to hide a
+		// zero hessian: FitWith returns an error or a model that saves
+		w := make([]float64, n)
+		for i := range w {
+			switch b := next(); b {
+			case 255:
+				w[i] = 1e300
+			case 254:
+				w[i] = 5e-324
+			default:
+				w[i] = float64(b % 8)
+			}
+		}
+		for _, p := range []Params{
+			{Objective: Binary, Rounds: 3, MaxDepth: 3, Subsample: 0.5, Lambda: -1},
+			{Objective: Regression, Rounds: 3, MaxDepth: 3, EarlyStop: 2, ValFraction: 0.5, Lambda: -1},
+			{Objective: Multiclass, NumClass: k, Rounds: 3, MaxDepth: 2, Lambda: -1},
+		} {
+			y := yb
+			if p.Objective != Binary {
+				y = ym
+			}
+			wm, err := FitWith(X, y, Options{Params: p, Weights: w})
+			if err != nil {
+				continue
+			}
+			if err := wm.Save(io.Discard); err != nil {
+				t.Fatalf("%s: a weighted model that cannot be saved: %v", p.Objective, err)
+			}
+		}
 	})
 }
 

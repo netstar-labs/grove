@@ -42,7 +42,11 @@ func info(args []string) error {
 	fmt.Println()
 	if pv := m.Provenance; pv != nil {
 		p := pv.Params
-		fmt.Printf("trained:   %d rows (%d grew trees), data hash %s\n", pv.Rows, pv.TrainRows, pv.DataHash)
+		grew := fmt.Sprintf("%d grew trees", pv.TrainRows)
+		if pv.Weighted {
+			grew += fmt.Sprintf(", weighted; %d weighed 0", pv.ZeroWeightRows)
+		}
+		fmt.Printf("trained:   %d rows (%s), data hash %s\n", pv.Rows, grew, pv.DataHash)
 		es := "off"
 		if p.EarlyStop > 0 {
 			es = fmt.Sprintf("%d rounds on a %g hold-out", p.EarlyStop, p.ValFraction)

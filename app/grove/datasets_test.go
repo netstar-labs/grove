@@ -7,9 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/netstar-labs/grove"
 )
 
 // The walkthroughs in example/data quote this CLI's output. These tests rerun
@@ -636,6 +639,146 @@ func TestFraudWalkthrough(t *testing.T) {
 		"why (Shapley values, log-odds of yes: bias -3.7291, total -2.9936):", "    +1.6068  distance_km = 6200\n")
 	says("at P(yes) = 0.048 it is above the 0.014 that review needs, and its P(no) of 0.952 is below the 0.985 that `no` needs")
 	wantLines(t, "why tester", rowBlock(w, "tester"), q, "(tester): predicted yes, P(yes) = 0.9524, cut 0.5", "    +2.3929  amount_ratio = 0.06\n")
+
+	// 7. weights: every fraud and one honest purchase in five, unweighted and
+	// weighted by what each row stands for
+	sample := [][]string{slices.Concat(header, []string{"share"})}
+	var fraudAmount []float64
+	for i, r := range csvRows(t, in("train.csv")) {
+		switch {
+		case r[12] == "yes":
+			sample = append(sample, slices.Concat(r, []string{"1"}))
+			v, err := strconv.ParseFloat(r[1], 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fraudAmount = append(fraudAmount, v)
+		case (i+2)%5 == 0: // file line i+2, as awk's NR
+			sample = append(sample, slices.Concat(r, []string{"5"}))
+		}
+	}
+	write("sample.csv", sample)
+	wantLines(t, "train sample", fit(file("sample.csv"), "sample.json", "-ignore", clean+",share", "-rounds", "50", "-depth", "4"), q,
+		"trained binary model: 2313 rows, 10 features, 2 classes [no yes], 50 trees")
+	tuneSample := run(t, tune, "-model", model("sample.json"), "-in", in("calib.csv"), "-target", "fraud", "-bins", "5")
+	wantLines(t, "tune sample", tuneSample, q, "calibration (Brier 0.0141; lower is better):\n",
+		"  [0.00, 0.20)    4852     0.0214     0.0058\n", "  [0.20, 0.40)     105     0.2880     0.0667\n",
+		"  [0.40, 0.60)      46     0.4956     0.3478\n", "  [0.60, 0.80)      46     0.6996     0.4565\n",
+		"  [0.80, 1.00]      62     0.9169     0.8710\n")
+	wantLines(t, "train weighted", fit(file("sample.csv"), "weighted.json", "-ignore", clean, "-rowweight", "share", "-rounds", "50", "-depth", "4"), q,
+		"trained binary model: 2313 rows, 10 features, 2 classes [no yes], 50 trees",
+		`row weights from "share": mean 4.509; 0 training rows weigh 0 and grew nothing`+"\n")
+	tuneWeighted := run(t, tune, "-model", model("weighted.json"), "-in", in("calib.csv"), "-target", "fraud", "-bins", "5")
+	wantLines(t, "tune weighted", tuneWeighted, q, "calibration (Brier 0.0118; lower is better):\n",
+		"  [0.00, 0.20)    4960     0.0077     0.0075\n", "  [0.20, 0.40)      42     0.2699     0.2619\n",
+		"  [0.40, 0.60)      35     0.5041     0.4286\n", "  [0.60, 0.80)      26     0.7018     0.7308\n",
+		"  [0.80, 1.00]      48     0.9146     0.9167\n")
+	says(fmt.Sprintf("On the calibration cards the log loss is %s unweighted and %s weighted, against 0.0445 for `model.json`, which trained on all 10446 purchases; the sample is %.0f%% of them.",
+		strings.TrimPrefix(logLoss(model("sample.json")), "log loss: "), strings.TrimPrefix(logLoss(model("weighted.json")), "log loss: "), 100*float64(len(sample)-1)/10446))
+	best := func(out string) (cut, f1 string) {
+		i := strings.Index(out, "P(yes) >= ")
+		j := strings.Index(out, "at the best cut")
+		k := strings.Index(out[j:], "F1 ")
+		if i < 0 || j < 0 || k < 0 {
+			t.Fatalf("no best cut in\n%s", out)
+		}
+		v, err := strconv.ParseFloat(strings.Fields(out[i+len("P(yes) >= "):])[0], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%.2f", v), strings.Fields(out[j+k+3:])[0]
+	}
+	cs, fs := best(tuneSample)
+	cw, fw := best(tuneWeighted)
+	says(fmt.Sprintf("(best F1 %s unweighted, %s weighted, at cuts of %s and %s)", fs, fw, cs, cw))
+
+	// 7. a cost known at decision time: weights by amount against ordering the
+	// queue by P(yes) × amount, on the 100 test purchases at the top
+	mean := 0.0
+	for _, v := range fraudAmount {
+		mean += v
+	}
+	mean = math.Round(mean/float64(len(fraudAmount))*100) / 100
+	says(fmt.Sprintf("amount ÷ %.2f, the mean fraud amount in `train.csv`", mean))
+	costed := [][]string{slices.Concat(header, []string{"cost"})}
+	for _, r := range csvRows(t, in("train.csv")) {
+		c := "1"
+		if r[12] == "yes" {
+			v, _ := strconv.ParseFloat(r[1], 64)
+			c = fmt.Sprintf("%.4f", v/mean)
+		}
+		costed = append(costed, slices.Concat(r, []string{c}))
+	}
+	write("train-cost.csv", costed)
+	fit(file("train-cost.csv"), "cost.json", "-ignore", clean, "-rowweight", "cost", "-rounds", "50", "-depth", "4")
+	queue := func(m string, data string, byAmount bool) string {
+		mod, err := grove.LoadFile(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		type item struct {
+			key, amount float64
+			fraud       bool
+		}
+		var items []item
+		for _, r := range csvRows(t, data) {
+			x := make([]float64, len(mod.FeatureNames))
+			for f, name := range mod.FeatureNames {
+				x[f], err = strconv.ParseFloat(r[slices.Index(header, name)], 64)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			amount, _ := strconv.ParseFloat(r[1], 64)
+			key := mod.Predict(x)[0]
+			if byAmount {
+				key *= amount
+			}
+			items = append(items, item{key, amount, r[12] == "yes"})
+		}
+		sort.SliceStable(items, func(i, j int) bool { return items[i].key > items[j].key })
+		if items[99].key == items[100].key {
+			t.Fatalf("%s: a tie at the 100th purchase", m)
+		}
+		var n int
+		var dollars float64
+		for _, it := range items[:100] {
+			if it.fraud {
+				n++
+				dollars += it.amount
+			}
+		}
+		return fmt.Sprintf("$%s in %d", commas(dollars), n)
+	}
+	dollars := func(s string) float64 {
+		v, err := strconv.ParseFloat(strings.ReplaceAll(strings.Fields(s)[0][1:], ",", ""), 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, data := range []string{"test.csv", "calib.csv"} {
+		plainP, costP := queue(model("model.json"), in(data), false), queue(model("cost.json"), in(data), false)
+		plainPA, costPA := queue(model("model.json"), in(data), true), queue(model("cost.json"), in(data), true)
+		if data == "test.csv" {
+			says(fmt.Sprintf("it catches %s purchases, where `model.json` catches %s.", strings.Replace(costP, " in ", " of fraud in ", 1), plainP))
+			says(fmt.Sprintf("order its queue by P(yes) × amount instead: %s.", plainPA))
+			says(fmt.Sprintf("Weighting as well adds little: %s.", costPA))
+		}
+		// "the calibration cards rank the four the same way"
+		if d := []float64{dollars(plainP), dollars(costP), dollars(plainPA), dollars(costPA)}; !slices.IsSorted(d) {
+			t.Errorf("%s: queue dollars %v, the README ranks them in this order", data, d)
+		}
+	}
+}
+
+// commas formats whole dollars with thousands separators.
+func commas(v float64) string {
+	s := strconv.FormatFloat(math.Round(v), 'f', 0, 64)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 func TestLoanWalkthrough(t *testing.T) {

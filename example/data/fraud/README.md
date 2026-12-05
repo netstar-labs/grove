@@ -390,6 +390,69 @@ would have let it through" is a recipe for the fraudster, not help for the
 cardholder; use counterfactuals where the person asking is the one the model
 should help, as in [the loan walkthrough](../loan/README.md).
 
+## 7. Weights: rows that stand for more than one
+
+A row's weight says how many purchases it counts as. A common use: training on
+millions of honest purchases is slow, so keep every fraud and one honest
+purchase in five. The sample then holds five times too much fraud, and a model
+trained on it believes it:
+
+```
+$ awk -F, 'BEGIN { OFS = "," } NR == 1 { print $0, "share"; next } $NF == "yes" { print $0, 1; next } NR % 5 == 0 { print $0, 5 }' train.csv > sample.csv
+$ grove train -in sample.csv -target fraud -ignore source,chargeback_filed,share -rounds 50 -depth 4 -out sample.json
+trained binary model: 2313 rows, 10 features, 2 classes [no yes], 50 trees -> sample.json
+...
+$ grove tune -model sample.json -in calib.csv -target fraud -bins 5
+...
+calibration (Brier 0.0141; lower is better):
+  P band           rows     mean P   observed
+  [0.00, 0.20)    4852     0.0214     0.0058
+  [0.20, 0.40)     105     0.2880     0.0667
+  [0.40, 0.60)      46     0.4956     0.3478
+  [0.60, 0.80)      46     0.6996     0.4565
+  [0.80, 1.00]      62     0.9169     0.8710
+```
+
+Purchases it puts near 0.29 are fraud one time in fifteen. The `share` column
+holds what each row stands for: 5 for a kept honest purchase, 1 for a fraud.
+`-rowweight share` counts each row that many times; the column is not a
+feature:
+
+```
+$ grove train -in sample.csv -target fraud -ignore source,chargeback_filed -rowweight share -rounds 50 -depth 4 -out weighted.json
+trained binary model: 2313 rows, 10 features, 2 classes [no yes], 50 trees -> weighted.json
+row weights from "share": mean 4.509; 0 training rows weigh 0 and grew nothing
+...
+$ grove tune -model weighted.json -in calib.csv -target fraud -bins 5
+...
+calibration (Brier 0.0118; lower is better):
+  P band           rows     mean P   observed
+  [0.00, 0.20)    4960     0.0077     0.0075
+  [0.20, 0.40)      42     0.2699     0.2619
+  [0.40, 0.60)      35     0.5041     0.4286
+  [0.60, 0.80)      26     0.7018     0.7308
+  [0.80, 1.00]      48     0.9146     0.9167
+```
+
+The probabilities mean what they say again. On the calibration cards the log
+loss is 0.0604 unweighted and 0.0471 weighted, against 0.0445 for
+`model.json`, which trained on all 10446 purchases; the sample is 22% of them.
+A cut chosen by `tune` hides most of the gap (best F1 0.6772 unweighted,
+0.6885 weighted, at cuts of 0.50 and 0.30), but anything that reads P(yes) as a
+probability, such as an expected loss, a cut from costs or a conformal set's
+threshold, needs the weights. A weight of 0 leaves a row out of training.
+
+**A cost known at decision time needs no weights.** Weighting each fraud by its
+amount (amount ÷ 83.08, the mean fraud amount in `train.csv`, so fraud keeps
+its total weight; honest purchases weigh 1) makes the model rank expensive
+fraud first. Among the 100 test purchases with the highest P(yes), it catches
+$15,923 of fraud in 80 purchases, where `model.json` catches $12,697 in 92. But
+the amount is known when the purchase is scored, so `model.json` can order its
+queue by P(yes) × amount instead: $16,586 in 78. Weighting as well adds
+little: $16,883 in 77. The calibration cards rank the four the same way. Put a
+cost you know per row into the decision; keep weights for what the decision
+cannot see, such as how many purchases a row stands for.
+
 ## What carries over to real data
 
 - **Ignore accuracy on rare classes**; read precision and recall for the rare
@@ -401,3 +464,5 @@ should help, as in [the loan walkthrough](../loan/README.md).
 - **Set the knobs by a held-out score**, held out the same way as the test.
 - **Use `-mode class` for rare classes**; marginal coverage can be met by the
   common class alone. Then size the review queue from the sets.
+- **Weigh a sample to stand for the data it came from** (`-rowweight`); put a
+  cost known at decision time into the decision, not into the weights.
