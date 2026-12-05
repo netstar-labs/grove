@@ -106,6 +106,19 @@ and how many training rows weighed 0 (`provenance.weighted`,
 `params` alone trains unweighted. A model that records them needs grove 0.5.0
 or later to load.
 
+`Options.Monotone` constrains each feature's effect, one entry per feature:
+`1` means the prediction never falls as the feature rises with every other
+feature held, `-1` never rises, `0` is free. The constraint holds at every
+value, not only those seen in training; a missing value has no order and
+follows its learned direction. Binary and Regression only (for Binary it is on
+the log-odds, so on P(class 1) too). Use it for directions you know (a risk
+that can only grow with debt, a premium that can only grow with cover); the
+held-out score cannot always confirm a weak one
+([example/data/loan](../example/data/loan/README.md#12-a-monotone-model)). The
+model records the constraints (`monotone`), and `Load` refuses a model whose
+trees break them. All zeros constrains nothing and gives the unconstrained
+model.
+
 `Fit` refuses, with an error, a NaN or infinite `LearningRate`, `Lambda`,
 `Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a Regression label
 that is NaN or infinite; a Multiclass label that is not a whole number in
@@ -122,7 +135,9 @@ weights whose length is not the number of rows, a weight that is negative,
 NaN or infinite, weights that sum past the float64 range, weight 0 on every
 training row, and weight 0 on every row of the early-stopping hold-out (the
 hold-out is drawn by `Seed` without regard to the weights, so a different
-`Seed` or `ValFraction` can fix that).
+`Seed` or `ValFraction` can fix that); and monotone constraints whose length
+is not the number of features, with an entry other than 1, -1 or 0, or on a
+Multiclass fit.
 
 ## CLI (`app/grove`)
 
@@ -197,6 +212,7 @@ connectors. On a Regression model (saved by the library or a connector),
 | `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction / RNG seed |
 | `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off) / hold-out fraction |
 | `-valgroup` | — | column naming each row's group: the `-earlystop` hold-out takes whole groups (`FitGrouped`; needs `-earlystop`). The column is not a feature; its values may be text, are trimmed, and may not be empty |
+| `-increasing` / `-decreasing` | — | comma lists of features the prediction (P of the second class, alphabetically) may only rise / only fall with, all else held (`Options.Monotone`); two-class targets only. `info` lists them |
 | `-rowweight` | — | column giving each row's weight in the loss (`FitWith`'s `Weights`): a number, 0 or more and finite; 0 leaves the row out of training. The column is not a feature, and every row needs a value. Train prints the mean weight, how many training rows weigh 0 when any do, and a warning when no tree split (each side of a split needs a weighted hessian of at least 1, so weights far below 1 stop every split) |
 
 `predict`, `eval`, `why`, `sweep`, `tune`, `calibrate` and `coverage` align input columns to the model's
@@ -218,6 +234,7 @@ Models trained by this version also carry:
 | node `c` | the node's training cover (summed hessian, 6 significant digits) | `Explain`, `SHAP` |
 | node `ml` | missing values reached this node in training, so its `dl` direction was learned | `Assess` |
 | `ranges` | per feature: training `lo`, `hi`, `seen`, `missing` | `Assess`, `Flips`, `info` |
+| `monotone` | per feature: `1` rising, `-1` falling, `0` free; only after a fit with constraints | `Load` (checks the trees keep it), `info` |
 | `provenance` | rows, training rows, `data_hash` (order-independent fingerprint of the training rows), `sketch` (256 smallest row hashes), `params`, `val_groups` when the early-stopping hold-out took whole groups, and `weighted` and `zero_weight_rows` after a fit with row weights (the hash and sketch cover every row given, zero-weight and hold-out rows included) | `Overlap`, `info` |
 | `conformal` | `alpha`, `mode`, `thresholds` (`n`, `q`, `all`), calibration `rows` and `data_hash`; only after `Calibrate` | `PredictSet`, `PredictInterval`, `Coverage`, `info` |
 | `hash` | SHA-256 of the compact JSON with `hash` empty; written by `Save`, checked by `Load` | `Load`, `info` |
@@ -230,7 +247,8 @@ round does not hold: an older binary refuses a model that carries a field it
 does not know, because the content hash covers that field and the older binary
 drops it before checking. A model with `conformal` needs 0.2.0 or later, one
 with `provenance.val_groups` needs 0.4.0 or later, and one with
-`provenance.weighted` or `provenance.zero_weight_rows` needs 0.5.0 or later.
+`provenance.weighted`, `provenance.zero_weight_rows` or `monotone` needs 0.5.0
+or later.
 
 ## Connectors (`serve` / `mcp`)
 
@@ -246,7 +264,7 @@ HTTP endpoints (the unix socket serves the same mux):
 
 | Method + path | Body / query | Returns |
 |---|---|---|
-| `POST /train` | `{params, features, labels, groups?, weights?, feature_names?, classes?, save?}`; `groups` (one integer per row, with `params.EarlyStop`) holds out whole groups, as `FitGrouped`; `weights` (one number per row, finite and not negative) weighs each row in the loss, as `FitWith`; a null label, group or weight is refused, not read as 0 | model summary, importance, hash |
+| `POST /train` | `{params, features, labels, groups?, weights?, monotone?, feature_names?, classes?, save?}`; `groups` (one integer per row, with `params.EarlyStop`) holds out whole groups, as `FitGrouped`; `weights` (one number per row, finite and not negative) weighs each row in the loss, as `FitWith`; `monotone` (one of 1, -1, 0 per feature) constrains each feature's direction, as `Options.Monotone`; a null label, group, weight or constraint is refused, not read as 0 | model summary, importance, hash |
 | `POST /predict` | `{features:[[...]], assess?, set?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row; with `set`, `sets` + `set_labels` (regression: `intervals`) |
 | `POST /why` | `{features:[[...]], method? ("shap" (default) \| "saabas"), margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation` (with its `method`), `flips`, and on a calibrated model `set` + `set_labels` (regression: `interval`); `notes` for any part an older model cannot do |
 | `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |

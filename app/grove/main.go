@@ -1,7 +1,7 @@
 // Command grove trains and applies gradient-boosted-tree models over any CSV
 // feature matrix (numeric columns + a categorical target). Subcommands:
 //
-//	grove train   -in data.csv -target type [-ignore source,rule_score] -out model.json [-rowweight col] [-earlystop N [-valgroup col]]
+//	grove train   -in data.csv -target type [-ignore source,rule_score] -out model.json [-rowweight col] [-earlystop N [-valgroup col]] [-increasing a,b] [-decreasing c]
 //	grove predict -model model.json -in data.csv
 //	grove eval    -model model.json -in data.csv -target type
 //	grove info    -model model.json
@@ -148,6 +148,8 @@ func train(args []string) error {
 	valFrac := fs.Float64("valfrac", 0.1, "validation hold-out fraction (used with -earlystop)")
 	valGroup := fs.String("valgroup", "", "column naming each row's group: the -earlystop hold-out takes whole groups (the column is not a feature)")
 	rowWeight := fs.String("rowweight", "", "column giving each row's weight in the loss: finite, not negative, 0 leaves the row out (the column is not a feature); weights scale the hessian a split needs, so keep them near 1 or above")
+	increasing := fs.String("increasing", "", "comma list of features P(the second class) may only rise with, all else held (two-class targets)")
+	decreasing := fs.String("decreasing", "", "comma list of features P(the second class) may only fall with, all else held (two-class targets)")
 	seed := fs.Int64("seed", 1, "RNG seed")
 	fs.Parse(args)
 	if *in == "" || *target == "" {
@@ -257,8 +259,15 @@ func train(args []string) error {
 	} else {
 		p.Objective, p.NumClass = grove.Multiclass, len(classes)
 	}
+	mono, err := monotone(featNames, *increasing, *decreasing)
+	if err != nil {
+		return err
+	}
+	if mono != nil && len(classes) != 2 {
+		return fmt.Errorf("-increasing and -decreasing need a two-class target; %q has %d classes", *target, len(classes))
+	}
 
-	m, err := grove.FitWith(X, y, grove.Options{Params: p, Groups: groupIDs, Weights: weights})
+	m, err := grove.FitWith(X, y, grove.Options{Params: p, Groups: groupIDs, Weights: weights, Monotone: mono})
 	if err != nil {
 		return err
 	}
@@ -291,6 +300,33 @@ func train(args []string) error {
 	}
 	printImportance(m)
 	return nil
+}
+
+// monotone turns -increasing and -decreasing into one constraint per feature
+// (+1, -1, 0), or nil when both are empty.
+func monotone(featNames []string, increasing, decreasing string) ([]int, error) {
+	if strings.TrimSpace(increasing) == "" && strings.TrimSpace(decreasing) == "" {
+		return nil, nil
+	}
+	mono := make([]int, len(featNames))
+	seen := map[string]string{}
+	for _, l := range []struct {
+		flag, list string
+		c          int
+	}{{"-increasing", increasing, 1}, {"-decreasing", decreasing, -1}} {
+		for _, name := range slices.Sorted(maps.Keys(splitSet(l.list))) {
+			if prev, ok := seen[name]; ok {
+				return nil, fmt.Errorf("%q is in both %s and %s", name, prev, l.flag)
+			}
+			seen[name] = l.flag
+			f := slices.Index(featNames, name)
+			if f < 0 {
+				return nil, fmt.Errorf("%s %q is not a feature (features: %s)", l.flag, name, strings.Join(featNames, ","))
+			}
+			mono[f] = l.c
+		}
+	}
+	return mono, nil
 }
 
 func printImportance(m *grove.Model) {

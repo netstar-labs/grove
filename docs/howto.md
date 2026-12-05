@@ -69,7 +69,7 @@ Over HTTP and MCP, send `groups` beside `params` in the train request. On the
 CLI, `-valgroup customer` names the column
 ([example/data/fraud](../example/data/fraud/README.md#4-how-many-rounds-the-knobs-and-a-trap-in-early-stopping)).
 
-## 5. Row weights
+## 5. Row weights and monotone constraints
 
 When a row stands for more than one (you kept one common-class row in five to
 train faster) or matters more, weigh it:
@@ -92,6 +92,23 @@ weights. The provenance fingerprints every row given, weight 0 included, so
 `weights` beside `params`; on the CLI,
 `-rowweight share` names the column
 ([example/data/fraud](../example/data/fraud/README.md#7-weights-rows-that-stand-for-more-than-one)).
+
+When you know a feature's direction, make the model keep it:
+
+```go
+// risk may only fall with savings (feature 0) and only rise with debt (feature 1)
+m, _ := grove.FitWith(X, y, grove.Options{
+    Params:   grove.Params{Objective: grove.Binary, Rounds: 100, MaxDepth: 3},
+    Monotone: []int{-1, 1, 0}, // one per feature: 1 rising, -1 falling, 0 free
+})
+// m.Monotone records it; Load checks every tree keeps it
+```
+
+The prediction then moves only one way with that feature, everything else
+held, at every value; advice from `Counterfactuals` and regimes from `Sweep`
+follow suit. Binary and Regression only. Over HTTP and MCP, send `monotone`
+beside `params`; on the CLI, `-increasing savings_k -decreasing debt_ratio`
+([example/data/loan](../example/data/loan/README.md#12-a-monotone-model)).
 
 ## 6. Missing values
 

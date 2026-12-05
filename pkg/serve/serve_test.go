@@ -143,6 +143,26 @@ func TestTrainValGroups(t *testing.T) {
 	}
 }
 
+// monotone reaches FitWith; /model shows it; a bad constraint is a 400.
+func TestTrainMonotone(t *testing.T) {
+	X, y := trainData(300)
+	h := New(t.TempDir()).Handler()
+	p := grove.Params{Objective: grove.Regression, Rounds: 20, MaxDepth: 3}
+	mono := make([]int, len(X[0]))
+	mono[0] = 1
+	if w, out := hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y, Monotone: mono}); w.Code != 200 {
+		t.Fatalf("train: %d %v", w.Code, out)
+	}
+	w, out := hreq(t, h, "GET", "/model", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"monotone":[1,`) {
+		t.Errorf("model: %d %v", w.Code, out)
+	}
+	mono[1] = 3
+	if w, out := hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y, Monotone: mono}); w.Code != 400 || !strings.Contains(fmt.Sprint(out), "monotone constraint 1 is 3") {
+		t.Errorf("bad constraint: %d %v, want 400", w.Code, out)
+	}
+}
+
 // weights reach FitWith beside groups; bad weights are a 400.
 func TestTrainWeights(t *testing.T) {
 	dir := t.TempDir()

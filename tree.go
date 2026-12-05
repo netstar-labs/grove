@@ -1,6 +1,7 @@
 package grove
 
 import (
+	"math"
 	"runtime"
 	"strconv"
 	"sync"
@@ -68,6 +69,9 @@ type treeParams struct {
 	gamma          float64
 	minChildWeight float64
 	lr             float64
+	// mono holds a monotone constraint per feature (+1 rising, -1 falling,
+	// 0 free), or nil for none; nil keeps the unconstrained arithmetic.
+	mono []int
 }
 
 // Building a node's histogram fans out across workers only when it pays: at
@@ -144,7 +148,7 @@ func buildTree(bt [][]uint8, edges [][]float64, g, h []float64, idx []int, p tre
 	b := &builder{bt: bt, edges: edges, g: g, h: h, p: p, t: &tree{}, ar: ar, nWorkers: nWorkers}
 	hg, hh := ar.get()
 	b.buildHist(idx, hg, hh)
-	b.grow(idx, 0, hg, hh)
+	b.grow(idx, 0, hg, hh, math.Inf(-1), math.Inf(1))
 	return *b.t
 }
 
@@ -160,7 +164,9 @@ func (b *builder) leafValue(G, H float64) float64 {
 
 // grow adds the subtree for idx (whose histogram is hg/hh) at the given depth,
 // returns its root node index, and returns hg/hh to the arena when done with them.
-func (b *builder) grow(idx []int, depth int, hg, hh []float64) int {
+// With monotone constraints, every leaf value in the subtree (before the
+// learning rate) lies in [lo, hi].
+func (b *builder) grow(idx []int, depth int, hg, hh []float64, lo, hi float64) int {
 	// node totals: feature 0 occupies indices [0, nb[0]); every sample lands in
 	// one of its bins, so summing that region is the node's (G,H).
 	var G, H float64
@@ -172,7 +178,11 @@ func (b *builder) grow(idx []int, depth int, hg, hh []float64) int {
 	b.t.Nodes = append(b.t.Nodes, node{}) // reserve; filled below
 
 	leaf := func() int {
-		b.t.Nodes[self] = node{Leaf: true, Value: b.leafValue(G, H), Cover: coverOf(H)}
+		v := b.leafValue(G, H)
+		if b.p.mono != nil {
+			v = clamp(-G/(H+b.p.lambda), lo, hi) * b.p.lr
+		}
+		b.t.Nodes[self] = node{Leaf: true, Value: v, Cover: coverOf(H)}
 		b.ar.put(hg, hh)
 		return self
 	}
@@ -180,7 +190,27 @@ func (b *builder) grow(idx []int, depth int, hg, hh []float64) int {
 		return leaf()
 	}
 
-	bestF, bestBin, bestGain, defaultLeft := b.bestSplit(hg, hh, G, H)
+	var bestF, bestBin int
+	var bestGain float64
+	var defaultLeft bool
+	loL, hiL, loR, hiR := lo, hi, lo, hi // the children's bounds
+	if b.p.mono == nil {
+		bestF, bestBin, bestGain, defaultLeft = b.bestSplit(hg, hh, G, H)
+	} else {
+		var wL, wR float64
+		bestF, bestBin, bestGain, defaultLeft, wL, wR = b.bestSplitMono(hg, hh, G, H, lo, hi)
+		// a constrained split divides the range at the midpoint of its
+		// children's values, so every leaf on the lower side stays at or
+		// below every leaf on the upper side
+		if bestF >= 0 && b.p.mono[bestF] != 0 {
+			mid := wL/2 + wR/2
+			if b.p.mono[bestF] > 0 {
+				hiL, loR = mid, mid
+			} else {
+				loL, hiR = mid, mid
+			}
+		}
+	}
 	if bestF < 0 {
 		return leaf()
 	}
@@ -240,11 +270,11 @@ func (b *builder) grow(idx []int, depth int, hg, hh []float64) int {
 	// route the smaller/larger histograms to the correct left/right child.
 	var lIdx, rIdx int
 	if rightSmaller {
-		rIdx = b.grow(right, depth+1, shg, shh)
-		lIdx = b.grow(left, depth+1, lhg, lhh)
+		rIdx = b.grow(right, depth+1, shg, shh, loR, hiR)
+		lIdx = b.grow(left, depth+1, lhg, lhh, loL, hiL)
 	} else {
-		lIdx = b.grow(left, depth+1, shg, shh)
-		rIdx = b.grow(right, depth+1, lhg, lhh)
+		lIdx = b.grow(left, depth+1, shg, shh, loL, hiL)
+		rIdx = b.grow(right, depth+1, lhg, lhh, loR, hiR)
 	}
 	b.t.Nodes[self] = node{
 		Feature:     bestF,
@@ -345,6 +375,67 @@ func (b *builder) bestSplit(hg, hh []float64, G, H float64) (bestF, bestBin int,
 		}
 	}
 	return
+}
+
+// bestSplitMono is bestSplit under monotone constraints, for a node whose
+// values must lie in [lo, hi]. Each child's value is clamped to that range; a
+// split on a constrained feature whose clamped values go the wrong way is not
+// a candidate; and the gain is the loss reduction at the clamped values. It
+// also returns the best split's clamped child values (before the learning
+// rate), from which grow bounds the children.
+func (b *builder) bestSplitMono(hg, hh []float64, G, H, lo, hi float64) (bestF, bestBin int, bestGain float64, defaultLeft bool, wL, wR float64) {
+	bestF, bestBin, bestGain, defaultLeft = -1, 0, b.p.gamma, true
+	try := func(f, bin int, GL, HL float64, left bool) {
+		if g, l, r, ok := b.gainMono(GL, HL, G, H, lo, hi, b.p.mono[f]); ok && g > bestGain {
+			bestF, bestBin, bestGain, defaultLeft, wL, wR = f, bin, g, left, l, r
+		}
+	}
+	for f := 0; f < b.ar.d; f++ {
+		nbReg := len(b.edges[f]) + 1
+		if nbReg < 2 {
+			continue
+		}
+		off := b.ar.off[f]
+		Gm, Hm := hg[off+nbReg], hh[off+nbReg]
+		hasMissing := Gm != 0 || Hm != 0
+		var GL, HL float64
+		for bin := 0; bin < nbReg-1; bin++ {
+			GL += hg[off+bin]
+			HL += hh[off+bin]
+			if !hasMissing {
+				try(f, bin, GL, HL, true)
+				continue
+			}
+			try(f, bin, GL+Gm, HL+Hm, true)
+			try(f, bin, GL, HL, false)
+		}
+	}
+	return
+}
+
+// gainMono is gainOf with the children's values clamped to [lo, hi]: the
+// second-order loss at the parent's clamped value minus the children's at
+// theirs. It is ok=false if a child is under-weight or if, for a constrained
+// feature (c != 0), the clamped values go against the constraint.
+func (b *builder) gainMono(GL, HL, G, H, lo, hi float64, c int) (gain, wL, wR float64, ok bool) {
+	GR, HR := G-GL, H-HL
+	if HL < b.p.minChildWeight || HR < b.p.minChildWeight {
+		return 0, 0, 0, false
+	}
+	wL = clamp(-GL/(HL+b.p.lambda), lo, hi)
+	wR = clamp(-GR/(HR+b.p.lambda), lo, hi)
+	if c > 0 && wL > wR || c < 0 && wL < wR {
+		return 0, 0, 0, false
+	}
+	wP := clamp(-G/(H+b.p.lambda), lo, hi)
+	return b.lossAt(G, H, wP) - b.lossAt(GL, HL, wL) - b.lossAt(GR, HR, wR), wL, wR, true
+}
+
+// lossAt is the second-order loss of a node with sums G, H at value w:
+// G·w + ½(H+λ)·w². At the optimum -G/(H+λ) it is -½G²/(H+λ), so gainMono
+// equals gainOf when nothing is clamped.
+func (b *builder) lossAt(G, H, w float64) float64 {
+	return G*w + 0.5*(H+b.p.lambda)*w*w
 }
 
 // gainOf is the regularized gain of a split with the given left sums (right is

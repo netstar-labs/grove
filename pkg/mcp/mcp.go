@@ -204,13 +204,14 @@ func fail(id json.RawMessage, code int, msg string) rpcResp {
 var tools = []map[string]any{
 	{
 		"name":        "grove_train",
-		"description": "Train a grove model from raw feature rows (null for a missing value) and labels (never null); makes it current and optionally saves it. With params.EarlyStop, groups (one integer id per row, such as a customer) makes the early-stopping hold-out take whole groups. weights (one number per row, finite and not negative) says how much each row counts in the loss; 0 leaves a row out.",
+		"description": "Train a grove model from raw feature rows (null for a missing value) and labels (never null); makes it current and optionally saves it. With params.EarlyStop, groups (one integer id per row, such as a customer) makes the early-stopping hold-out take whole groups. weights (one number per row, finite and not negative) says how much each row counts in the loss; 0 leaves a row out. monotone (one integer per feature: 1, -1 or 0; Binary and Regression) makes the prediction only rise (1) or only fall (-1) with a feature, all else held.",
 		"inputSchema": obj(map[string]any{
 			"params":        obj(nil),
 			"features":      rows(),
 			"labels":        arr(num()),
 			"groups":        arr(num()),
 			"weights":       arr(num()),
+			"monotone":      arr(num()),
 			"feature_names": arr(str()),
 			"classes":       arr(str()),
 			"save":          str(),

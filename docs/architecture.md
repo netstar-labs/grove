@@ -67,6 +67,23 @@ If no split clears the bar, the node becomes a leaf with the regularized optimal
 weight `−G/(H+λ)`, shrunk by the learning rate. The gain of each split is recorded
 on the node — that's what powers `Importance()`.
 
+**Monotone constraints** (`Options.Monotone`) follow XGBoost's method. Every
+node carries bounds `[lo, hi]` on its values, unbounded at the root. A
+candidate split clamps both children's values `−G/(H+λ)` into the bounds and,
+on a constrained feature, is refused when they go the wrong way; its gain is
+the second-order loss reduction at the clamped values, `L(w) = G·w + ½(H+λ)·w²`
+(which equals the formula above when nothing is clamped). A split on a feature
+with constraint +1 gives the left child `[lo, mid]` and the right `[mid, hi]`,
+where `mid` is halfway between the two children's values (−1 mirrors it);
+other splits pass the bounds down unchanged; leaves are clamped. So at every
+constrained split each leaf on the lower side is at most each leaf on the
+upper side, which makes the tree, and the sum of trees, monotone in that
+feature at every value; a missing value has no order and follows its default
+direction. `Load` re-checks exactly that property per split from the stored
+leaf values (a min and max per subtree, one reverse pass), so a model file
+cannot claim constraints its trees break. An unconstrained fit takes the
+original split search and leaf arithmetic, unchanged.
+
 Each node also records two facts the why layer needs. Its **cover** (`c`) is the
 hessian sum of the training rows that reached it, rounded to 6 significant
 digits to keep the file small; `Explain` weights subtrees by it. **MissLearned**
@@ -140,7 +157,7 @@ longer matches it; `Sum` computes it without saving. All of these fields are
 optional, so older models load and predict unchanged, and the format version
 stays 1. An older binary refuses a newer model that carries a field it does not
 know (`conformal` before 0.2.0, `provenance.val_groups` before 0.4.0,
-`provenance.weighted` and `zero_weight_rows` before 0.5.0), because
+`provenance.weighted`, `zero_weight_rows` and `monotone` before 0.5.0), because
 it drops the field and the hash no longer matches.
 
 `Fit` refuses non-finite parameters and Regression labels, and checks the

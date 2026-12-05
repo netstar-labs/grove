@@ -317,7 +317,8 @@ $ grove counterfactual -model model.json -in review.csv -source nearcut -margin 
 search complete: 9 changed rows scored
 ```
 
-Directions keep advice sensible; they do not make the model monotone. An
+Directions keep advice sensible; they do not make the model monotone (step 12
+does). An
 applicant 0.006 from the cut is flipped by changes too small to mean anything,
 in either direction: the honest answer is that this one is a coin toss for the
 model. A score this close to the cut is a case for a person to review.
@@ -437,6 +438,72 @@ search stopped after 105 changed rows scored; cheaper changes may exist
 The 105 are the single changes. Every pair's grid would have taken the count
 past 500, so no pair was scored, and the complete search (step 5, `-max`) found
 a cheaper pair at 0.375. The default budget, 100,000,000, was never reached here.
+
+## 12. A monotone model
+
+Step 7's trees were not monotone, and `-up` and `-down` only kept that out of
+the advice. **`-increasing`** and **`-decreasing`** constrain the fit itself:
+with every other feature held, P(yes) may only rise with the features in the
+first list and only fall with those in the second, at every value, not only
+the values in training. The directions here come from the rule (`z` above);
+`utilization` (a symptom, step 8) and `credit_years` (not in `z`) stay free:
+
+```
+$ grove train -in train.csv -target repaid -rounds 100 -depth 3 \
+    -increasing savings_k,income_k,term_months,employment_years -decreasing debt_ratio,loan_k,late_2y -out mono.json
+trained binary model: 3000 rows, 9 features, 2 classes [no yes], 100 trees -> mono.json
+...
+$ grove info -model mono.json | grep monotone
+monotone:  increasing income_k,employment_years,savings_k,term_months; decreasing late_2y,debt_ratio,loan_k (checked on load)
+$ grove eval -model mono.json -in test.csv -target repaid
+in-sample check: no training rows found (of 127 sampled rows)
+accuracy: 0.8293 (1244/1500)
+log loss: 0.3798
+...
+```
+
+Loading the model checks that every tree keeps the constraints, so a file
+edited to break them is refused. They cost nothing measurable here: log loss
+0.3601 on the calibration rows and 0.3798 on the test rows, against 0.3597 and
+0.3811 for `model.json`. For `nearcut`, savings now only raise P(yes):
+
+```
+$ grove sweep -model mono.json -in review.csv -row 4 -feature savings_k -margin 1.65569
+savings_k for row 4 (value 1.3), other features fixed, cut at log-odds 1.65569
+training range [0, 500.6]
+  values                             class                P(yes)
+  (-inf, 1.95]                       no                   0.8353  <- this row
+  (1.95, 3.55]                       no                   0.8386
+  (3.55, 4.65]                       yes                  0.8413  * class changes
+  (4.65, 6.65]                       yes                  0.8466
+...
+```
+
+and the cheapest advice at step 7's cut, with no `-up` or `-down`, is to save
+more, not less:
+
+```
+$ grove counterfactual -model mono.json -in review.csv -source nearcut -margin 1.65569 -fixed $H -n 3
+row 4 (nearcut): predicted no, P(yes) = 0.8353, cut at log-odds 1.65569; status determined
+...
+  1. cost 0.004495: savings_k 1.3 -> just above 3.55 (any of (3.55, 3.75]) -> yes, P(yes) = 0.8413
+  2. cost 0.01: debt_ratio 0.14 -> 0.135 (any of (0.125, 0.135]) -> yes, P(yes) = 0.8670
+  3. cost 0.015: utilization 0.07 -> 0.055 (any of (-inf, 0.055]) -> yes, P(yes) = 0.8429
+search complete: 940 changed rows scored
+```
+
+(Step 7's cut is used to compare like with like. This model's own cut from
+costs, by step 2's `tune`, is 0.809562 (log-odds 1.44717), and at that cut
+`nearcut` is approved.)
+
+**A constraint is a claim, and the score cannot always check it.** Constrain
+`debt_ratio` the wrong way (rising) and the calibration log loss jumps to
+0.3975. Constrain `savings_k` the wrong way and it improves, to 0.3557:
+allowed only to fall, the trees ignore savings altogether (gain 0), and
+dropping the column scores about the same, 0.3562. The rule's effect of
+savings, 0.3·ln(1 + savings_k), is small next to the noise in 3000 rows, so
+held-out loss cannot tell its direction. The direction has to come from what
+you know about the world, as it came here from the rule.
 
 ## What this does not tell you
 

@@ -28,6 +28,13 @@ type Model struct {
 	FeatureNames []string  `json:"feature_names,omitempty"` // column order Predict expects
 	Classes      []string  `json:"classes,omitempty"`       // label for each class index (optional)
 
+	// Monotone is the fit's monotone constraint per feature (+1 rising, -1
+	// falling, 0 free), or nil. Load checks that every tree keeps it: at each
+	// split on a constrained feature, every leaf on the lower side is at most
+	// (for -1, at least) every leaf on the upper side. A model with it needs
+	// grove 0.5.0 or later to load.
+	Monotone []int `json:"monotone,omitempty"`
+
 	// Ranges holds, per feature, what training saw: the observed minimum and
 	// maximum and how many values were present or missing. Assess uses it to
 	// refuse inputs outside the training range. Nil in models saved before it
@@ -365,6 +372,19 @@ func (m *Model) validate() error {
 	if err := m.validateConformal(); err != nil {
 		return err
 	}
+	if m.Monotone != nil {
+		if m.Objective == Multiclass {
+			return errors.New("grove: a multiclass model with monotone constraints")
+		}
+		if len(m.Monotone) != m.NumFeature {
+			return fmt.Errorf("grove: monotone has %d entries, want num_feature %d", len(m.Monotone), m.NumFeature)
+		}
+		for f, c := range m.Monotone {
+			if c < -1 || c > 1 {
+				return fmt.Errorf("grove: monotone constraint %d is %d", f, c)
+			}
+		}
+	}
 	for r, round := range m.Rounds {
 		if len(round) != m.NumClass {
 			return fmt.Errorf("grove: round %d has %d trees, want %d", r, len(round), m.NumClass)
@@ -373,6 +393,37 @@ func (m *Model) validate() error {
 			if err := validateTree(round[c], m.NumFeature); err != nil {
 				return fmt.Errorf("grove: round %d class %d: %w", r, c, err)
 			}
+			if err := monotoneTree(round[c], m.Monotone); err != nil {
+				return fmt.Errorf("grove: round %d class %d: %w", r, c, err)
+			}
+		}
+	}
+	return nil
+}
+
+// monotoneTree checks that a tree keeps the constraints in mono: at each split
+// on a feature with constraint +1, the largest leaf below the left child is
+// at most the smallest below the right child (for -1, the smallest at least
+// the largest). Then raising the feature, all else held, can only move a row
+// to a leaf no lower (no higher), and the ensemble, a sum of such trees, keeps
+// the constraint. The tree must already have passed validateTree, so children
+// follow their parents and a reverse pass sees every child first.
+func monotoneTree(t tree, mono []int) error {
+	if mono == nil {
+		return nil
+	}
+	lo := make([]float64, len(t.Nodes))
+	hi := make([]float64, len(t.Nodes))
+	for i := len(t.Nodes) - 1; i >= 0; i-- {
+		n := t.Nodes[i]
+		if n.Leaf {
+			lo[i], hi[i] = n.Value, n.Value
+			continue
+		}
+		lo[i], hi[i] = min(lo[n.Left], lo[n.Right]), max(hi[n.Left], hi[n.Right])
+		switch c := mono[n.Feature]; {
+		case c > 0 && hi[n.Left] > lo[n.Right], c < 0 && lo[n.Left] < hi[n.Right]:
+			return fmt.Errorf("node %d splits feature %d against its monotone constraint %+d", i, n.Feature, c)
 		}
 	}
 	return nil

@@ -31,6 +31,15 @@ type Options struct {
 	// so MinChildWeight and Lambda see their scale: weights that average about
 	// 1 keep the defaults meaningful. Nil weighs every row 1.
 	Weights []float64
+	// Monotone constrains each feature's effect, one entry per feature: +1
+	// makes the prediction never fall as the feature rises (other features
+	// held), -1 never rise, 0 leaves it free. It holds for every value the
+	// feature can take, not only those seen in training; a missing value is
+	// not ordered and follows its learned direction. Binary and Regression
+	// only. The model records the constraints (Model.Monotone), and Load
+	// checks that every tree keeps them. Nil, or all zeros, constrains
+	// nothing.
+	Monotone []int
 }
 
 // FitWith is Fit with per-row options: groups for the early-stopping hold-out
@@ -60,7 +69,7 @@ func FitGrouped(X [][]float64, y []float64, groups []int, p Params) (*Model, err
 }
 
 func fit(X [][]float64, y []float64, o Options) (*Model, error) {
-	p, groups, w := o.Params, o.Groups, o.Weights
+	p, groups, w, mono := o.Params, o.Groups, o.Weights, o.Monotone
 	if err := p.fill(); err != nil {
 		return nil, err
 	}
@@ -98,6 +107,25 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 			if math.IsNaN(yi) || math.IsInf(yi, 0) {
 				return nil, errors.New("grove: regression labels must be finite")
 			}
+		}
+	}
+
+	if mono != nil {
+		if p.Objective == Multiclass {
+			return nil, errors.New("grove: monotone constraints need Binary or Regression")
+		}
+		if len(mono) != d {
+			return nil, fmt.Errorf("grove: %d monotone constraints for %d features", len(mono), d)
+		}
+		for f, c := range mono {
+			if c < -1 || c > 1 {
+				return nil, fmt.Errorf("grove: monotone constraint %d is %d; use 1, -1 or 0", f, c)
+			}
+		}
+		if !slices.ContainsFunc(mono, func(c int) bool { return c != 0 }) {
+			mono = nil // all free: the unconstrained fit, bit for bit
+		} else {
+			mono = slices.Clone(mono)
 		}
 	}
 
@@ -185,6 +213,7 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 		NumFeature:   d,
 		Base:         base,
 		LearningRate: p.LearningRate,
+		Monotone:     mono,
 	}
 	tp := treeParams{
 		maxDepth:       p.MaxDepth,
@@ -192,6 +221,7 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 		gamma:          p.Gamma,
 		minChildWeight: p.MinChildWeight,
 		lr:             p.LearningRate,
+		mono:           mono,
 	}
 
 	prob := make([]float64, k)

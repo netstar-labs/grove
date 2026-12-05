@@ -1082,6 +1082,62 @@ func TestLoanWalkthrough(t *testing.T) {
 		"search complete: 6081 changed rows scored\n")
 	cf("budget", "stretched", with(capped, "-n", "3", "-max-eval", "500"),
 		"  1. cost 0.3879: loan_k 30 -> 7.5 (any of (6.5, 7.5]) -> yes, P(yes) = 0.8623\nsearch stopped after 105 changed rows scored; cheaper changes may exist\n")
+
+	// 12. a monotone model
+	up, down := "savings_k,income_k,term_months,employment_years", "debt_ratio,loan_k,late_2y"
+	wantLines(t, "train monotone", fit("mono.json", "-rounds", "100", "-depth", "3", "-increasing", up, "-decreasing", down), q,
+		"trained binary model: 3000 rows, 9 features, 2 classes [no yes], 100 trees")
+	wantLines(t, "info monotone", run(t, info, "-model", model("mono.json")), q,
+		"monotone:  increasing income_k,employment_years,savings_k,term_months; decreasing late_2y,debt_ratio,loan_k (checked on load)\n")
+	wantLines(t, "eval monotone", run(t, eval, "-model", model("mono.json"), "-in", in("test.csv"), "-target", "repaid"), q,
+		"in-sample check: no training rows found (of 127 sampled rows)\naccuracy: 0.8293 (1244/1500)\nlog loss: 0.3798\n")
+	says(fmt.Sprintf("log loss %s on the calibration rows and 0.3798 on the test rows, against 0.3597 and 0.3811 for `model.json`.",
+		strings.TrimPrefix(logLoss(model("mono.json")), "log loss: ")))
+	sw := run(t, sweep, "-model", model("mono.json"), "-in", in("review.csv"), "-row", "4", "-feature", "savings_k", "-margin", margin)
+	wantLines(t, "sweep monotone", sw, q, "savings_k for row 4 (value 1.3), other features fixed, cut at log-odds 1.65569\n",
+		"  (-inf, 1.95]                       no                   0.8353  <- this row\n",
+		"  (1.95, 3.55]                       no                   0.8386\n",
+		"  (3.55, 4.65]                       yes                  0.8413  * class changes\n",
+		"  (4.65, 6.65]                       yes                  0.8466\n")
+	// "savings now only raise P(yes)": every regime, not only those quoted
+	var ps []float64
+	for _, l := range strings.Split(sw, "\n") {
+		if f := strings.Fields(l); len(f) >= 4 && strings.HasPrefix(f[0], "(") {
+			v, err := strconv.ParseFloat(f[3], 64)
+			if err != nil {
+				t.Fatalf("sweep line %q", l)
+			}
+			ps = append(ps, v)
+		}
+	}
+	if len(ps) < 10 || !slices.IsSorted(ps) {
+		t.Errorf("the monotone sweep's P(yes) is not rising: %v", ps)
+	}
+	wantLines(t, "counterfactual monotone", run(t, counterfactual, "-model", model("mono.json"), "-in", in("review.csv"), "-source", "nearcut", "-margin", margin, "-fixed", held, "-n", "3"), q,
+		"row 4 (nearcut): predicted no, P(yes) = 0.8353, cut at log-odds 1.65569; status determined\n",
+		"  1. cost 0.004495: savings_k 1.3 -> just above 3.55 (any of (3.55, 3.75]) -> yes, P(yes) = 0.8413\n",
+		"  2. cost 0.01: debt_ratio 0.14 -> 0.135 (any of (0.125, 0.135]) -> yes, P(yes) = 0.8670\n",
+		"  3. cost 0.015: utilization 0.07 -> 0.055 (any of (-inf, 0.055]) -> yes, P(yes) = 0.8429\n",
+		"search complete: 940 changed rows scored\n")
+	wantLines(t, "tune monotone", run(t, tune, "-model", model("mono.json"), "-in", in("calib.csv"), "-target", "repaid", "-metric", "cost", "-fp-cost", "4", "-fn-cost", "1"), "",
+		"best cut for cost: predict yes when P(yes) >= 0.809562 (log-odds 1.44717)")
+	says("This model's own cut from costs, by step 2's `tune`, is 0.809562 (log-odds 1.44717), and at that cut `nearcut` is approved.")
+	wantLines(t, "nearcut at its own cut", run(t, counterfactual, "-model", model("mono.json"), "-in", in("review.csv"), "-source", "nearcut", "-margin", "1.44717", "-n", "1"), "",
+		"row 4 (nearcut): predicted yes, P(yes) = 0.8353, cut at log-odds 1.44717")
+	// a constraint is a claim: wrong on debt_ratio it shows, wrong on savings it does not
+	fit("wrongdebt.json", "-rounds", "100", "-depth", "3", "-increasing", up+",debt_ratio", "-decreasing", "loan_k,late_2y")
+	fit("wrongsav.json", "-rounds", "100", "-depth", "3", "-increasing", "income_k,term_months,employment_years", "-decreasing", "savings_k,"+down)
+	fit("nosav.json", "-ignore", "source,savings_k", "-rounds", "100", "-depth", "3")
+	says(fmt.Sprintf("Constrain `debt_ratio` the wrong way (rising) and the calibration log loss jumps to %s. Constrain `savings_k` the wrong way and it improves, to %s:",
+		strings.TrimPrefix(logLoss(model("wrongdebt.json")), "log loss: "), strings.TrimPrefix(logLoss(model("wrongsav.json")), "log loss: ")))
+	says(fmt.Sprintf("dropping the column scores about the same, %s.", strings.TrimPrefix(logLoss(model("nosav.json")), "log loss: ")))
+	ws, err := grove.LoadFile(model("wrongsav.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := ws.Importance()[slices.Index(ws.FeatureNames, "savings_k")]; g != 0 {
+		t.Errorf("savings constrained the wrong way: gain %g, the README says 0", g)
+	}
 }
 
 // correlation is Pearson's r.

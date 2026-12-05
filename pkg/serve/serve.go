@@ -34,11 +34,12 @@ func New(dir string) *Server { return &Server{dir: dir} }
 
 // TrainRequest carries the raw training matrix and hyperparameters.
 type TrainRequest struct {
-	Params       grove.Params `json:"params"`            // objective, rounds, depth, …
-	Features     Matrix       `json:"features"`          // n×d row-major; null is a missing value
-	Labels       Labels       `json:"labels"`            // n: 0/1, class index, or continuous; never null
-	Groups       Groups       `json:"groups,omitempty"`  // n group ids: the early-stopping hold-out takes whole groups (grove.FitGrouped); never null
-	Weights      Weights      `json:"weights,omitempty"` // n row weights, finite and not negative (grove.FitWith); never null
+	Params       grove.Params `json:"params"`             // objective, rounds, depth, …
+	Features     Matrix       `json:"features"`           // n×d row-major; null is a missing value
+	Labels       Labels       `json:"labels"`             // n: 0/1, class index, or continuous; never null
+	Groups       Groups       `json:"groups,omitempty"`   // n group ids: the early-stopping hold-out takes whole groups (grove.FitGrouped); never null
+	Weights      Weights      `json:"weights,omitempty"`  // n row weights, finite and not negative (grove.FitWith); never null
+	Monotone     Constraints  `json:"monotone,omitempty"` // d constraints: 1 rising, -1 falling, 0 free (Binary and Regression); never null
 	FeatureNames []string     `json:"feature_names,omitempty"`
 	Classes      []string     `json:"classes,omitempty"` // class-index → label
 	Save         string       `json:"save,omitempty"`    // if set, also persist under this name
@@ -99,6 +100,8 @@ type ModelInfo struct {
 	Provenance *grove.Provenance `json:"provenance,omitempty"`
 	// Conformal is the calibration from /calibrate, absent until there is one.
 	Conformal *grove.Conformal `json:"conformal,omitempty"`
+	// Monotone is the fit's constraint per feature, absent when it had none.
+	Monotone []int `json:"monotone,omitempty"`
 }
 
 var errNoModel = errors.New("serve: no model loaded")
@@ -110,7 +113,7 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	if err := s.checkName(req.Save); err != nil { // before the swap: a refused request changes nothing
 		return TrainResponse{}, err
 	}
-	m, err := grove.FitWith(req.Features, req.Labels, grove.Options{Params: req.Params, Groups: req.Groups, Weights: req.Weights})
+	m, err := grove.FitWith(req.Features, req.Labels, grove.Options{Params: req.Params, Groups: req.Groups, Weights: req.Weights, Monotone: req.Monotone})
 	if err != nil {
 		return TrainResponse{}, err
 	}
@@ -253,7 +256,7 @@ func info(m *grove.Model, hash string) ModelInfo {
 	mi := ModelInfo{
 		Objective: m.Objective, NumClass: m.NumClass, NumFeature: m.NumFeature,
 		Trees: m.TreeCount(), Classes: m.Classes, FeatureNames: m.FeatureNames,
-		Importance: m.Importance(), Hash: hash, Ranges: m.Ranges, Conformal: m.Conformal,
+		Importance: m.Importance(), Hash: hash, Ranges: m.Ranges, Conformal: m.Conformal, Monotone: m.Monotone,
 	}
 	if m.Provenance != nil {
 		pv := *m.Provenance

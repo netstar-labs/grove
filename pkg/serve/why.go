@@ -97,6 +97,14 @@ func (g *Groups) UnmarshalJSON(b []byte) error {
 	return noNulls(b, (*[]int)(g), "serve: group %d is null; every row needs a group")
 }
 
+// Constraints is one monotone constraint per feature; a null is refused.
+type Constraints []int
+
+// UnmarshalJSON reads integers and rejects null.
+func (c *Constraints) UnmarshalJSON(b []byte) error {
+	return noNulls(b, (*[]int)(c), "serve: monotone constraint %d is null; use 1, -1 or 0")
+}
+
 // noNulls decodes a JSON array into *dst, refusing a null element with
 // errf (given its index); a null array decodes as nil.
 func noNulls[T any](b []byte, dst *[]T, errf string) error {

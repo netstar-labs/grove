@@ -62,6 +62,19 @@ func info(args []string) error {
 	} else {
 		fmt.Println("trained:   no provenance (saved by an older grove; retrain to record it)")
 	}
+	if m.Monotone != nil {
+		var up, down []string
+		for f, c := range m.Monotone {
+			name := featName(m, f)
+			switch c {
+			case 1:
+				up = append(up, name)
+			case -1:
+				down = append(down, name)
+			}
+		}
+		fmt.Printf("monotone:  increasing %s; decreasing %s (checked on load)\n", listOrNone(up), listOrNone(down))
+	}
 	printCalibration(m)
 	imp := m.Importance()
 	fmt.Printf("%-28s %12s %12s %8s %8s %12s\n", "feature", "train min", "train max", "seen", "missing", "gain")
@@ -586,3 +599,11 @@ func fmtNum(v float64) string {
 func fmtSigned(v float64) string { return fmt.Sprintf("%+.4f", v) }
 
 func sigmoidF(x float64) float64 { return 1 / (1 + math.Exp(-x)) }
+
+// listOrNone joins names with commas, or says none.
+func listOrNone(names []string) string {
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ",")
+}

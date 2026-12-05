@@ -516,6 +516,34 @@ func TestMCPTrainGroups(t *testing.T) {
 	}
 }
 
+// grove_train passes monotone through: the saved model keeps it.
+func TestMCPTrainMonotone(t *testing.T) {
+	X, y := make([][]float64, 200), make([]float64, 200)
+	for i := range X {
+		X[i] = []float64{float64(i % 17), float64(i % 5)}
+		y[i] = float64(i % 2)
+	}
+	call := req(1, "tools/call", map[string]any{"name": "grove_train", "arguments": map[string]any{
+		"params": map[string]any{"Objective": "binary", "Rounds": 10}, "features": X, "labels": y, "monotone": []int{0, -1}, "save": "m"}})
+	dir := t.TempDir()
+	var out bytes.Buffer
+	if err := New(dir).Serve(strings.NewReader(call), &out); err != nil {
+		t.Fatal(err)
+	}
+	var ok rpcResp
+	if err := json.NewDecoder(&out).Decode(&ok); err != nil {
+		t.Fatal(err)
+	}
+	toolResultText(t, ok)
+	m, err := grove.LoadFile(filepath.Join(dir, "m.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(m.Monotone, []int{0, -1}) {
+		t.Errorf("saved model's monotone %v", m.Monotone)
+	}
+}
+
 // grove_train passes weights through: the saved model is weighted, and a
 // negative weight is a tool error.
 func TestMCPTrainWeights(t *testing.T) {
