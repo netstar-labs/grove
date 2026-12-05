@@ -173,9 +173,9 @@ func train(args []string) error {
 	X := make([][]float64, len(rows))
 	y := make([]float64, len(rows))
 	for i, r := range rows {
-		x, err := features(r, featCols)
+		x, err := features(header, r, featCols)
 		if err != nil {
-			return fmt.Errorf("row %d: %w", i+2, err)
+			return fmt.Errorf("line %d: %w", i+2, err)
 		}
 		X[i] = x
 		y[i] = float64(classIdx[r[tCol]])
@@ -266,10 +266,10 @@ func predict(args []string) error {
 	if err := w.Write(head); err != nil {
 		return err
 	}
-	for _, r := range rows {
-		x, err := features(r, cols)
+	for i, r := range rows {
+		x, err := features(header, r, cols)
 		if err != nil {
-			return err
+			return fmt.Errorf("line %d: %w", i+2, err)
 		}
 		src := ""
 		if srcCol >= 0 {
@@ -347,10 +347,10 @@ func eval(args []string) error {
 	correct := 0
 	var logloss float64
 	confusion := map[string]int{}
-	for _, r := range rows {
-		x, err := features(r, cols)
+	for i, r := range rows {
+		x, err := features(header, r, cols)
 		if err != nil {
-			return err
+			return fmt.Errorf("line %d: %w", i+2, err)
 		}
 		predIdx := m.PredictClass(x)
 		predName := className(m, predIdx)

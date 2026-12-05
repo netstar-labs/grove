@@ -78,7 +78,7 @@ func TestCounterfactualCommand(t *testing.T) {
 		cols, _ := alignFeatures(header, m.FeatureNames)
 		var ri int
 		fmt.Sscan(tc.args[1], &ri)
-		x, _ := featuresMissing(rows[ri-1], cols)
+		x, _ := featuresMissing(header, rows[ri-1], cols)
 		o := tc.o
 		if o.N == 0 {
 			o.N = 5
@@ -197,7 +197,7 @@ func TestCounterfactualCommandMulticlass(t *testing.T) {
 	cols, _ := alignFeatures(header, m.FeatureNames)
 	answers := 0
 	for _, ri := range []int{1, 2, 3, 4} {
-		x, _ := featuresMissing(rows[ri-1], cols)
+		x, _ := featuresMissing(header, rows[ri-1], cols)
 		for _, target := range []string{"", "high"} {
 			args := []string{"-model", model, "-in", data, "-row", fmt.Sprint(ri)}
 			o := grove.CounterfactualOptions{N: 5}

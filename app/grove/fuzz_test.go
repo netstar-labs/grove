@@ -12,7 +12,7 @@ func FuzzFeatures(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, cell string) {
-		x, err := features([]string{cell}, []int{0})
+		x, err := features([]string{"f"}, []string{cell}, []int{0})
 		if err != nil {
 			return // rejected — fine
 		}

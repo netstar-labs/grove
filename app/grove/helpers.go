@@ -78,15 +78,16 @@ func alignFeatures(header, featNames []string) ([]int, error) {
 
 // features extracts a numeric feature vector from a row at the given columns,
 // rejecting non-numeric and non-finite cells (a NaN/Inf would route silently).
-func features(row []string, cols []int) ([]float64, error) {
+// Errors name the column by its header.
+func features(header, row []string, cols []int) ([]float64, error) {
 	x := make([]float64, len(cols))
 	for j, c := range cols {
 		v, err := strconv.ParseFloat(strings.TrimSpace(row[c]), 64)
 		if err != nil {
-			return nil, fmt.Errorf("column %d (%q) is not numeric", c, row[c])
+			return nil, fmt.Errorf("column %q: %q is not numeric", header[c], row[c])
 		}
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return nil, fmt.Errorf("column %d (%q) is not finite", c, row[c])
+			return nil, fmt.Errorf("column %q: %q is not finite", header[c], row[c])
 		}
 		x[j] = v
 	}
