@@ -49,8 +49,10 @@ are dropped (purged): their labels would be made of the next split's prices.
 The last ten days of 2025 have no label at all.
 
 All output below is real; run the commands from this directory. It was produced
-on arm64; on amd64 every line quoted here came out the same, and only the model
-hashes, which are not quoted, differed.
+on arm64. On amd64 every line quoted here came out the same except one: on a CPU
+with FMA, such as the Linux machine the tests run on, step 1's log loss with
+`close` is 0.8482 (Go's `math.Exp` takes a fused path there). The model hashes,
+which are not quoted, differ too.
 
 ```
 $ head -3 train.csv

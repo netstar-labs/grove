@@ -45,8 +45,8 @@ is not in `z`**: it is a symptom of strain, not a cause of default (step 8).
 
 All output below is real; run the commands from this directory. It was produced
 on arm64; on amd64 every line quoted here came out the same, except step 4's
-count of changed rows scored: 7516 on amd64, from a difference in float
-rounding. The answers did not change. Where output is cut, `...` marks it.
+count of changed rows scored, which can be 7516 there, from a difference in
+float rounding. The answers did not change. Where output is cut, `...` marks it.
 
 ```
 $ head -3 train.csv

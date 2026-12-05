@@ -5,6 +5,12 @@ written down in [`gen/`](gen), so you can check what grove reports
 against the truth: whether it found the thresholds, where it is unsure, and where
 it is wrong.
 
+Each walkthrough quotes real output, and a test checks the quotes. Floating-point
+rounding differs a little between machines (arm64 probably fuses some
+multiply-adds, and Go's `math.Exp` on amd64 takes a fused path on CPUs with FMA),
+so elsewhere a model hash and the last digit of a few numbers can differ. Each
+walkthrough says where it saw a difference.
+
 | Dataset | Task | Files | What it shows | Walkthrough |
 |---|---|---|---|---|
 | [`phishing/`](phishing) | Binary: legit or phish, from URL and DNS signals | `train.csv` 3000, `calib.csv` 1500, `test.csv` 1500, `review.csv` 8 rows | The whole CLI process: train, eval, tune, calibrate, coverage, predict, why, sweep, counterfactual. A text column to drop, an out-of-range row, a missing value, a verdict no single change explains | [phishing/README.md](phishing/README.md) |

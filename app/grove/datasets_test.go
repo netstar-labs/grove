@@ -264,8 +264,18 @@ func TestTradingWalkthrough(t *testing.T) {
 	wantLines(t, "eval shuffled", run(t, eval, "-model", model("shuffled.json"), "-in", in("shuffled-test.csv"), "-target", "signal"), q,
 		"accuracy: 0.7295 (1491/2044)", "log loss: 0.6676")
 	trainOn("train.csv", "signal", "source,buy", "with-close.json")
-	wantLines(t, "eval with close", run(t, eval, "-model", model("with-close.json"), "-in", in("calib.csv"), "-target", "signal"), q,
-		"accuracy: 0.6220 (1254/2016)", "log loss: 0.8485")
+	withClose := run(t, eval, "-model", model("with-close.json"), "-in", in("calib.csv"), "-target", "signal")
+	wantLines(t, "eval with close", withClose, q, "accuracy: 0.6220 (1254/2016)")
+	// 0.8485 on arm64 and on amd64 without FMA; 0.8482 on amd64 with FMA,
+	// where math.Exp takes a fused path (the CI runner)
+	if !strings.Contains(withClose, "log loss: 0.8485") && !strings.Contains(withClose, "log loss: 0.8482") {
+		t.Errorf("eval with close: log loss is neither 0.8485 nor 0.8482 (update the walkthrough README if grove changed):\n%s", withClose)
+	}
+	for _, s := range []string{"log loss: 0.8485", "log loss with\n`close` is 0.8482"} {
+		if !strings.Contains(q, s) {
+			t.Errorf("the README does not quote %q", s)
+		}
+	}
 
 	// 2. assess names close; without it the date split ties always-hold
 	names := countNames(t, run(t, predict, "-model", model("with-close.json"), "-in", in("test.csv"), "-assess"))
@@ -765,10 +775,11 @@ func TestLoanWalkthrough(t *testing.T) {
 
 	// 4 to 11: counterfactuals, each answer line whole
 	held := "income_k,employment_years,credit_years,late_2y"
-	cf := func(step, source string, args []string, lines ...string) {
+	cf := func(step, source string, args []string, lines ...string) string {
 		t.Helper()
 		out := run(t, counterfactual, append([]string{"-model", model("model.json"), "-in", in("review.csv"), "-source", source}, args...)...)
 		wantLines(t, step, out, q, lines...)
+		return out
 	}
 	// slices.Concat copies, so no two argument lists share an array
 	m := []string{"-margin", margin}
@@ -776,14 +787,18 @@ func TestLoanWalkthrough(t *testing.T) {
 	capped := slices.Concat(fixed, []string{"-max", "savings_k=10"})
 	weighted := slices.Concat(capped, []string{"-weight", "debt_ratio=3,term_months=0.25"})
 	with := func(base []string, extra ...string) []string { return slices.Concat(base, extra) }
-	cf("plain", "stretched", with(m, "-n", "3"),
+	plain := cf("plain", "stretched", with(m, "-n", "3"),
 		"row 1 (stretched): predicted no, P(yes) = 0.4075, cut at log-odds 1.65569; status determined\n",
 		"  1. cost 0.1717: income_k 48 -> just above 79.5 (any of (79.5, 81.5]) and savings_k 4 -> just above 22.85 (any of (22.85, 24.55]) -> yes, P(yes) = 0.8435\n",
 		"  2. cost 0.253: income_k 48 -> just above 67.5 (any of (67.5, 68.5]) and debt_ratio 0.22 -> 0.135 (any of (0.115, 0.135]) -> yes, P(yes) = 0.8430\n",
 		"  3. cost 0.2704: savings_k 4 -> just above 22.85 (any of (22.85, 24.55]) and loan_k 30 -> 16.5 (any of (14.5, 16.5]) -> yes, P(yes) = 0.8570\n",
-		"search complete: ") // 7515 rows scored on arm64, 7516 on amd64
+		"search complete: ")
+	// 7515 rows scored on arm64; 7516 on amd64 under Rosetta
+	if !strings.Contains(plain, "search complete: 7515 changed rows scored\n") && !strings.Contains(plain, "search complete: 7516 changed rows scored\n") {
+		t.Errorf("plain: rows scored is neither 7515 nor 7516:\n%s", plain)
+	}
 	says("search complete: 7515 changed rows scored")
-	says("except step 4's count of changed rows scored: 7516 on amd64")
+	says("except step 4's count of changed rows scored, which can be 7516 there")
 	cf("fixed", "stretched", with(fixed, "-n", "3"),
 		"  1. cost 0.2704: savings_k 4 -> just above 22.85 (any of (22.85, 24.55]) and loan_k 30 -> 16.5 (any of (14.5, 16.5]) -> yes, P(yes) = 0.8570\n",
 		"  2. cost 0.3557: debt_ratio 0.22 -> 0.055 (any of (0.005, 0.055]) and savings_k 4 -> just above 16.85 (any of (16.85, 17.05]) -> yes, P(yes) = 0.8472\n",
