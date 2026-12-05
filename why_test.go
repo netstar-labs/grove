@@ -783,3 +783,24 @@ func TestMissLearnedMatchesRouting(t *testing.T) {
 		t.Fatalf("%d of %d split nodes have MissLearned wrong", wrong, splits)
 	}
 }
+
+// Fit refuses regression labels that are not finite, and a fit whose scores
+// overflow (finite labels near ±1e308), rather than return a model it cannot
+// save or serve.
+func TestFitRejectsNonFinite(t *testing.T) {
+	X := [][]float64{{0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}}
+	p := Params{Objective: Regression, Rounds: 3}
+	for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		y := []float64{1, 2, 3, 4, 5, 6, 7, bad}
+		if _, err := Fit(X, y, p); err == nil || !strings.Contains(err.Error(), "must be finite") {
+			t.Errorf("label %g: err %v", bad, err)
+		}
+	}
+	huge := []float64{1e308, 1e308, 1e308, 1e308, -1e308, -1e308, -1e308, -1e308}
+	if _, err := Fit(X, huge, p); err == nil || !strings.Contains(err.Error(), "overflowed") {
+		t.Errorf("overflowing labels: err %v", err)
+	}
+	if _, err := Fit(X, []float64{1, 2, 3, 4, 5, 6, 7, 8}, p); err != nil {
+		t.Errorf("ordinary labels: %v", err)
+	}
+}

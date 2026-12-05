@@ -18,7 +18,9 @@ func FuzzServe(f *testing.F) {
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"grove_train","arguments":{"params":{"Objective":"binary","Rounds":2},"features":[[1],[2]],"labels":[0,1]}}}`))
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"grove_load","arguments":{"name":"m1"}}}`))
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"grove_predict","arguments":{"features":[[1]]}}}`))
-	train := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"grove_train","arguments":{"params":{"Objective":"binary","Rounds":3},"features":[[1,null],[2,5],[3,1],[4,null]],"labels":[0,1,0,1]}}}` + "\n"
+	// MinChildWeight is low so these few rows grow real splits: the why tools
+	// then have regimes, contributions and flips to work through.
+	train := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"grove_train","arguments":{"params":{"Objective":"binary","Rounds":3,"MinChildWeight":0.01},"features":[[1,null],[2,5],[3,1],[4,null],[5,7],[6,2],[7,9],[8,3]],"labels":[0,0,0,1,1,1,1,1]}}}` + "\n"
 	f.Add([]byte(train + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_why","arguments":{"features":[[1,null],[9e300,-1]],"cut":0.3}}}`))
 	f.Add([]byte(train + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_sweep","arguments":{"row":[null,2],"feature":1,"margin":-2}}}`))
 	f.Add([]byte(train + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_tune","arguments":{"features":[[1,null],[2,5]],"labels":[0,1],"metric":"precision","min_precision":0.5,"bins":3}}}`))
@@ -29,5 +31,9 @@ func FuzzServe(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var out bytes.Buffer
 		_ = New(t.TempDir()).Serve(bytes.NewReader(data), &out)
+		// withRecover turns a panic into an internal error; that is a failure here
+		if bytes.Contains(out.Bytes(), []byte(`"code":-32603`)) {
+			t.Fatalf("a tool panicked: %s", out.Bytes())
+		}
 	})
 }

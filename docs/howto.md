@@ -118,7 +118,7 @@ curl -s localhost:8080/train -d '{
   "classes":  ["low","mid","high"],
   "save":     "demo"
 }'
-# → {"objective":"multiclass","num_class":3,"trees":360,"classes":[...],"importance":[...],"saved":"demo"}
+# → {"objective":"multiclass","num_class":3,"trees":360,"classes":[...],"importance":[...],"hash":"f202...","saved":"demo"}
 
 # reload into any server (survives a restart) and score
 curl -s -XPOST 'localhost:8080/load?name=demo'
@@ -128,8 +128,9 @@ curl -s localhost:8080/predict -d '{"features":[[0.9,0.2]]}'
 curl -s localhost:8080/model     # metadata: objective, classes, trees, importance, hash, ranges, provenance
 ```
 
-A missing value is `null`, in training rows and in rows to score. Without it
-there is no way to send one: JSON has no NaN.
+A missing feature value is `null`, in training rows and in rows to score.
+Without it there is no way to send one: JSON has no NaN. A label cannot be
+missing: a `null` label is refused with a 400, not read as 0.
 
 Why a row scored as it did (a binary model over `age`, `ips`, classes
 `["benign","bad"]`; [why.md](why.md) explains each part):
@@ -164,15 +165,23 @@ curl -s localhost:8080/why -d '{"features":[[50,null]],"margin":0.23230557648137
 ```
 
 `margin` is the binary decision threshold on the log-odds; `cut` is the same as
-a probability (give one, not both; neither means 0.5). Pass `tune`'s `margin`
-rather than its rounded `cut`. Pin the model's `hash` next to any cut you keep:
-a retrained model needs a new one.
+a probability in (0,1) (give one, not both; neither, or `cut` 0, means 0.5).
+Pass `tune`'s `margin` rather than its rounded `cut`; `best.cut_exact` says
+whether the cut would do. Pin the model's `hash` next to any cut you keep: a
+retrained model needs a new one.
+
+`/why` sweeps every feature of every row, which costs far more than scoring
+(tens of milliseconds a row on a large model), so a request takes at most
+10000 / features rows. For many rows, use `/predict` with `assess`.
 
 Endpoints: `POST /train`, `POST /predict`, `POST /why`, `POST /sweep`,
 `POST /tune`, `POST /save?name=`, `POST /load?name=`, `GET /model`. Model names
-must be plain base names (no path separators). Errors are a 400 when the request
-must change and a 409 when the server's state is the problem: no model loaded,
-or a model too old for the tool asked.
+must be plain base names (no path separators). A request that must change is a
+400 (with the reason); `/load` of a missing name is a 404; no model loaded is a
+409, as is `/predict` with `assess` on a model saved before grove recorded
+ranges. A failed `/train` leaves the current model in place. A model saved
+before the why tools still answers `/why` (listing what it cannot do in
+`notes`), `/sweep` and `/tune` (with `overlap_note` instead of `overlap`).
 
 ### MCP (for AI agents)
 

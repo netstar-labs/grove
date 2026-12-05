@@ -43,8 +43,13 @@ func Fit(X [][]float64, y []float64, p Params) (*Model, error) {
 				return nil, errors.New("grove: binary labels must be 0 or 1")
 			}
 		}
+	case Regression:
+		for _, yi := range y {
+			if math.IsNaN(yi) || math.IsInf(yi, 0) {
+				return nil, errors.New("grove: regression labels must be finite")
+			}
+		}
 	}
-	// Regression: y is continuous — no label check.
 
 	bnr := fitBinner(X, p.MaxBins)
 	bt := bnr.transpose(X)
@@ -177,9 +182,33 @@ func Fit(X [][]float64, y []float64, p Params) (*Model, error) {
 	if p.EarlyStop > 0 && bestRound >= 0 && bestRound+1 < len(m.Rounds) {
 		m.Rounds = m.Rounds[:bestRound+1]
 	}
+	if !m.finite() {
+		// finite labels whose sum or gradients overflow (labels near ±1e308)
+		return nil, errors.New("grove: the fit overflowed to a non-finite score; rescale the labels")
+	}
 	m.Ranges = newRanges(X, trainIdx, d)
 	m.Provenance = newProvenance(X, y, len(trainIdx), p)
 	return m, nil
+}
+
+// finite reports whether every base score and leaf value is finite.
+func (m *Model) finite() bool {
+	ok := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+	for _, b := range m.Base {
+		if !ok(b) {
+			return false
+		}
+	}
+	for _, round := range m.Rounds {
+		for _, t := range round {
+			for _, n := range t.Nodes {
+				if n.Leaf && !ok(n.Value) {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // valLoss is the mean held-out loss used for early stopping: squared error for

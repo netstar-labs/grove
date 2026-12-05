@@ -197,7 +197,7 @@ func fail(id json.RawMessage, code int, msg string) rpcResp {
 var tools = []map[string]any{
 	{
 		"name":        "grove_train",
-		"description": "Train a grove model from raw feature rows and labels; makes it current and optionally saves it.",
+		"description": "Train a grove model from raw feature rows (null for a missing value) and labels (never null); makes it current and optionally saves it.",
 		"inputSchema": obj(map[string]any{
 			"params":        obj(nil),
 			"features":      rows(),
@@ -209,7 +209,7 @@ var tools = []map[string]any{
 	},
 	{
 		"name":        "grove_predict",
-		"description": "Score feature rows with the current model; returns class labels/probabilities or regression values. With assess, also each row's status: determined, unresolved (a feature the model reads is missing where training never saw it missing) or outsideScope (a value past the training range).",
+		"description": "Score feature rows with the current model; returns class labels/probabilities or regression values. With assess, also each row's status: determined, unresolved (a feature the model reads is missing where training never saw it missing) or outsideScope (a value past the training range); a model saved before grove recorded ranges cannot be assessed, and the call fails (retry without assess).",
 		"inputSchema": obj(map[string]any{"features": rows(), "assess": boolean()}, "features"),
 	},
 	{
@@ -229,22 +229,22 @@ var tools = []map[string]any{
 	},
 	{
 		"name": "grove_why",
-		"description": "Explain the current model's verdict on each row, for a dispute or review: the prediction; status (determined, unresolved, outsideScope) with the reasons; which features moved the score (contributions that add up exactly to the raw score: a path attribution, not Shapley); and the nearest single-feature changes that change the class. " +
-			"Binary decides class 1 when log-odds >= margin; give margin (exact, from grove_tune) or cut (a probability), default 0.5.",
+		"description": "Explain the current model's verdict on each row, for a dispute or review: the prediction; status (determined, unresolved, outsideScope) with the reasons; which features moved the score (contributions that add up to the raw score, up to float rounding: a path attribution, not Shapley); and the nearest single-feature changes that change the class. " +
+			"Binary decides class 1 when log-odds >= margin; give margin (exact, from grove_tune) or cut (a probability in (0,1)), default 0.5. At most 10000/num_feature rows per call; a model too old for a part says so in notes.",
 		"inputSchema": obj(map[string]any{"features": rows(), "margin": num(), "cut": num()}, "features"),
 	},
 	{
 		"name":        "grove_sweep",
-		"description": "Show exactly how the current model's output changes along one feature for one row, the other features fixed: every interval (lo, hi] with constant output, its class and score, and the missing-value regime. Name the feature by feature_name or index feature. margin/cut as for grove_why.",
-		"inputSchema": obj(map[string]any{"row": arr(nullableNum()), "feature": num(), "feature_name": str(), "margin": num(), "cut": num()}, "row"),
+		"description": "Show exactly how the current model's output changes along one feature for one row, the other features fixed: every interval (lo, hi] with constant output, its class and score, and the missing-value regime. Name the feature by feature_name or by integer index feature, exactly one. margin/cut as for grove_why.",
+		"inputSchema": obj(map[string]any{"row": arr(nullableNum()), "feature": integer(), "feature_name": str(), "margin": num(), "cut": num()}, "row"),
 	},
 	{
 		"name": "grove_tune",
-		"description": "Find the binary decision cut that maximizes a metric on labelled rows (labels 0/1), exactly: metric f1 (default), youden, accuracy, cost (fp_cost, fn_cost) or precision (max recall with precision >= min_precision). " +
+		"description": "Find the binary decision cut that maximizes a metric on labelled rows (labels 0/1, never null), exactly: metric f1 (default), youden, accuracy, cost (fp_cost, fn_cost) or precision (max recall with precision >= min_precision). " +
 			"Returns the cut and its exact margin, counts at it and at 0.5, a calibration table (bins, default 10) with the Brier score, and whether the rows are training rows. Use rows the model was not trained on.",
 		"inputSchema": obj(map[string]any{
 			"features": rows(), "labels": arr(num()), "metric": str(),
-			"fp_cost": num(), "fn_cost": num(), "min_precision": num(), "bins": num(),
+			"fp_cost": num(), "fn_cost": num(), "min_precision": num(), "bins": integer(),
 		}, "features", "labels"),
 	},
 }
@@ -263,5 +263,6 @@ func arr(items any) map[string]any { return map[string]any{"type": "array", "ite
 func num() map[string]any          { return map[string]any{"type": "number"} }
 func str() map[string]any          { return map[string]any{"type": "string"} }
 func boolean() map[string]any      { return map[string]any{"type": "boolean"} }
+func integer() map[string]any      { return map[string]any{"type": "integer"} }
 func nullableNum() map[string]any  { return map[string]any{"type": []string{"number", "null"}} }
 func rows() map[string]any         { return arr(arr(nullableNum())) }

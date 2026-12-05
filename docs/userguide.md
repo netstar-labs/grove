@@ -64,6 +64,12 @@ raw >= margin); 0 is P(class 1) >= 0.5, what `PredictClass` uses, and
 Unset (zero) fields are filled with the defaults above, so `grove.Fit(X, y,
 grove.Params{Objective: grove.Binary})` is valid.
 
+`Fit` refuses, with an error, a NaN or infinite `LearningRate`, `Lambda`,
+`Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a Regression label
+that is NaN or infinite; and a fit whose scores overflow (finite labels near
+±1e308; rescale them). A model it returns is always finite, so it can be saved
+and served.
+
 ## CLI (`app/grove`)
 
 The CLI operates on any CSV feature matrix with a header row. Non-feature columns
@@ -160,20 +166,32 @@ HTTP endpoints (the unix socket serves the same mux):
 |---|---|---|
 | `POST /train` | `{params, features, labels, feature_names?, classes?, save?}` | model summary, importance, hash |
 | `POST /predict` | `{features:[[...]], assess?}` | `{classes,labels,probabilities}` or `{values}` (regression); with `assess`, `status` per row |
-| `POST /why` | `{features:[[...]], margin? \| cut?}` | per row: prediction, `status` + `issues`, `explanation`, `flips` |
+| `POST /why` | `{features:[[...]], margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation`, `flips`; `notes` for any part an older model cannot do |
 | `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |
-| `POST /tune` | `{features, labels, metric?, fp_cost?, fn_cost?, min_precision?, bins?}` | `best` cut and exact `margin`, counts, `at_half`, `calibration`, `brier`, `overlap` |
+| `POST /tune` | `{features, labels, metric?, fp_cost?, fn_cost?, min_precision?, bins?}` | `best` cut and exact `margin`, counts, `at_half`, `calibration`, `brier`, `overlap` (or `overlap_note` for an older model) |
 | `POST /save?name=` | — | `{saved}` |
 | `POST /load?name=` | — | model metadata (reloads from disk) |
 | `GET /model` | — | current model metadata: also `hash`, `ranges`, `provenance` |
 
-`params` mirrors the `Params` struct (fields by name). Model names must be plain
-base names — no path separators. A missing feature value is sent as `null` in
-any `features` or `row`; replies write a missing value as `null` and an open end
-of a range as `"+Inf"` / `"-Inf"`. An error is a 400 when the request must
-change and a 409 when the server's state is the problem (no model loaded, or a
-model saved before the why tools, which has no ranges or covers; `/why` still
-answers for one, and lists what it cannot do in `notes`). See
+`params` mirrors the `Params` struct (fields by name, e.g. `MaxDepth`; an
+unknown field is ignored). Model names must be plain base names — no path
+separators. A missing feature value is sent as `null` in any `features` or
+`row`; a label can never be missing, and a `null` label is a 400. Replies write
+a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
+`margin` / `cut` is the Binary decision threshold (`cut` in (0,1), or 0 for the
+0.5 default; give one, not both). Status codes:
+
+| Code | When |
+|---|---|
+| 400 | the request must change: bad JSON, a short row, a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a fit that cannot be trained |
+| 404 | `/load` of a name with no saved model |
+| 405 | the wrong method for the path |
+| 409 | no model is loaded; or `/predict` with `assess` on a model saved before grove recorded ranges (retry without `assess`) |
+| 500 | a reply that cannot be encoded; a bug, never a 200 with an empty body |
+
+A model saved before the why tools still works with `/why` (its `notes` say
+what it cannot do), `/sweep` and `/tune` (an `overlap_note` instead of
+`overlap`). A failed `/train` leaves the current model in place. See
 [why.md](why.md) for what each why tool answers. MCP exposes the same operations
 as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
 `grove_model_info` / `grove_why` / `grove_sweep` / `grove_tune`.
