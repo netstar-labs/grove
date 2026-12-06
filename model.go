@@ -1,6 +1,7 @@
 package grove
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 // modelVersion is the newest on-disk model schema Load reads. Load rejects
@@ -310,15 +312,43 @@ func (m *Model) Sum() (string, error) {
 	return hex.EncodeToString(h[:]), nil
 }
 
-// SaveFile writes m to path (created/truncated), the file-based counterpart
-// to Save for callers that don't already hold an io.Writer.
+// SaveFile writes m to path, the file-based counterpart to Save for callers
+// that don't already hold an io.Writer. The write is atomic: the model is
+// encoded in memory, written to a temporary file beside path, and renamed
+// over it, so a failure leaves any existing file at path untouched and a
+// concurrent LoadFile sees the old model or the new one, never a partial
+// file. An existing file keeps its permissions; a new one is created 0644.
 func (m *Model) SaveFile(path string) error {
-	f, err := os.Create(path)
+	var buf bytes.Buffer
+	if err := m.Save(&buf); err != nil {
+		return err
+	}
+	mode := os.FileMode(0o644)
+	if fi, err := os.Stat(path); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp*")
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	return m.Save(f)
+	_, err = f.Write(buf.Bytes())
+	if err == nil {
+		err = f.Chmod(mode)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	return nil
 }
 
 // LoadFile opens path and reads a model saved by Save/SaveFile, the

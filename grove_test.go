@@ -5,6 +5,8 @@ import (
 	"io"
 	"math"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -155,6 +157,80 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		if a, b := m.Predict(X[i])[0], m2.Predict(X[i])[0]; math.Abs(a-b) > 1e-12 {
 			t.Fatalf("row %d: reloaded prediction %.9f != %.9f", i, b, a)
 		}
+	}
+}
+
+// A SaveFile that fails (here the model can't be encoded) must leave the file
+// already at path byte-identical and no temp file beside it.
+func TestSaveFileFailureKeepsOldFile(t *testing.T) {
+	X, y := genXOR(300, 7)
+	good, err := Fit(X, y, Params{Objective: Binary, Rounds: 5, MaxDepth: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "m.json")
+	if err := good.SaveFile(path); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := *good
+	bad.Base = []float64{math.NaN()}
+	if err := bad.SaveFile(path); err == nil || !strings.Contains(err.Error(), "unsupported value") {
+		t.Fatalf("SaveFile of an unencodable model: err = %v, want an unsupported value error", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Errorf("failed SaveFile changed the existing file: %d bytes before, %d after", len(before), len(after))
+	}
+	if _, err := LoadFile(path); err != nil {
+		t.Errorf("old model no longer loads: %v", err)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 1 {
+		t.Errorf("directory holds %d entries after a failed SaveFile, want only the model", len(ents))
+	}
+}
+
+// SaveFile replaces the file in place of rewriting it: a good save leaves no
+// temp file, and the file keeps the mode it had.
+func TestSaveFileMode(t *testing.T) {
+	X, y := genXOR(300, 7)
+	m, err := Fit(X, y, Params{Objective: Binary, Rounds: 5, MaxDepth: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	fresh := filepath.Join(dir, "fresh.json")
+	if err := m.SaveFile(fresh); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(fresh); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Errorf("new file: stat %v, err %v, want mode 0644", fi, err)
+	}
+	kept := filepath.Join(dir, "kept.json")
+	if err := os.WriteFile(kept, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(kept, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SaveFile(kept); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(kept); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("overwritten file: stat %v, err %v, want mode 0640", fi, err)
+	}
+	if _, err := LoadFile(kept); err != nil {
+		t.Errorf("saved model does not load: %v", err)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 2 {
+		t.Errorf("directory holds %d entries, want 2 (no temp files)", len(ents))
 	}
 }
 
