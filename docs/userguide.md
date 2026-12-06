@@ -279,7 +279,10 @@ save models. Keep it on loopback (the default) or a unix socket, or put it
 behind an authenticating proxy. `-http :8080` listens on every interface.
 A browser request from another site that is not GET, HEAD or OPTIONS gets a 403,
 so a web page cannot drive the server; `curl` and other tools that send no
-`Origin` or `Sec-Fetch-Site` header are not affected.
+`Origin` or `Sec-Fetch-Site` header are not affected. On a loopback `-http`
+address, a request whose `Host` is not `localhost`, `127.0.0.1`, `::1` or the
+listen host also gets a 403 (this stops DNS rebinding); a `-http :8080` bind and
+the unix socket are not checked.
 `serve -unix PATH` replaces a stale socket at PATH. It refuses a path that is
 another kind of file, or a socket another server is listening on, and leaves it.
 
@@ -311,7 +314,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 | Code | When |
 |---|---|
 | 400 | the request must change: bad JSON, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, `bins` outside 1 to 1000 for `/tune`, a body over 256 MiB, a fit that cannot be trained |
-| 403 | a browser request from another site that changes state (`Sec-Fetch-Site: cross-site`, or an `Origin` that is not the server's own host); `curl` sends neither header |
+| 403 | a browser request from another site that changes state (`Sec-Fetch-Site: cross-site`, or an `Origin` that is not the server's own host); `curl` sends neither header; on a loopback `-http` bind, a `Host` header that is not a loopback name |
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |
 | 409 | no model is loaded; `/predict` with `assess` or `/counterfactual` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |

@@ -120,7 +120,7 @@ func serveCmd(args []string) error {
 	}
 	if *httpAddr != "" {
 		fmt.Fprintf(os.Stderr, "grove: serving on http %s (models: %s)\n", *httpAddr, *dir)
-		go func() { errc <- http.ListenAndServe(*httpAddr, h) }()
+		go func() { errc <- http.ListenAndServe(*httpAddr, guardHost(*httpAddr, h)) }()
 	}
 	return <-errc
 }
