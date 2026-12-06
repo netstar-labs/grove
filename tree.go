@@ -134,11 +134,15 @@ type builder struct {
 	t        *tree
 	ar       *arena
 	nWorkers int
+	// overflow is set when the root's own score overflows, which leaves every
+	// gain NaN so that no split can win. Fit reports it as a failed fit.
+	overflow bool
 }
 
 // buildTree grows a single regression tree over idx, taking histogram buffers
-// from the shared arena.
-func buildTree(bt [][]uint8, edges [][]float64, g, h []float64, idx []int, p treeParams, ar *arena) tree {
+// from the shared arena. It reports false when the gradient sums were too
+// large to compare splits (see builder.overflow).
+func buildTree(bt [][]uint8, edges [][]float64, g, h []float64, idx []int, p treeParams, ar *arena) (tree, bool) {
 	nWorkers := 1
 	if ar.d >= minParFeatures {
 		if nWorkers = min(runtime.GOMAXPROCS(0), ar.d); nWorkers < 1 {
@@ -149,7 +153,7 @@ func buildTree(bt [][]uint8, edges [][]float64, g, h []float64, idx []int, p tre
 	hg, hh := ar.get()
 	b.buildHist(idx, hg, hh)
 	b.grow(idx, 0, hg, hh, math.Inf(-1), math.Inf(1))
-	return *b.t
+	return *b.t, !b.overflow
 }
 
 // score is the regularized similarity term G²/(H+λ) that appears three times in
@@ -187,6 +191,15 @@ func (b *builder) grow(idx []int, depth int, hg, hh []float64, lo, hi float64) i
 		return self
 	}
 	if depth >= b.p.maxDepth || len(idx) < 2 {
+		return leaf()
+	}
+	// A gain is the children's scores minus this one's. Once this score is
+	// infinite so are the children's, the gain is Inf-Inf = NaN, and no split
+	// would ever win. (A node below the root can't be the first to overflow:
+	// its parent's gain would then be +Inf, which the finished model's check
+	// catches.)
+	if depth == 0 && math.IsInf(score(G, H, b.p.lambda), 0) {
+		b.overflow = true
 		return leaf()
 	}
 

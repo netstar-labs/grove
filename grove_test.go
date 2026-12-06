@@ -473,6 +473,29 @@ func TestGainOverflowRefused(t *testing.T) {
 	}
 }
 
+// Past about 1.3e154 the root's own score G²/(H+λ) overflows too, so a split's
+// gain is Inf+x-Inf = NaN and never beats the best, and no tree splits. That
+// used to return a mean-only model with no error, where labels just under it
+// got the overflow error.
+func TestHugeLabelsRefused(t *testing.T) {
+	X := make([][]float64, 200)
+	y := make([]float64, 200)
+	for i := range X {
+		X[i] = []float64{float64(i)}
+		if i >= 100 {
+			y[i] = 1e200
+		}
+	}
+	for name, o := range map[string]Options{
+		"plain":    {Params: Params{Objective: Regression}},
+		"monotone": {Params: Params{Objective: Regression, Rounds: 3, MaxDepth: 2}, Monotone: []int{1}},
+	} {
+		if _, err := FitWith(X, y, o); err == nil || !strings.Contains(err.Error(), "rescale the labels") {
+			t.Errorf("%s, labels of 1e200: error %v", name, err)
+		}
+	}
+}
+
 // An infinite feature value is binned on its own side, not merged with its
 // neighbour through a NaN or infinite edge: a column with -Inf, +Inf, or both
 // ±1e308 learns exactly what the same column with ordinary outliers learns,

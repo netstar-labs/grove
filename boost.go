@@ -281,7 +281,10 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 					h[i] *= w[i]
 				}
 			}
-			t := buildTree(bt, bnr.edges, g, h, sample(), tp, ar)
+			t, ok := buildTree(bt, bnr.edges, g, h, sample(), tp, ar)
+			if !ok {
+				return nil, overflowed
+			}
 			for i := range raw {
 				raw[i][0] += t.predict(X[i])
 			}
@@ -303,7 +306,10 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 				}
 			}
 			for c := 0; c < k; c++ {
-				t := buildTree(bt, bnr.edges, gc[c], hc[c], sample(), tp, ar)
+				t, ok := buildTree(bt, bnr.edges, gc[c], hc[c], sample(), tp, ar)
+				if !ok {
+					return nil, overflowed
+				}
 				for i := range raw {
 					raw[i][c] += t.predict(X[i])
 				}
