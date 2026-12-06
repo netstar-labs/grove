@@ -100,11 +100,13 @@ the class being explained (`-class`).
 ## The model page
 
 ```sh
-grove viz -model model.json -o model.html
+grove viz -model model.json -o model.html                    # from the model file alone
+grove viz -model model.json -in test.csv -o model.html       # and what moved these rows
 ```
 
-With no `-in`, `-row` or `-source`, `grove viz` needs only the model file and draws
-the model itself, with no row marked:
+With no `-row` or `-source`, `grove viz` draws the model itself, with no row marked.
+The model file is enough; give it `-in` rows as well and it adds a chart of what
+the model did to them:
 
 - **The model**: a table of what the file says about itself: its content hash (and
   whether the file stored it or it was computed), what it predicts, classes,
@@ -123,6 +125,22 @@ the model itself, with no row marked:
   the rest into one, so the bars still add up to 100%. The table view lists every
   feature with its total gain, its share and how many splits it has. The shares
   are `Model.Importance()` divided by its sum (a test checks the bars against it).
+- **What moved the scores** (only with `-in`): how far each feature moved the rows'
+  scores, as the mean absolute Shapley value.
+
+  ![Ranked bars of each feature's mean absolute Shapley value over 1500 rows](img/shapley.png)
+
+  Each bar is the average, over the file's rows, of the size of the Shapley value
+  `why` prints for that feature, in the units of the score (log-odds for a binary
+  model, the value for a regression). It is what the model did to *these* rows, so
+  a feature the model splits on often can have a short bar if the rows hardly
+  differ on it, and the bars change with the rows you give. The table view sets it
+  beside the mean *signed* value (which way the feature pushed on average; the
+  signed means add up to the rows' mean score minus the bias) and the feature's
+  share of split gain on the same class's trees. A multiclass model gets one chart
+  per class, each for that class's score; `-class` draws one. `-rows N` explains at
+  most N rows (default 2000, evenly spaced from the first; 0 for all) and the page
+  says when it sampled. Every row's explanation is checked to add up to its score.
 - **Where the model cuts**: the split map of [chart 3](#3-where-the-model-cuts-split-map),
   without a row's line (`-splits N` panels, 0 for none).
 - **What training saw**: each feature's lowest and highest training value and how
@@ -130,12 +148,16 @@ the model itself, with no row marked:
   no evidence for. A model saved by an older version records none, so this section
   is left out and `viz` says so on stderr.
 
-The page answers "what does this model use?", not "why this row?". It is not a
-Shapley importance: that would need rows to average over, and a feature a model
-splits on often can still matter little to the rows you care about. For one
-row's why, draw the row. `-tables` and `-top` apply to this page; the options that
-describe one row (`-feature`, `-sweeps`, `-tree`, `-class`, `-cut`, `-margin`) are
-refused by name, not ignored.
+The two importances answer different questions, and they can disagree. In the
+phishing example, scored on its 1,500 held-out test rows, `ip_count` has 19.9% of the
+split gain but only 11.0% of the Shapley total, while `cert_age_days` has 4.4% of
+the gain and 10.5% of the Shapley total: the trees split on the IP count a lot, but
+these rows differ on it less than on the certificate age. Read gain as what the
+model used and the Shapley chart as what it did to the rows you gave. Neither says
+why one row got its verdict; for that, draw the row. `-tables`, `-top` and `-splits`
+apply to this page; the options that describe one row (`-feature`, `-sweeps`,
+`-tree`, `-cut`, `-margin`) are refused by name, not ignored, and so is `-class`
+when there is no `-in`.
 
 ## The table under every chart
 
@@ -166,13 +188,13 @@ walkthroughs use. Open them in a browser:
 | Page | Model | What it shows |
 |---|---|---|
 | [`phishing-row1.html`](examples/phishing-row1.html) | binary, 200 trees | A verdict the model is sure of: P(phish) = 0.99. A young domain (+4.2) and many IPs (+2.3) dominate; the sweep of `domain_age_days` shows the verdict flipping at about 60 days (P falls from 0.96 to 0.06 between 58.5 and 64.5). |
-| [`phishing-model.html`](examples/phishing-model.html) | binary, 200 trees | The same model with no row: its card, the share of gain per feature (the URL length, the IP count, the subdomain count and the domain age take 93% between them; `has_https` takes 0.2%), the split map and the training ranges. |
+| [`phishing-model.html`](examples/phishing-model.html) | binary, 200 trees | The same model with no row: its card, the share of gain per feature (the URL length, the IP count, the subdomain count and the domain age take 93% between them; `has_https` takes 0.2%), the mean Shapley value of each feature over the 1,500 test rows, the split map and the training ranges. |
 | [`loan-row1.html`](examples/loan-row1.html) | binary, 100 trees | An applicant just under the cut (P(yes) = 0.41). Red and blue bars pull both ways, which is the shape of a borderline verdict. |
 | [`sensors-row3.html`](examples/sensors-row3.html) | multiclass, 150 trees | A worn bearing (P = 0.98). Sweeps coloured by predicted class; the split map shows `vibration_rms` = 5.8 past every cut the model makes on it. |
 
 The row pages use `-sweeps 2 -splits 4` (the defaults are 3 and 6) to keep each file
 small: 77, 60 and 177 KB. With the defaults the same pages are 123, 74 and 266 KB.
-The model page uses `-splits 4` and is 41 KB. The
+The model page uses `-splits 4` and is 47 KB. The
 numbers quoted above are from the committed pages; floating-point rounding differs
 a little between machines (see [the datasets README](../../example/data/README.md)),
 so a regenerated page can differ in the last digits and, rarely, in which tree is
@@ -196,20 +218,21 @@ GOWORK=off go run ./example/viz -o /tmp/grove-viz && open /tmp/grove-viz/regress
 
 ```
 grove viz -model m.json -in rows.csv (-row N | -source S) -o page.html      one row
-grove viz -model m.json -o page.html                                        the model, no row
+grove viz -model m.json [-in rows.csv] -o page.html                         the model (with -in: and what moved those rows)
     [-feature a,b | -sweeps 3]   sweeps: named features, or the N that moved the score most (0 for none)
     [-splits 6]                  split-map panels (0 for none)
     [-tree N]                    draw round N (1-based); 0 the most influential, -1 none
     [-top 10]                    bars before the rest fold into one (waterfall, or importance)
     [-tables]                    write every table view open (for printing or a PDF)
-    [-class name|index]          multiclass: which class's score to explain
+    [-class name|index]          multiclass: which class's score to explain (model page: which Shapley chart)
+    [-rows 2000]                 model page with -in: explain at most N rows, evenly spaced (0 for all)
     [-cut 0.5 | -margin m]       binary decision cut, as for why and sweep
 ```
 
-`-o` is required: a file, or `-` for stdout. A row page needs exactly one row; with
-`-in` but no row, `viz` refuses rather than guess. The model page is drawn only when
-`-in`, `-row` and `-source` are all absent, and refuses the row-only flags. Nothing
-is written if anything fails.
+`-o` is required: a file, or `-` for stdout. A row page needs exactly one row (`-row`
+or a unique `-source`, with `-in`). With neither, `viz` draws the model page: from the
+model file alone, or with `-in` as the rows to average Shapley values over. It
+refuses the row-only flags there. Nothing is written if anything fails.
 
 ## From Go
 
@@ -226,6 +249,7 @@ path, _ := m.TreePath(round, 0, x)
 tp, _ := viz.TreePath(nodes, path, viz.TreeOptions{Names: m.FeatureNames, X: x})
 card, _ := viz.ModelCard(m)                              // the model page's pieces: no row needed
 imp, _ := viz.Importance(m, viz.ImportanceOptions{Top: 10})
+shap, _ := viz.ShapImportance(m, rows, viz.ShapOptions{Class: 0, Scale: "log-odds of bad"}) // rows: [][]float64
 rg, _ := viz.Ranges(m)
 viz.Page(w, viz.Doc{Title: "row 3", Sections: []viz.Section{{Heading: "Why", Body: wf}, ...}})
 ```
@@ -248,9 +272,14 @@ header through the package and the CLI.
   that spans orders of magnitude, with its interesting threshold near zero, draws
   that threshold as a sliver (the `domain_age_days` cliff in the phishing example
   is one). The table view has the exact values.
-- **Gain, not Shapley, on the model page.** The importance bars are split gain, which
-  favours features with many split points and says nothing about any one row. A
-  mean-|Shapley| importance over a set of rows is not drawn yet.
+- **Two importances, neither causal.** Split gain favours features with many split
+  points and says nothing about any one row. Mean |Shapley| describes only the rows
+  you give it (give it unrepresentative rows and it describes those), and it splits
+  credit between features that carry the same information, as Shapley values do.
+  Neither says what would happen if a feature changed.
+- **Cost of the Shapley chart.** Each row is one TreeSHAP call per class, so the page
+  takes time in proportion to rows, trees and depth squared: 1,500 rows on the
+  200-tree phishing model took about half a second here. `-rows` caps it.
 - **One row, or no row.** A page is one row's or the model's; there is no page that
   compares rows.
 - **Size.** A page grows with the number of regimes, about 0.5 KB each.
@@ -273,5 +302,6 @@ sh docs/viz/examples/generate.sh
 
 builds the CLI into a temporary directory, retrains each model, and rewrites the
 four pages (with their tables collapsed, as a user gets them). The PNGs in `img/`
+(`importance.png` and `shapley.png` are from `phishing-model.html`)
 are cropped renders of those pages' charts (macOS QuickLook, light scheme, resized
 to 1000 px wide) and are not regenerated by the script.

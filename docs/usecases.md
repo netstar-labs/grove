@@ -108,8 +108,9 @@ A reviewer handling "this verdict is wrong" sees, for one row:
    exact sweep of the features that mattered with the row marked) that can be
    attached to the case (add `-tables` so the numbers print with the picture). See
    [viz/](viz/README.md). The same command with no row, `grove viz -model m.json
-   -o model.html`, draws the model for the file that pins it: its hash, how it was
-   trained, which features it leans on and what ranges it saw.
+   -in recent.csv -o model.html`, draws the model for the file that pins it: its
+   hash, how it was trained, which features it leans on, how far each moved the
+   recent rows and what ranges it saw.
 
 Two-feature counterfactuals matter here because of the shape of the rules a
 model learns:
@@ -202,7 +203,10 @@ Two cheap signals, no separate drift system:
   trusting its verdict ([viz/](viz/README.md#3-where-the-model-cuts-split-map)).
   Drawn with no row, the same split map and a gain-importance chart show which
   features the model uses at all ([viz/](viz/README.md#the-model-page)); gain
-  favours features with many split points, so read it as what the model used.
+  favours features with many split points, so read it as what the model used. Give
+  it rows and it adds the mean |Shapley| of each feature over them, what the model
+  did to those rows; a feature with a big share of gain and a small Shapley bar is
+  one the model splits on a lot but these rows barely differ on.
 - Run `counterfactual` over a labelled set and look at the distribution of the
   cheapest flip. Many verdicts that flip on a tiny change, especially to a
   feature that should not matter, mark where the model is fragile. Pairs catch

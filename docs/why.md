@@ -23,7 +23,7 @@ tests check that their quoted output still matches.
 | Are these evaluation rows the training rows? | `Overlap` | `eval`, `tune` (warning line) | exact for every row it samples |
 | Which model is this, and what was it trained on? | `Sum`, `Provenance`, `Ranges` | `info` | yes |
 | How do I show one row's why, sweeps, the model's cuts and its path through a tree to a person? ([guide](viz/README.md)) | `viz.Waterfall`, `viz.Sweep`, `viz.SplitMap`, `viz.TreePath` (`pkg/viz`) | `viz` | draws `SHAP`, `Sweep`, `Importance` and `TreePath` as they are, so as exact as they are |
-| How do I show what the model uses, with no row? ([guide](viz/README.md#the-model-page)) | `viz.Importance`, `viz.ModelCard`, `viz.Ranges` (`pkg/viz`) | `viz` (no `-in`) | split gain, `Importance()` as shares: what the model used, which favours features with many split points; not Shapley, and not about any one row |
+| How do I show what the model uses, and what it did to a set of rows? ([guide](viz/README.md#the-model-page)) | `viz.Importance`, `viz.ShapImportance`, `viz.ModelCard`, `viz.Ranges` (`pkg/viz`) | `viz` (no row) | `Importance()` as shares (split gain: what the model used; favours features with many split points) and the mean \|`SHAP`\| over the rows given (what it did to those rows, in score units); neither is about any one row or says what a change would do |
 
 Over the network, `grove serve` answers the same questions at `POST /why`
 (assess, explain and flips per row, and the conformal set), `POST /sweep`,

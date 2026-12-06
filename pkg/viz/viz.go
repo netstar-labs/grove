@@ -18,6 +18,8 @@
 //     row's value is marked if one is given.
 //   - Importance: each feature's share of the total split gain, from
 //     Model.Importance, as ranked bars.
+//   - ShapImportance: how far each feature moved the scores of a set of rows, as
+//     the mean absolute Shapley value from Model.SHAP.
 //   - ModelCard and Ranges: what the model file says about itself, and the
 //     range of each feature in training.
 //

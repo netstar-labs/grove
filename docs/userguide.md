@@ -174,8 +174,9 @@ grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -mar
 # exact sweep of the features that moved it most. -o is required (- for stdout)
 grove viz -model model.json -in rows.csv [-row N | -source S] -o row.html \
     [-feature a,b | -sweeps 3] [-top 10] [-splits 6] [-tree N] [-class name] [-tables] [-cut 0.5 | -margin m]
-# ...or, with no -in, -row or -source, the model itself: card, gain importance, cuts, ranges
-grove viz -model model.json -o model.html [-top 10] [-splits 6] [-tables]
+# ...or, with no -row or -source, the model itself: card, gain importance, cuts, ranges,
+# and with -in the mean |Shapley| of each feature over those rows (-rows caps them)
+grove viz -model model.json [-in rows.csv] -o model.html [-class name] [-rows 2000] [-top 10] [-splits 6] [-tables]
 
 # counterfactual — the cheapest changes to one or two features that change a
 # row's class, inside the training range; rules say what may change and how
@@ -205,9 +206,10 @@ grove version
 [viz/README.md](viz/README.md) shows each chart, how to read it and example pages
 to open; this section is the reference.
 
-`grove viz` draws one row. It needs exactly one row (`-row` or a unique `-source`)
-and writes one self-contained HTML page to `-o`, or to stdout for `-o -`; it
-writes no file if anything fails. The page has:
+`grove viz` draws one row: it needs exactly one (`-row` or a unique `-source`, with
+`-in`) unless it is drawing the model (below). It writes one self-contained HTML
+page to `-o`, or to stdout for `-o -`; it writes no file if anything fails. The
+page has:
 
 - **What moved this score**: a waterfall from the bias, through one bar per
   feature (largest first, `-top` bars before the rest fold into one), to the
@@ -250,25 +252,31 @@ contribution and every regime, which is also the text alternative to the picture
 It is collapsed by default; `-tables` writes every table open, for a page that
 will be printed or saved as a PDF.
 
-With no `-in`, `-row` or `-source`, `grove viz` draws the model from the model
-file alone, with four sections: **The model** (a table of the content hash and
+With no `-row` or `-source`, `grove viz` draws the model, with four sections from
+the model file alone (and a fifth when `-in` gives it rows): **The model** (a table of the content hash and
 whether the file stored it, the objective, classes, tree and feature counts,
 learning rate, training provenance and parameters, monotone constraints,
 calibration; a fact an older file lacks is said to be unrecorded), **What the
 model uses** (each feature's share of the total split gain as ranked bars, `-top`
 before the rest fold into one, features never split on named under the chart),
-**Where the model cuts** (the split map with no row line; `-splits`) and **What
-training saw** (each feature's training range and missing count; left out, with a
+**What moved the scores** (only with `-in`: each feature's mean absolute Shapley
+value over the file's rows, in the units of the score, with the mean signed value
+and the share of split gain in its table; one chart per class on a multiclass
+model, or the one `-class` names; at most `-rows` rows, default 2000, evenly
+spaced, 0 for all), **Where the model cuts** (the split map with no row line;
+`-splits`) and **What training saw** (each feature's training range and missing count; left out, with a
 note on stderr, for a model that records none). The flags that describe one row
-(`-feature`, `-sweeps`, `-tree`, `-class`, `-cut`, `-margin`) are refused on it.
-The importance is split gain, `Importance()` over its sum, not a Shapley importance.
+(`-feature`, `-sweeps`, `-tree`, `-cut`, `-margin`) are refused on it, and `-class`
+without `-in`. The first importance chart is split gain, `Importance()` over its
+sum: what the model used. The Shapley chart is what it did to the rows given; the
+two can disagree.
 
 The page honours light and dark mode. It has no script and no external file, and
 it carries a Content-Security-Policy that forbids both: a feature name comes from
 your CSV header and is escaped wherever it is drawn.
 
 The charts are drawn by `pkg/viz` (`viz.Waterfall`, `viz.Sweep`, `viz.SplitMap`,
-`viz.TreePath`, `viz.Importance`, `viz.ModelCard`, `viz.Ranges`, `viz.Page`), which a program can call with an `Explanation`, a
+`viz.TreePath`, `viz.Importance`, `viz.ShapImportance`, `viz.ModelCard`, `viz.Ranges`, `viz.Page`), which a program can call with an `Explanation`, a
 `SweepResult`, a model, or the nodes of one tree of its own. The trees reach
 `pkg/viz` through two library methods that any program can use to audit a model:
 `Model.TreeNodes(round, class)` returns a copy of one tree as `[]grove.Node`
