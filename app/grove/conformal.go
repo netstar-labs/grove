@@ -24,7 +24,9 @@ func calibrate(args []string) error {
 	alpha := fs.Float64("alpha", 0.1, "miscoverage: a set misses the true class at most this often (0.1 = 90% coverage)")
 	mode := fs.String("mode", grove.ConformalByClass, "class: coverage holds for every class; marginal: only on average over all rows")
 	out := fs.String("out", "", "calibrated model path (default: overwrite -model)")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *in == "" || *target == "" {
 		return fmt.Errorf("calibrate needs -in and -target")
 	}
@@ -124,7 +126,9 @@ func coverage(args []string) error {
 	modelPath := fs.String("model", "model.json", "calibrated model path")
 	in := fs.String("in", "", "labelled CSV with header (required); rows used for neither training nor calibration")
 	target := fs.String("target", "", "label column (required)")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *in == "" || *target == "" {
 		return fmt.Errorf("coverage needs -in and -target")
 	}

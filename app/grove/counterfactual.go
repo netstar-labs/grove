@@ -33,7 +33,9 @@ func counterfactual(args []string) error {
 	weight := fs.String("weight", "", "cost weights, name=w,... (default 1; larger is harder to change)")
 	anyStatus := fs.Bool("any-status", false, "also accept changed rows the model has no evidence for (not determined)")
 	maxEval := fs.Int("max-eval", 0, "work budget per row, in changed rows scored (default 100000000)")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	m, header, rows, cols, err := whyInput(*modelPath, *in)
 	if err != nil {
 		return err

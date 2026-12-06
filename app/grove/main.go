@@ -100,7 +100,9 @@ func serveCmd(args []string) error {
 	httpAddr := fs.String("http", "127.0.0.1:8080", "HTTP listen address (loopback by default — it has no auth; use :8080 to expose)")
 	unixPath := fs.String("unix", "", "unix socket path (empty to disable)")
 	dir := fs.String("dir", "models", "model save/load directory")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *httpAddr == "" && *unixPath == "" {
 		return fmt.Errorf("serve: enable at least one of -http / -unix")
 	}
@@ -128,7 +130,9 @@ func serveCmd(args []string) error {
 func mcpCmd(args []string) error {
 	fs := flagset("mcp")
 	dir := fs.String("dir", "models", "model save/load directory")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	return mcp.New(*dir).Serve(os.Stdin, os.Stdout)
 }
 
@@ -151,7 +155,9 @@ func train(args []string) error {
 	increasing := fs.String("increasing", "", "comma list of features P(the second class) may only rise with, all else held (two-class targets)")
 	decreasing := fs.String("decreasing", "", "comma list of features P(the second class) may only fall with, all else held (two-class targets)")
 	seed := fs.Int64("seed", 1, "RNG seed")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *in == "" || *target == "" {
 		return fmt.Errorf("train needs -in and -target")
 	}
@@ -382,7 +388,9 @@ func predict(args []string) error {
 	in := fs.String("in", "", "input CSV with header (required)")
 	assess := fs.Bool("assess", false, "add a status column: determined, unresolved or outsideScope, with reasons")
 	set := fs.Bool("set", false, "add a set column: the conformal prediction set, {a|b}; {} is empty; a regression model's interval [lo, hi] (needs a calibrated model)")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *in == "" {
 		return fmt.Errorf("predict needs -in")
 	}
@@ -461,7 +469,9 @@ func eval(args []string) error {
 	modelPath := fs.String("model", "model.json", "model path")
 	in := fs.String("in", "", "input CSV with header (required)")
 	target := fs.String("target", "", "label column to score against (required)")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *in == "" || *target == "" {
 		return fmt.Errorf("eval needs -in and -target")
 	}

@@ -145,7 +145,8 @@ The CLI operates on any CSV feature matrix with a header row. Non-feature column
 (an id, a leaky score) are dropped with `-ignore`; every remaining column must be
 numeric, and `-target` names the label column; its cells are trimmed and may not
 be empty. A byte-order mark at the start of the file (Excel's "CSV UTF-8") is
-ignored. Two columns may not share a name.
+ignored. Two columns may not share a name. A word left over after the flags is
+an error, and a boolean flag is turned off with `-flag=false`, not `-flag false`.
 
 ```sh
 # train — auto-selects binary (2 classes) or multiclass (>2)

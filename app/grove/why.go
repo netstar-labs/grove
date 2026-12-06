@@ -21,7 +21,9 @@ import (
 func info(args []string) error {
 	fs := flagset("info")
 	modelPath := fs.String("model", "model.json", "model path")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	m, err := loadModel(*modelPath) // Load refuses a model whose stored hash does not match
 	if err != nil {
 		return err
@@ -104,7 +106,9 @@ func why(args []string) error {
 	marginF := fs.String("margin", "", "binary decision cut as a log-odds margin, exact (overrides -cut; tune prints it)")
 	top := fs.Int("top", 8, "how many contributions and flips to list")
 	method := fs.String("method", "shap", "how to split the score: shap (Shapley values, a fair division) or saabas (path attribution, faster; favours features split near the roots)")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *method != "saabas" && *method != "shap" {
 		return fmt.Errorf("-method %q: want shap or saabas", *method)
 	}
@@ -282,7 +286,9 @@ func sweep(args []string) error {
 	feature := fs.String("feature", "", "feature to sweep (required)")
 	cut := fs.Float64("cut", 0, "binary decision cut on P(class 1) (default 0.5)")
 	marginF := fs.String("margin", "", "binary decision cut as a log-odds margin, exact (overrides -cut; tune prints it)")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *feature == "" {
 		return fmt.Errorf("sweep needs -feature")
 	}
@@ -366,7 +372,9 @@ func tune(args []string) error {
 	fnCost := fs.Float64("fn-cost", 1, "cost of a false negative (metric cost)")
 	minPrec := fs.Float64("min-precision", 0.95, "precision floor; maximizes recall above it (metric precision)")
 	bins := fs.Int("bins", 10, "calibration bands")
-	fs.Parse(args)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if *in == "" || *target == "" {
 		return fmt.Errorf("tune needs -in and -target")
 	}

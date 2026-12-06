@@ -36,6 +36,21 @@ func trimLabels(rows [][]string, tCol int, target string) error {
 
 func flagset(name string) *flag.FlagSet { return flag.NewFlagSet(name, flag.ExitOnError) }
 
+// parseFlags parses args and refuses any left over. Go stops reading flags at
+// the first word that is not one, so a stray word would silently drop every
+// flag after it.
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	fs.Parse(args)
+	if fs.NArg() == 0 {
+		return nil
+	}
+	w := fs.Arg(0)
+	if w == "true" || w == "false" {
+		return fmt.Errorf("unexpected argument %q: boolean flags take -flag=%s", w, w)
+	}
+	return fmt.Errorf("unexpected argument %q", w)
+}
+
 // readCSV loads a CSV with a header row, returning the header and data rows.
 func readCSV(path string) (header []string, rows [][]string, err error) {
 	f, err := os.Open(path)
