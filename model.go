@@ -116,9 +116,10 @@ func (m *Model) rawBinary(x []float64) float64 {
 	return s
 }
 
-// Predict returns calibrated probabilities: a single P(class=1) for Binary, a
-// NumClass-length distribution for Multiclass, or the raw predicted value in a
-// 1-slice for Regression. A feature vector shorter than NumFeature yields a
+// Predict returns probabilities: a single P(class=1) for Binary (the sigmoid
+// of the raw score), a NumClass-length distribution for Multiclass (softmax),
+// or the raw predicted value in a 1-slice for Regression. They are not
+// guaranteed to be calibrated; check with Calibration. A feature vector shorter than NumFeature yields a
 // neutral prediction rather than a panic.
 func (m *Model) Predict(x []float64) []float64 {
 	if m.Objective == Regression {
