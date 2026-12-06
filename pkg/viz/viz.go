@@ -117,6 +117,7 @@ svg .t2{fill:var(--ink2)}
 .bar.pos{fill:var(--pos)}
 .bar.neg{fill:var(--neg)}
 .bar.base{fill:var(--base)}
+.bar.one{fill:var(--c1)}
 .seg{stroke-width:2;stroke-linecap:round}
 .step{stroke:var(--ink2);stroke-width:1}
 .cut{stroke:var(--ink2);stroke-width:1}
@@ -138,6 +139,8 @@ svg .t2{fill:var(--ink2)}
 .sw.pos{background:var(--pos)}.sw.neg{background:var(--neg)}.sw.base{background:var(--base)}
 .sw.k0{background:var(--c0)}.sw.k1{background:var(--c1)}.sw.k2{background:var(--c2)}.sw.k3{background:var(--c3)}
 .sw.k4{background:var(--c4)}.sw.k5{background:var(--c5)}.sw.k6{background:var(--c6)}.sw.k7{background:var(--c7)}.sw.k8{background:var(--c8)}
+.card th{font-weight:400;color:var(--ink2);white-space:nowrap;vertical-align:top;padding-right:24px}
+.card td{overflow-wrap:anywhere}
 details{margin-top:8px;color:var(--ink2);font-size:12px}
 summary{cursor:pointer}
 table{border-collapse:collapse;margin-top:6px;color:var(--ink);font-size:12px}
