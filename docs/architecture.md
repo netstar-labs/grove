@@ -316,6 +316,9 @@ request types. The MCP bind is strict: an unknown field, in the arguments or in
 - `Weights`, `Groups` and `Constraints` refuse a `null` element too: every row
   needs a weight and a group, and every feature a constraint. A `null` for the
   whole array means it was not given.
+- A body is decoded strictly: a field the request does not have, such as a
+  misspelt `Rounds` in `params`, and any data after the JSON value, are a 400
+  that says so.
 - `Num` writes NaN as `null` and ±Inf as `"+Inf"` / `"-Inf"`, for missing values
   and the open ends of regimes and cut intervals.
 

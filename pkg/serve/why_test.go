@@ -663,8 +663,12 @@ func TestTuneMatchesLibrary(t *testing.T) {
 
 func TestWhyErrors(t *testing.T) {
 	empty := New(t.TempDir()).Handler()
-	for _, p := range []string{"/why", "/sweep", "/tune"} {
-		if c := call(t, empty, p, map[string]any{"features": [][]float64{{1, 2, 3}}, "labels": []float64{0}, "row": []float64{1, 2, 3}, "feature": 0}, nil); c != http.StatusConflict {
+	for p, body := range map[string]map[string]any{
+		"/why":   {"features": [][]float64{{1, 2, 3}}},
+		"/sweep": {"row": []float64{1, 2, 3}, "feature": 0},
+		"/tune":  {"features": [][]float64{{1, 2, 3}}, "labels": []float64{0}},
+	} {
+		if c := call(t, empty, p, body, nil); c != http.StatusConflict {
 			t.Errorf("%s with no model: %d, want 409", p, c)
 		}
 	}

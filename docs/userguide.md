@@ -303,7 +303,7 @@ HTTP endpoints (the unix socket serves the same mux):
 | `GET /model` | — | current model metadata: also `hash`, `ranges`, `provenance`, `monotone`, `conformal` |
 
 `params` mirrors the `Params` struct (fields by name, e.g. `MaxDepth`; an
-unknown field is ignored). Model names use only letters, digits, `.`, `_` and
+unknown field is a 400 that names it, as is any data after the JSON value). Model names use only letters, digits, `.`, `_` and
 `-`, and are not `.` or `..`; anything else, a path separator or a space
 included, is a 400. A missing feature value is sent as `null` in any `features` or
 `row`; a label can never be missing, and a `null` label is a 400. Replies write
@@ -313,7 +313,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 
 | Code | When |
 |---|---|
-| 400 | the request must change: bad JSON, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a request over a size limit (the reply names the limit and the value), `bins` outside 1 to 1000 for `/tune`, a fit that cannot be trained |
+| 400 | the request must change: bad JSON, an unknown field (the reply names it), data after the JSON value, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a request over a size limit (the reply names the limit and the value), `bins` outside 1 to 1000 for `/tune`, a fit that cannot be trained |
 | 403 | a browser request from another site that changes state (`Sec-Fetch-Site: cross-site`, or an `Origin` that is not the server's own host); `curl` sends neither header; on a loopback `-http` bind, a `Host` header that is not a loopback name |
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |

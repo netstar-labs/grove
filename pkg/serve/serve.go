@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -474,9 +475,23 @@ func (s *Server) hInfo(w http.ResponseWriter, r *http.Request) {
 
 var maxBody int64 = 256 << 20 // 256 MiB training payload cap; a variable only so a test can lower it
 
+// decode reads the one JSON value in the body into v. A field v does not
+// have is an error that names it (a misspelt "Rounds" must not train with the
+// default), and so is anything but white space after the value. An error is a
+// 400, or a 413 when the body is over maxBody.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
-	if err := dec.Decode(v); err != nil {
+	dec.DisallowUnknownFields()
+	err := dec.Decode(v)
+	if err == nil {
+		if _, terr := dec.Token(); terr != io.EOF {
+			err = errors.New("unexpected data after the JSON body")
+			if terr != nil && errors.As(terr, new(*http.MaxBytesError)) {
+				err = terr
+			}
+		}
+	}
+	if err != nil {
 		code := http.StatusBadRequest
 		if errors.As(err, new(*http.MaxBytesError)) {
 			code = http.StatusRequestEntityTooLarge
