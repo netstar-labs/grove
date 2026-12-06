@@ -13,3 +13,31 @@ the run.
 | D5 | A1-24 | Should the MCP server answer a malformed or batch frame with a JSON-RPC error and keep the session? Today it exits, which a fuzz-test comment accepts. Doing this needs line framing instead of a stream decoder. |
 | D6 | C1-11, C2-4 | Should `Load` be stricter? It would refuse trailing bytes after the JSON, a `version` below 1, and a non-finite or non-positive `cover`. Hand-built files that load today would be refused. |
 | D7 | C2-5 | Should `TuneCut` report one-class labels, for example with a `Degenerate` field on `CutResult`? That is new exported API. Today it returns an extreme cut with no error. |
+
+## Owner answers (2026-12-06)
+
+All seven were approved as recommended, and wave 2 applies them on `audit/2026-12-06-w2`.
+
+- **D1:**
+  - Cross-site requests are blocked with the standard library's `http.CrossOriginProtection`. A Host
+    allow-list applies when the server listens on loopback.
+  - Header reads time out. An oversize body gets 413.
+  - Work bounds sit in the server: `/train` total trees and rows × classes, `/predict` rows × classes,
+    `/why` rows × nodes × depth.
+  - Fit refuses `MaxDepth` above 64.
+  - The counterfactual budget is checked before pairs are built.
+  - Charging pair work to the budget was tried and dropped on 2026-12-06. It multiplied every `Evaluated`
+    count 19 to 160 times and could stop heavy searches that used to complete. The `MaxDepth` cap already
+    bounds trained trees.
+  - Moved to the A6 pass: the `num_feature` bound, and `Load` refusing trees deeper than 64 (matching `Fit`)
+    to cover crafted files.
+  - `FitContext` is deferred.
+- **D2:** every Binary class decision uses `raw >= 0`. `ClassOf` stays a probability rule.
+- **D3:** a disk failure is a 500. A swap whose save fails says `"current": true`. Error bodies name the
+  model, not its path.
+- **D4:** HTTP and MCP refuse unknown fields and trailing data. The MCP schema lists the `params` fields.
+  `Params` gets no JSON tags, because they would change model bytes.
+- **D5:** MCP reads one message per line, answers -32700 or -32600, and keeps the session.
+- **D6:** moved to the A6 pass. It covers trailing bytes and a version below 1; non-finite SHAP output
+  becomes an error rather than a stricter `Load` on covers.
+- **D7:** `TuneCut` returns an error on one-class labels.
