@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -275,5 +276,78 @@ func TestVizHostileHeader(t *testing.T) {
 	}
 	if !strings.Contains(page, "a&lt;script&gt;alert(1)&lt;/script&gt;&#34;&amp;") {
 		t.Error("the escaped header is not on the page")
+	}
+}
+
+// TestVizTreeAndSplits: the page's tree is the round whose leaf moved the raw
+// score most, found here independently from the library, and the split map and
+// tree can each be turned off or aimed.
+func TestVizTreeAndSplits(t *testing.T) {
+	dir, model := whyFixture(t)
+	review := filepath.Join(dir, "review.csv")
+	m, err := loadModel(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := []float64{10, 40, 0.5} // review.csv row 1 (fast): age, ips, noise
+	best, bestR := -1.0, -1
+	for r := range m.Rounds {
+		nodes, _ := m.TreeNodes(r, 0)
+		p, _ := m.TreePath(r, 0, x)
+		if v := math.Abs(nodes[p[len(p)-1]].Value); v > best {
+			best, bestR = v, r
+		}
+	}
+	rounds := len(m.Rounds)
+	base := []string{"-model", model, "-in", review, "-row", "1", "-sweeps", "0"}
+
+	page := vizPage(t, base...)
+	want := fmt.Sprintf("Tree %d of %d: the path this row took", bestR+1, rounds)
+	for _, w := range []string{want, "The tree that moved this score most", "Where the model cuts", "not taken: the"} {
+		if !strings.Contains(page, w) {
+			t.Errorf("page lacks %q", w)
+		}
+	}
+	nodes, _ := m.TreeNodes(bestR, 0)
+	p, _ := m.TreePath(bestR, 0, x)
+	if leaf := fmt.Sprintf("It adds %+.4f to the", nodes[p[len(p)-1]].Value); !strings.Contains(page, leaf) {
+		t.Errorf("page lacks %q", leaf)
+	}
+
+	// -tree N picks a round; -tree -1 and -splits 0 leave the section out.
+	page = vizPage(t, append(base, "-tree", "2")...)
+	if !strings.Contains(page, fmt.Sprintf("Tree 2 of %d: ", rounds)) || !strings.Contains(page, "The tree you chose") {
+		t.Error("-tree 2 did not draw round 2")
+	}
+	page = vizPage(t, append(base, "-tree", "-1")...)
+	if strings.Contains(page, "Tree ") && strings.Contains(page, "the path this row took") {
+		t.Error("-tree -1 still drew a tree")
+	}
+	page = vizPage(t, append(base, "-splits", "0")...)
+	if strings.Contains(page, "Where the model cuts") {
+		t.Error("-splits 0 still drew the split map")
+	}
+	page = vizPage(t, append(base, "-splits", "1")...)
+	if n := strings.Count(page, `data-feature="`); n != 1 {
+		t.Errorf("-splits 1 drew %d panels", n)
+	}
+	for _, bad := range [][]string{{"-tree", fmt.Sprint(rounds + 1)}, {"-tree", "-2"}, {"-splits", "-1"}} {
+		if err := vizCmd(append(append([]string(nil), base...), append(bad, "-o", filepath.Join(dir, "x.html"))...)); err == nil {
+			t.Errorf("%v: no error", bad)
+		}
+	}
+}
+
+// TestVizTreeMulticlass draws the tree of the class being explained.
+func TestVizTreeMulticlass(t *testing.T) {
+	dir, model := threeClass(t)
+	rows := filepath.Join(dir, "rows.csv")
+	m, _ := loadModel(model)
+	k := indexOf(t, model, "mid")
+	page := vizPage(t, "-model", model, "-in", rows, "-source", "x", "-class", "mid", "-sweeps", "0", "-tree", "1")
+	nodes, _ := m.TreeNodes(0, k)
+	p, _ := m.TreePath(0, k, []float64{8, 1, 0.5})
+	if leaf := fmt.Sprintf("It adds %+.4f to the raw score of mid", nodes[p[len(p)-1]].Value); !strings.Contains(page, leaf) {
+		t.Errorf("the tree should be the mid class's: want %q", leaf)
 	}
 }

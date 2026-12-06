@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -28,6 +29,8 @@ func vizCmd(args []string) error {
 	feature := fs.String("feature", "", "comma-separated features to sweep (default: the -sweeps features that moved the score most)")
 	sweeps := fs.Int("sweeps", 3, "how many sweep charts to draw when -feature is not given (0 for none)")
 	top := fs.Int("top", 10, "waterfall bars before the rest fold into one")
+	splits := fs.Int("splits", 6, "split-map panels: the features with the most split gain, this row marked (0 for none)")
+	treeN := fs.Int("tree", 0, "draw this round's tree (1-based) as the row's path through it; 0 the tree that moved this score most, -1 none")
 	class := fs.String("class", "", "multiclass: the class whose score to explain, by name or index (default: the predicted class)")
 	cut := fs.Float64("cut", 0, "binary decision cut on P(class 1) (default 0.5)")
 	marginF := fs.String("margin", "", "binary decision cut as a log-odds margin, exact (overrides -cut; tune prints it)")
@@ -35,8 +38,8 @@ func vizCmd(args []string) error {
 	if *out == "" {
 		return fmt.Errorf("viz needs -o: a file to write, or - for stdout")
 	}
-	if *sweeps < 0 || *top < 1 {
-		return fmt.Errorf("-sweeps must be 0 or more and -top 1 or more")
+	if *sweeps < 0 || *top < 1 || *splits < 0 || *treeN < -1 {
+		return fmt.Errorf("-sweeps and -splits must be 0 or more, -top 1 or more, and -tree -1 or more")
 	}
 	m, header, rows, cols, err := whyInput(*modelPath, *in)
 	if err != nil {
@@ -122,6 +125,26 @@ func vizCmd(args []string) error {
 		})
 	}
 
+	if *splits > 0 {
+		sm, err := viz.SplitMap(m, x, viz.SplitMapOptions{Top: *splits, Label: label})
+		if err != nil {
+			return fmt.Errorf("split map: %w", err)
+		}
+		doc.Sections = append(doc.Sections, viz.Section{
+			Heading: "Where the model cuts",
+			Note: "The features with the most split gain across all " + plural(m.TreeCount(), "tree", "trees") +
+				". A stem rises at each value the model splits on, as tall as the gain those splits earned; the line is this row's value. Heights scale within a panel; the percentage compares features.",
+			Body: sm,
+		})
+	}
+	if *treeN >= 0 {
+		sec, err := treeSection(m, x, ec, *treeN, scale, e.Raw, label)
+		if err != nil {
+			return err
+		}
+		doc.Sections = append(doc.Sections, sec)
+	}
+
 	var page bytes.Buffer
 	if err := viz.Page(&page, doc); err != nil {
 		return err
@@ -135,6 +158,56 @@ func vizCmd(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "wrote %s: %s, %s\n", *out, label, plural(1+len(feats), "chart", "charts"))
 	return nil
+}
+
+// treeSection draws the row's path through one tree of the class being
+// explained: round (1-based), or when 0 the round whose leaf moved the raw
+// score most, the earliest on a tie.
+func treeSection(m *grove.Model, x []float64, class, round int, scale string, raw float64, label string) (viz.Section, error) {
+	rounds := m.TreeCount() / m.NumClass
+	if round > rounds {
+		return viz.Section{}, fmt.Errorf("-tree %d: the model has %d rounds", round, rounds)
+	}
+	var nodes []grove.Node
+	var path []int
+	pick := func(r int) error {
+		var err error
+		if nodes, err = m.TreeNodes(r, class); err != nil {
+			return err
+		}
+		path, err = m.TreePath(r, class, x)
+		return err
+	}
+	r := round - 1
+	if round == 0 {
+		best := -1.0
+		for i := 0; i < rounds; i++ {
+			if err := pick(i); err != nil {
+				return viz.Section{}, err
+			}
+			if v := math.Abs(nodes[path[len(path)-1]].Value); v > best {
+				best, r = v, i
+			}
+		}
+	}
+	if err := pick(r); err != nil {
+		return viz.Section{}, err
+	}
+	leaf := nodes[path[len(path)-1]].Value
+	body, err := viz.TreePath(nodes, path, viz.TreeOptions{Names: m.FeatureNames, X: x, Label: label})
+	if err != nil {
+		return viz.Section{}, fmt.Errorf("tree path: %w", err)
+	}
+	which := "The tree that moved this score most"
+	if round > 0 {
+		which = "The tree you chose"
+	}
+	return viz.Section{
+		Heading: fmt.Sprintf("Tree %d of %d: the path this row took", r+1, rounds),
+		Note: fmt.Sprintf("%s. It adds %s to the %s, whose total is %s. Each box is a test the row passed; beside it is the branch it did not take.",
+			which, fmtSigned(leaf), scale, fmtSigned(raw)),
+		Body: body,
+	}, nil
 }
 
 // sweepFeatures resolves which features to sweep: the ones named, or else the
