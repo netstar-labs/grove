@@ -1187,3 +1187,25 @@ func TestVizModelDependenceRegression(t *testing.T) {
 		t.Errorf("the vertical axis stops at %g, short of the values", top)
 	}
 }
+
+// The committed example pages are what a reader opens and what the guide quotes
+// sizes for, so a page that doubles must fail here. The limits are the sizes
+// at the time of writing plus about 15%; raise one only knowing why the page
+// grew, and update the sizes in docs/viz/README.md with it.
+func TestVizExamplePageSizes(t *testing.T) {
+	limits := map[string]int{
+		"phishing-model.html": 112_000, // 97 KB: four dependence panels are half of it
+		"phishing-row1.html":  90_000,  // 78 KB
+		"loan-row1.html":      69_000,  // 60 KB
+		"sensors-row3.html":   204_000, // 177 KB
+	}
+	for file, limit := range limits {
+		fi, err := os.Stat(filepath.Join("..", "..", "docs", "viz", "examples", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if int(fi.Size()) > limit {
+			t.Errorf("%s is %d bytes, over %d", file, fi.Size(), limit)
+		}
+	}
+}
