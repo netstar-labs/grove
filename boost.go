@@ -486,45 +486,29 @@ func sumIdx(w []float64, idx []int) float64 {
 
 // baseScores returns the initial per-class raw score (the constant model) over
 // the training rows idx: the label log-odds for Binary, per-class log-frequency
-// for Multiclass; with weights, the weighted ones.
+// for Multiclass; with weights (w not nil), each row counted w[i] times.
 func baseScores(y []float64, idx []int, k int, w []float64) []float64 {
-	if w != nil {
-		return weightedBaseScores(y, idx, k, w)
-	}
 	n := float64(len(idx))
+	if w != nil {
+		n = sumIdx(w, idx)
+	}
+	wt := func(i int) float64 {
+		if w == nil {
+			return 1
+		}
+		return w[i]
+	}
 	if k == 1 {
 		var pos float64
 		for _, i := range idx {
-			pos += y[i]
+			pos += wt(i) * y[i]
 		}
 		mean := clamp(pos/n, 1e-6, 1-1e-6)
 		return []float64{math.Log(mean / (1 - mean))}
 	}
 	cnt := make([]float64, k)
 	for _, i := range idx {
-		cnt[int(y[i])]++
-	}
-	base := make([]float64, k)
-	for c := range base {
-		base[c] = math.Log(clamp(cnt[c]/n, 1e-6, 1))
-	}
-	return base
-}
-
-// weightedBaseScores is baseScores with each row counted w[i] times.
-func weightedBaseScores(y []float64, idx []int, k int, w []float64) []float64 {
-	n := sumIdx(w, idx)
-	if k == 1 {
-		var pos float64
-		for _, i := range idx {
-			pos += w[i] * y[i]
-		}
-		mean := clamp(pos/n, 1e-6, 1-1e-6)
-		return []float64{math.Log(mean / (1 - mean))}
-	}
-	cnt := make([]float64, k)
-	for _, i := range idx {
-		cnt[int(y[i])] += w[i]
+		cnt[int(y[i])] += wt(i)
 	}
 	base := make([]float64, k)
 	for c := range base {
