@@ -111,8 +111,7 @@ or later to load.
 feature held, `-1` never rises, `0` is free. The constraint holds at every
 value, not only those seen in training; a missing value has no order and
 follows its learned direction. Binary and Regression only (for Binary it is on
-the log-odds, so on P(class 1) too, to within one rounding step of the
-sigmoid). Use it for directions you know (a risk
+the log-odds, so on P(class 1) too). Use it for directions you know (a risk
 that can only grow with debt, a premium that can only grow with cover); the
 held-out score cannot always confirm a weak one
 ([example/data/loan](../example/data/loan/README.md#12-a-monotone-model)). The

@@ -373,3 +373,22 @@ func withMono(m Model, mono []int) Model {
 	m.Monotone = mono
 	return m
 }
+
+// sigmoid never falls between adjacent floats, so a rising raw score is a
+// rising probability: the e^x/(1+e^x) form fell by an ulp at x below.
+func TestSigmoidMonotone(t *testing.T) {
+	for _, start := range []float64{-0.7586407880165513 - 1e-10, -1, -5, -30, 0, 3} {
+		x, p := start, sigmoid(start)
+		for range 200000 {
+			nx := math.Nextafter(x, math.Inf(1))
+			if np := sigmoid(nx); np < p {
+				t.Fatalf("sigmoid(%v) = %v, then sigmoid(%v) = %v", x, p, nx, np)
+			} else {
+				x, p = nx, np
+			}
+		}
+	}
+	if sigmoid(-800) != 0 || sigmoid(800) != 1 || sigmoid(0) != 0.5 {
+		t.Errorf("tails: %v %v %v", sigmoid(-800), sigmoid(800), sigmoid(0))
+	}
+}

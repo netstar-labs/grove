@@ -146,12 +146,13 @@ func (p *Params) fill() error {
 
 // ---- small numeric helpers -------------------------------------------------
 
+// sigmoid is 1/(1+e^-x) for every x: each step is one rounded monotone
+// operation, so it never falls as x rises, and a model constrained to a rising
+// raw score is rising in probability too. (The e^x/(1+e^x) form for x < 0 can
+// fall by an ulp, its numerator and denominator rounding apart.) For large
+// negative x, e^-x is +Inf and the result is 0.
 func sigmoid(x float64) float64 {
-	if x >= 0 {
-		return 1 / (1 + math.Exp(-x))
-	}
-	e := math.Exp(x)
-	return e / (1 + e)
+	return 1 / (1 + math.Exp(-x))
 }
 
 // softmax fills out with the normalized exponentials of raw (stable).
