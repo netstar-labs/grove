@@ -157,7 +157,7 @@ distinct row hashes. `Save` writes a SHA-256 content `hash` of the compact JSON
 (computed with the hash field empty), and `Load` refuses a file whose content no
 longer matches it; `Sum` computes it without saving. All of these fields are
 optional, so older models load and predict unchanged. An older binary refuses a
-newer model that carries a field it does not know (`conformal` before 0.2.0,
+newer model that carries a field it does not know (`conformal` before 0.3.0,
 `provenance.val_groups` before 0.4.0), because it drops the field and the hash
 no longer matches. A model with monotone constraints or row weights is written
 as format version 2 (others stay 1), so a binary from 0.5.0 or earlier refuses

@@ -245,7 +245,7 @@ until it is retrained. They make a saved model roughly a third larger (27% to
 47% measured, more for deep trees). The format version stays 1. The other way
 round does not hold: an older binary refuses a model that carries a field it
 does not know, because the content hash covers that field and the older binary
-drops it before checking. A model with `conformal` needs 0.2.0 or later, one
+drops it before checking. A model with `conformal` needs 0.3.0 or later, one
 with `provenance.val_groups` needs 0.4.0 or later. A model with
 `provenance.weighted`, `provenance.zero_weight_rows` or `monotone` is saved as
 format `version` 2, so grove 0.5.0 and earlier refuse it plainly ("model
