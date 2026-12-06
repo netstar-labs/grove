@@ -275,8 +275,8 @@ func TestMonotoneErrors(t *testing.T) {
 		mono []int
 		want string
 	}{
-		"short":      {Params{}, []int{1, 0}, "2 monotone constraints for 3 features"},
-		"long":       {Params{}, []int{1, 0, 0, 0}, "4 monotone constraints for 3 features"},
+		"short":      {Params{}, []int{1, 0}, "monotone constraints: 2 given for 3 features"},
+		"long":       {Params{}, []int{1, 0, 0, 0}, "monotone constraints: 4 given for 3 features"},
 		"two":        {Params{}, []int{2, 0, 0}, "monotone constraint 0 is 2"},
 		"multiclass": {Params{Objective: Multiclass, NumClass: 2}, []int{1, 0, 0}, "need Binary or Regression"},
 	} {

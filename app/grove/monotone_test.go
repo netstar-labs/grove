@@ -69,9 +69,11 @@ func TestTrainMonotone(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"-increasing", "label"}, `-increasing "label" is not a feature (features: a,b,c)`},
-		{[]string{"-increasing", "kind"}, `-increasing "kind" is not a feature`},
-		{[]string{"-decreasing", "d"}, `-decreasing "d" is not a feature`},
+		{[]string{"-increasing", "label"}, `-increasing "label" is the target column`},
+		{[]string{"-increasing", "kind"}, `-increasing "kind" is ignored (-ignore)`},
+		{[]string{"-rowweight", "b", "-increasing", "b"}, `-increasing "b" is the -rowweight column, not a feature`},
+		{[]string{"-decreasing", "d"}, `-decreasing "d" is not a feature (features: a,b,c)`},
+		{[]string{"-increasing", " , "}, `-increasing " , " names no feature`},
 		{[]string{"-increasing", "a,b", "-decreasing", "b"}, `"b" is in both -increasing and -decreasing`},
 		{[]string{"-in", multi, "-ignore", "", "-increasing", "a"}, `-increasing and -decreasing need a two-class target; "label" has 3 classes`},
 	} {

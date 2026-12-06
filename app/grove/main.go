@@ -259,7 +259,16 @@ func train(args []string) error {
 	} else {
 		p.Objective, p.NumClass = grove.Multiclass, len(classes)
 	}
-	mono, err := monotone(featNames, *increasing, *decreasing)
+	notFeature := map[string]string{*target: "is the target column"}
+	for name := range splitSet(*ignore) {
+		notFeature[name] = "is ignored (-ignore)"
+	}
+	for flag, name := range map[string]string{"-valgroup": *valGroup, "-rowweight": *rowWeight} {
+		if name != "" {
+			notFeature[name] = "is the " + flag + " column, not a feature"
+		}
+	}
+	mono, err := monotone(featNames, *increasing, *decreasing, notFeature)
 	if err != nil {
 		return err
 	}
@@ -304,7 +313,9 @@ func train(args []string) error {
 
 // monotone turns -increasing and -decreasing into one constraint per feature
 // (+1, -1, 0), or nil when both are empty.
-func monotone(featNames []string, increasing, decreasing string) ([]int, error) {
+// monotone turns -increasing and -decreasing into one constraint per feature;
+// notFeature says why a column that is not a feature is not one.
+func monotone(featNames []string, increasing, decreasing string, notFeature map[string]string) ([]int, error) {
 	if strings.TrimSpace(increasing) == "" && strings.TrimSpace(decreasing) == "" {
 		return nil, nil
 	}
@@ -314,13 +325,20 @@ func monotone(featNames []string, increasing, decreasing string) ([]int, error) 
 		flag, list string
 		c          int
 	}{{"-increasing", increasing, 1}, {"-decreasing", decreasing, -1}} {
-		for _, name := range slices.Sorted(maps.Keys(splitSet(l.list))) {
+		names := splitSet(l.list)
+		if strings.TrimSpace(l.list) != "" && len(names) == 0 {
+			return nil, fmt.Errorf("%s %q names no feature", l.flag, l.list)
+		}
+		for _, name := range slices.Sorted(maps.Keys(names)) {
 			if prev, ok := seen[name]; ok {
 				return nil, fmt.Errorf("%q is in both %s and %s", name, prev, l.flag)
 			}
 			seen[name] = l.flag
 			f := slices.Index(featNames, name)
 			if f < 0 {
+				if why, ok := notFeature[name]; ok {
+					return nil, fmt.Errorf("%s %q %s", l.flag, name, why)
+				}
 				return nil, fmt.Errorf("%s %q is not a feature (features: %s)", l.flag, name, strings.Join(featNames, ","))
 			}
 			mono[f] = l.c

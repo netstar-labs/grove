@@ -116,7 +116,7 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 			return nil, errors.New("grove: monotone constraints need Binary or Regression")
 		}
 		if len(mono) != d {
-			return nil, fmt.Errorf("grove: %d monotone constraints for %d features", len(mono), d)
+			return nil, fmt.Errorf("grove: monotone constraints: %d given for %d features", len(mono), d)
 		}
 		for f, c := range mono {
 			if c < -1 || c > 1 {

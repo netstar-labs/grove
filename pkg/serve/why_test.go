@@ -731,7 +731,7 @@ func TestFailedTrainKeepsModel(t *testing.T) {
 		{map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 3}, "features": [][]float64{{1}, {2}, {3}}, "labels": []float64{0, 1, 1}, "weights": []any{1, 1, nil}}, "weight 2 is null"},
 		{map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 3, "EarlyStop": 2}, "features": [][]float64{{1}, {2}, {3}}, "labels": []float64{0, 1, 1}, "groups": []any{nil, 1, 2}}, "group 0 is null"},
 		{map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 3}, "features": [][]float64{{1}, {2}, {3}}, "labels": []float64{0, 1, 1}, "monotone": []any{nil}}, "monotone constraint 0 is null"},
-		{map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 3}, "features": [][]float64{{1}, {2}, {3}}, "labels": []float64{0, 1, 1}, "monotone": []int{1, 0}}, "2 monotone constraints for 1 features"},
+		{map[string]any{"params": map[string]any{"Objective": "binary", "Rounds": 3}, "features": [][]float64{{1}, {2}, {3}}, "labels": []float64{0, 1, 1}, "monotone": []int{1, 0}}, "monotone constraints: 2 given for 1 features"},
 		{map[string]any{"params": map[string]any{"Objective": "multiclass", "NumClass": 3, "Rounds": 3}, "features": [][]float64{{1}, {2}, {3}}, "labels": []float64{0, 1, 2}, "monotone": []int{1}}, "monotone constraints need Binary or Regression"},
 		{map[string]any{"params": map[string]any{"Objective": "regression", "Rounds": 3},
 			"features": [][]float64{{0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}},
