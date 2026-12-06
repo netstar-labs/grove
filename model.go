@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 )
 
 // modelVersion is the newest on-disk model schema Load reads. Load rejects
@@ -317,23 +320,22 @@ func (m *Model) Sum() (string, error) {
 // encoded in memory, written to a temporary file beside path, and renamed
 // over it, so a failure leaves any existing file at path untouched and a
 // concurrent LoadFile sees the old model or the new one, never a partial
-// file. An existing file keeps its permissions; a new one is created 0644.
+// file. An existing file keeps its permissions; a new one gets 0666 less the
+// umask, as os.Create gives.
 func (m *Model) SaveFile(path string) error {
 	var buf bytes.Buffer
 	if err := m.Save(&buf); err != nil {
 		return err
 	}
-	mode := os.FileMode(0o644)
-	if fi, err := os.Stat(path); err == nil {
-		mode = fi.Mode().Perm()
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp*")
+	f, err := createTemp(path)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(buf.Bytes())
+	if fi, serr := os.Stat(path); serr == nil {
+		err = f.Chmod(fi.Mode().Perm())
+	}
 	if err == nil {
-		err = f.Chmod(mode)
+		_, err = f.Write(buf.Bytes())
 	}
 	if err == nil {
 		err = f.Sync()
@@ -349,6 +351,18 @@ func (m *Model) SaveFile(path string) error {
 		return err
 	}
 	return nil
+}
+
+// createTemp opens a new file beside path with a random name. Unlike
+// os.CreateTemp, which uses 0600, it asks for 0666 so the umask decides.
+func createTemp(path string) (*os.File, error) {
+	for {
+		name := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp"+strconv.FormatUint(rand.Uint64(), 36))
+		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, err
+		}
+	}
 }
 
 // LoadFile opens path and reads a model saved by Save/SaveFile, the

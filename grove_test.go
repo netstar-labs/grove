@@ -210,8 +210,14 @@ func TestSaveFileMode(t *testing.T) {
 	if err := m.SaveFile(fresh); err != nil {
 		t.Fatal(err)
 	}
-	if fi, err := os.Stat(fresh); err != nil || fi.Mode().Perm() != 0o644 {
-		t.Errorf("new file: stat %v, err %v, want mode 0644", fi, err)
+	ref, err := os.Create(filepath.Join(t.TempDir(), "ref")) // the mode the umask gives
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref.Close()
+	refInfo, _ := os.Stat(ref.Name())
+	if fi, err := os.Stat(fresh); err != nil || fi.Mode().Perm() != refInfo.Mode().Perm() {
+		t.Errorf("new file: stat %v, err %v, want mode %v as os.Create gives", fi, err, refInfo.Mode().Perm())
 	}
 	kept := filepath.Join(dir, "kept.json")
 	if err := os.WriteFile(kept, []byte("old"), 0o640); err != nil {
