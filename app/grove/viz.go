@@ -156,7 +156,7 @@ func vizCmd(args []string) error {
 	if err := os.WriteFile(*out, page.Bytes(), 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "wrote %s: %s, %s\n", *out, label, plural(1+len(feats), "chart", "charts"))
+	fmt.Fprintf(os.Stderr, "wrote %s: %s, %s\n", *out, label, plural(len(doc.Sections), "chart", "charts"))
 	return nil
 }
 
