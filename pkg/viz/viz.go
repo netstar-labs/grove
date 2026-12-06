@@ -105,6 +105,10 @@ svg .t2{fill:var(--ink2)}
 .cut{stroke:var(--ink2);stroke-width:1}
 .here{stroke:var(--ink);stroke-width:1}
 .hit{fill:transparent}
+.stem{fill:var(--c1)}
+.node{fill:var(--surface);stroke:var(--axis);stroke-width:1}
+.node.path{stroke:var(--ink2);stroke-width:2}
+.node.off{stroke:var(--grid)}
 .k0{stroke:var(--c0);fill:var(--c0)}.k1{stroke:var(--c1);fill:var(--c1)}.k2{stroke:var(--c2);fill:var(--c2)}
 .k3{stroke:var(--c3);fill:var(--c3)}.k4{stroke:var(--c4);fill:var(--c4)}.k5{stroke:var(--c5);fill:var(--c5)}
 .k6{stroke:var(--c6);fill:var(--c6)}.k7{stroke:var(--c7);fill:var(--c7)}.k8{stroke:var(--c8);fill:var(--c8)}
