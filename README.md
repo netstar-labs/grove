@@ -13,7 +13,7 @@ coverage guarantee.
                                      │  └── residual ◀── grow tree ─┘  × Rounds │
                                      └──────────────────────────────────────────┘
                                                      │
-                              Model {base, trees[][]} ─▶ Predict(x) ─▶ prob / class
+                              Model {Base, Rounds[][]tree} ─▶ Predict(x) ─▶ prob / class
                                                      └─▶ Importance() ─▶ feature gains
 ```
 

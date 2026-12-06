@@ -24,7 +24,7 @@ y []float64 ──────────────────────�
             buildTree(bt, edges, g, h, idx) ─▶ tree    (histogram split finding)
             raw[i][c] += tree.predict(X[i])            (add the correction)
                               │
-        finite check (no NaN/Inf base or leaf, else Fit errors)
+        finite check (no NaN/Inf base, leaf, threshold, gain or cover, else Fit errors)
         newRanges, newProvenance (training range per feature; rows, data hash, sketch, params)
                               │
         Model{Base, Rounds:[][]tree, Ranges, Provenance}
