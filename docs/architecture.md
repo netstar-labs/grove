@@ -245,7 +245,9 @@ rules.
   skipped when `possible` rules it out: walking each involved tree with both
   features free over every value they could reach within the cost bound gives
   the smallest and largest leaf. If the summed range, widened by a rounding
-  slack, cannot change the class, no cell can.
+  slack, cannot change the class, no cell can. The pairs are made one at a
+  time, in that order, from a heap. The list of all pairs is never built, and
+  once the budget is spent or the bound rules out the rest, none are made.
 - **The grid in one pass.** Each tree is constant on rectangles cut by its own
   thresholds on the two features: (t_f+1)(t_g+1) of them for t_f and t_g
   distinct thresholds on each, at most about 4^(depth-1) for a full tree. A tree walk per

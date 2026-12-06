@@ -163,30 +163,82 @@ func (m *Model) Counterfactuals(x []float64, opts CounterfactualOptions) (*Count
 		}
 	}
 	if maxF == 2 {
-		// cheapest possible pairs first, so the bound tightens early and
-		// prunes the rest
-		type pair struct {
-			f, g int
-			lb   float64
-		}
-		var ps []pair
-		for f := 0; f < m.NumFeature; f++ {
-			for g := f + 1; g < m.NumFeature; g++ {
-				if len(s.moves[f]) > 0 && len(s.moves[g]) > 0 {
-					ps = append(ps, pair{f, g, s.moves[f][0].cost + s.moves[g][0].cost})
-				}
-			}
-		}
-		sort.SliceStable(ps, func(i, j int) bool { return ps[i].lb < ps[j].lb })
-		for _, p := range ps {
-			if s.over() || p.lb >= s.bound() {
-				break
-			}
-			s.searchPair(p.f, p.g, min(single[p.f], single[p.g]))
-		}
+		s.searchPairs(single)
 	}
 	s.res.Complete = !s.over()
 	return s.res, nil
+}
+
+// searchPairs tries the pairs of features that have moves, cheapest possible
+// pair first, so the bound tightens early and prunes the rest. A pair's lower
+// bound is the sum of its two features' cheapest moves. The pairs are made one
+// at a time from a heap, in the order of a stable sort by that bound (ties by
+// feature indexes), so none is listed before the search reaches it and none is
+// made once the budget is spent or the bound rules out the rest.
+func (s *cfSearch) searchPairs(single []float64) {
+	if s.over() {
+		return
+	}
+	var order []int // the features with moves, cheapest first move first, ties by index
+	for f := range s.moves {
+		if len(s.moves[f]) > 0 {
+			order = append(order, f)
+		}
+	}
+	first := func(f int) float64 { return s.moves[f][0].cost }
+	slices.SortFunc(order, func(a, b int) int { return cmp.Or(cmp.Compare(first(a), first(b)), cmp.Compare(a, b)) })
+	// An entry is the pair of positions p < q in order. Along q the bound only
+	// rises and the indexes only rise, so each entry's successor (p, q+1) is
+	// never ahead of it, and the heap yields pairs in the sorted order.
+	type entry struct {
+		p, q   int
+		lb     float64
+		lo, hi int // the pair's feature indexes, lo < hi
+	}
+	mk := func(p, q int) entry {
+		f, g := order[p], order[q]
+		return entry{p, q, first(f) + first(g), min(f, g), max(f, g)}
+	}
+	less := func(a, b entry) bool {
+		return a.lb < b.lb || (a.lb == b.lb && (a.lo < b.lo || (a.lo == b.lo && a.hi < b.hi)))
+	}
+	var h []entry
+	for p := 0; p+1 < len(order); p++ {
+		h = append(h, mk(p, p+1))
+	}
+	down := func(i int) {
+		for {
+			c := 2*i + 1
+			if c >= len(h) {
+				return
+			}
+			if c+1 < len(h) && less(h[c+1], h[c]) {
+				c++
+			}
+			if !less(h[c], h[i]) {
+				return
+			}
+			h[i], h[c] = h[c], h[i]
+			i = c
+		}
+	}
+	for i := len(h)/2 - 1; i >= 0; i-- {
+		down(i)
+	}
+	for len(h) > 0 {
+		e := h[0]
+		if s.over() || e.lb >= s.bound() {
+			return
+		}
+		if e.q+1 < len(order) {
+			h[0] = mk(e.p, e.q+1)
+		} else {
+			h[0] = h[len(h)-1]
+			h = h[:len(h)-1]
+		}
+		down(0)
+		s.searchPair(e.lo, e.hi, min(single[e.lo], single[e.hi]))
+	}
 }
 
 // cfSearch is the state of one Counterfactuals call.

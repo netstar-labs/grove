@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"runtime"
 	"slices"
 	"sort"
 	"testing"
+	"time"
 )
 
 // bruteCF is Counterfactuals by exhaustion: every candidate value of every
@@ -661,5 +663,50 @@ func TestLeafRangeEdges(t *testing.T) {
 	}
 	if lo, hi := leafRange(tr, x, nil); lo != -1 || hi != -1 { // no window: x's own leaf
 		t.Errorf("no window: [%g, %g]", lo, hi)
+	}
+}
+
+// stumpModel is a Binary model of one stump per feature: left of 0.5 is -1,
+// right of it 0.1, so a row of ones scores 0.1 per stump and no single change
+// to one feature crosses zero.
+func stumpModel(n int) *Model {
+	m := &Model{Version: modelVersion, Objective: Binary, NumClass: 1, NumFeature: n, Base: []float64{0}}
+	m.Ranges = make([]Range, n)
+	for f := 0; f < n; f++ {
+		m.Ranges[f] = Range{Lo: 0, Hi: 1, Seen: 10}
+		m.Rounds = append(m.Rounds, []tree{{Nodes: []node{
+			{Feature: f, Threshold: 0.5, Left: 1, Right: 2},
+			{Leaf: true, Value: -1}, {Leaf: true, Value: 0.1},
+		}}})
+	}
+	return m
+}
+
+// Once the budget is spent the search does no pair work: it does not list and
+// sort the pairs of features first. With thousands of features that list is
+// millions of entries.
+func TestCounterfactualBudgetSpentBuildsNoPairs(t *testing.T) {
+	m := stumpModel(4000)
+	x := make([]float64, 4000)
+	for i := range x {
+		x[i] = 1
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	r, err := m.Counterfactuals(x, CounterfactualOptions{MaxFeatures: 2, MaxEval: 1})
+	took := time.Since(start)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Complete || r.Evaluated != 1 || len(r.Found) != 0 {
+		t.Errorf("want an incomplete search after one evaluation and no answer, got %+v", r)
+	}
+	if took > 2*time.Second {
+		t.Errorf("took %v", took)
+	}
+	if a := after.TotalAlloc - before.TotalAlloc; a > 8<<20 {
+		t.Errorf("allocated %d MB", a>>20)
 	}
 }
