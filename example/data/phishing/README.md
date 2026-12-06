@@ -116,7 +116,7 @@ conformal: alpha 0.1 (sets hold the true class at least 90% of the time), mode c
   class                    rows  in the set when P(class) is at least
   legit                    1290  0.946633
   phish                     210  0.0138539
-wrote model.json: hash bda63ef6f1e65f4db622932eab87652806fd18221688b1a2660cdfba3da460bd (was 5fc8418e2de316559ada191f582b9823d0d00d66b2a92d38a3182f57b46a11c0); the scores are unchanged, so a cut tuned before still holds, but re-pin the hash
+wrote model.json: hash 75005478bac82f93d14e898d87cf62ca7ef16f7a9a7522632f9515e4eea486d0 (was f6f135e2f5d759f6b2f5a33fb21a167b93e6d639c0c8843183478b462ab64c95); the scores are unchanged, so a cut tuned before still holds, but re-pin the hash
 
 $ grove coverage -model model.json -in test.csv -target label
 in-sample check: no training rows found (of 127 sampled rows)

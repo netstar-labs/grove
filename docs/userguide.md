@@ -34,6 +34,7 @@ p, a, _ := m.PredictChecked(x)      // Predict and Assess together
 sh, _  := m.SHAP(x, class)          // raw score = sh.Bias + sum of sh.Contribs[i].Delta, each a Shapley value (TreeSHAP); why's default
 e, _   := m.Explain(x, class)       // the same bias and total as a faster path attribution (why -method saabas)
 s, _   := m.Sweep(x, f, margin)     // exact output along feature f, other features fixed
+pd, _  := m.PartialDependence(X, f) // the same, averaged over the rows X: partial dependence, exact for those rows
 fl, _  := m.Flips(x, margin)        // nearest single-feature change that changes the class, per feature
 cf, _  := m.Counterfactuals(x, grove.CounterfactualOptions{   // cheapest changes to one or two features
 	Rules: map[int]grove.FeatureRule{0: {Fixed: true}, 2: {Dir: -1, Weight: 2}}, // optional
@@ -42,6 +43,8 @@ res, _ := grove.TuneCut(raw, yi, grove.Metric{Kind: "f1"}) // exact best Binary 
 bins, brier, _ := grove.Calibration(prob, yi, 10)
 o, _   := m.Overlap(X, y)           // is this labelled set the training data, or how much of it is?
 sum, _ := m.Sum()                   // content hash
+nodes, _ := m.TreeNodes(round, class)   // a read-only copy of one tree: feature, threshold, children, leaf value, gain, cover
+path, _  := m.TreePath(round, class, x) // the node indices x passes through, routed as Predict routes it
 
 // conformal sets: calibrate on held-out labelled rows, then sets hold the true class >= 1-alpha of the time
 m.Conformal, _ = m.Calibrate(Xcal, ycal, 0.1, grove.ConformalByClass) // ConformalMarginal: only on average
@@ -56,7 +59,7 @@ on the raw score, which rounding of P can blur). `PredictClass`,
 `PredictClassProba`, `/predict` and the why tools all use it; `ClassOf`, which
 has only the probability, tests P >= 0.5. `grove.Margin(cut)` converts a
 probability cut. The CLI (`why`, `sweep`,
-`counterfactual`, `tune`, `info`, `calibrate`, `coverage`) and the connectors
+`counterfactual`, `tune`, `info`, `calibrate`, `coverage`, plus `viz`, which draws them) and the connectors
 (`/why`, `/sweep`, `/counterfactual`, `/tune`, `/calibrate`, `/coverage`,
 `/model`, and the MCP tools) expose the same tools. Use class mode for imbalanced data: marginal can leave a rare class
 out of its own set almost always ([why.md](why.md#per-class-not-on-average)).
@@ -173,6 +176,15 @@ grove why -model model.json -in rows.csv [-row N | -source S] [-cut 0.5 | -margi
 # sweep — the exact output along one feature for one row, every regime listed
 grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -margin m]
 
+# viz — one row as a single HTML page: a waterfall of what moved its score and the
+# exact sweep of the features that moved it most. -o is required (- for stdout)
+grove viz -model model.json -in rows.csv [-row N | -source S] -o row.html \
+    [-feature a,b | -sweeps 3] [-top 10] [-splits 6] [-tree N] [-class name] [-tables] [-cut 0.5 | -margin m]
+# ...or, with no -row or -source, the model itself: card, gain importance, cuts, ranges,
+# and with -in the mean |Shapley| of each feature over those rows (-rows caps them) and
+# how the average output depends on the four features with the most gain (-dependence)
+grove viz -model model.json [-in rows.csv] -o model.html [-class name] [-rows 2000] [-dependence 4] [-top 10] [-splits 6] [-tables]
+
 # counterfactual — the cheapest changes to one or two features that change a
 # row's class, inside the training range; rules say what may change and how
 grove counterfactual -model model.json -in rows.csv [-row N | -source S] [-cut 0.5 | -margin m] \
@@ -195,6 +207,107 @@ grove coverage -model model.json -in test.csv -target type
 
 grove version
 ```
+
+### viz
+
+[viz/README.md](viz/README.md) shows each chart, how to read it and example pages
+to open; this section is the reference.
+
+`grove viz` draws one row: it needs exactly one (`-row` or a unique `-source`, with
+`-in`) unless it is drawing the model (below). It writes one self-contained HTML
+page to `-o`, or to stdout for `-o -`; it writes no file if anything fails. The
+page has:
+
+- **What moved this score**: a waterfall from the bias, through one bar per
+  feature (largest first, `-top` bars before the rest fold into one), to the
+  row's score. Red bars raise the score and blue bars lower it; the direction is
+  also the sign on the number and which way the bar runs. The values are the
+  Shapley values `why` prints, so each line of `why` appears on the chart. On a
+  multiclass model it explains the predicted class's score; `-class` picks
+  another, by name or index.
+- **Sweep: feature**: for each feature named in `-feature`, or else the `-sweeps`
+  features that moved the score most (default 3, 0 for none), the model's exact
+  output as that feature varies and the others stay at the row's values. It is
+  a step function drawn from `sweep`'s regimes, not sampled. The row's own value
+  is marked, the span the model trained on is shaded (outside it the output is a
+  flat extrapolation), a binary model's decision cut is a line, and a missing
+  value is a point set apart on the right. A multiclass sweep plots the
+  probability of the class the model predicts at each value and colours each
+  stretch by that class.
+
+- **Where the model cuts**: for the `-splits` features with the most split gain
+  (default 6, 0 for none), a panel with a stem at each value the model splits on,
+  as tall as the gain those splits earned, and a line at this row's value. It
+  shows which side of the model's cuts the row falls on, and whether it sits in a
+  region the model barely cuts. Nearby thresholds share a stem (at most 120 per
+  panel); the stems of a panel sum to the feature's entry in `Importance()`.
+  Heights scale within a panel, and the percentage in each title, the feature's
+  share of all gain, compares features. A feature the model never split on has no
+  panel.
+- **Tree N of R: the path this row took**: one tree drawn as the row's route
+  through it. Each box is a test the row passed, with the row's value against the
+  threshold and the way it went (a missing value says it took the learned
+  default); beside it, the branch it did not take, as a leaf or as a subtree's
+  size and leaf range. The route ends at a leaf, which is what that tree adds to
+  the row's raw score. By default it is the tree whose leaf moved the score most;
+  `-tree N` picks round N (1-based) and `-tree -1` leaves the chart out. On a
+  multiclass model it is a tree of the class being explained. Only the path is
+  drawn, so the chart is the same size for a tree of any depth.
+
+Under each chart a **Table view** holds the same numbers as text, with every
+contribution and every regime, which is also the text alternative to the picture.
+It is collapsed by default; `-tables` writes every table open, for a page that
+will be printed or saved as a PDF.
+
+With no `-row` or `-source`, `grove viz` draws the model, with four sections from
+the model file alone (and a fifth when `-in` gives it rows): **The model** (a table of the content hash and
+whether the file stored it, the objective, classes, tree and feature counts,
+learning rate, training provenance and parameters, monotone constraints,
+calibration; a fact an older file lacks is said to be unrecorded), **What the
+model uses** (each feature's share of the total split gain as ranked bars, `-top`
+before the rest fold into one, features never split on named under the chart),
+**What moved the scores** (only with `-in`: each feature's mean absolute Shapley
+value over the file's rows, in the units of the score, with the mean signed value
+and the share of split gain in its table; one chart per class on a multiclass
+model, or the one `-class` names; at most `-rows` rows, default 2000, evenly
+spaced, 0 for all), **How the output depends on each feature** (only with `-in`:
+the model's average output over those rows as one feature takes each value, an
+exact step function between the feature's split thresholds, for the `-dependence`
+features with the most split gain, default 4, 0 for none; decile ticks show where
+the rows are and a shaded band the trained range; the average describes the model
+on these rows, and where they are sparse or the features correlated it
+extrapolates), **Where the model cuts** (the split map with no row line;
+`-splits`) and **What training saw** (each feature's training range and missing count; left out, with a
+note on stderr, for a model that records none). The flags that describe one row
+(`-feature`, `-sweeps`, `-tree`, `-cut`, `-margin`) are refused on it, and `-class`
+without `-in`. The first importance chart is split gain, `Importance()` over its
+sum: what the model used. The Shapley chart is what it did to the rows given; the
+two can disagree.
+
+The page honours light and dark mode. It has no script and no external file, and
+it carries a Content-Security-Policy that forbids both: a feature name comes from
+your CSV header and is escaped wherever it is drawn.
+
+The charts are drawn by `pkg/viz` (`viz.Waterfall`, `viz.Sweep`, `viz.SplitMap`,
+`viz.TreePath`, `viz.Importance`, `viz.ShapImportance`, `viz.Dependence`, `viz.ModelCard`, `viz.Ranges`, `viz.Page`), which a program can call with an `Explanation`, a
+`SweepResult`, a model, or the nodes of one tree of its own. The trees reach
+`pkg/viz` through two library methods that any program can use to audit a model:
+`Model.TreeNodes(round, class)` returns a copy of one tree as `[]grove.Node`
+(feature, threshold, children, leaf value, gain, cover, default direction), and
+`Model.TreePath(round, class, x)` returns the node indices a row passes through,
+routed exactly as `Predict` routes it. A row's raw score is `Base` plus the leaf
+value it reaches in every tree.
+`Waterfall` refuses an explanation whose bias and contributions do not add up to
+its score, because a chart whose bars do not chain to the total would be a wrong
+picture.
+
+Limits: the horizontal axis of a sweep is linear, so a feature that spans
+several orders of magnitude, with the interesting threshold near zero, draws
+that threshold as a sliver; read the table. The page grows with the
+number of regimes, about 0.5 KB each: measured on the 100-tree `loan` example,
+a page with three sweeps is 46 KB. The split map's bins are thresholds merged by
+position, so its stems sum to the right gain but one stem can stand for several
+nearby thresholds; the tooltip says how many and where.
 
 `tune` (and `/tune`, and `TuneCut`) refuses labels that are all one class: there
 is no cut to tune. `eval`, `tune` and `calibrate` print an in-sample warning when the rows they

@@ -153,6 +153,8 @@ grove train   -in data.csv -target label -ignore id -out model.json \
 grove predict -model model.json -in data.csv          # source,predicted,probability
 grove eval    -model model.json -in data.csv -target label
 #   accuracy, log loss, per-class precision/recall/F1, macro-F1, confusion
+grove viz     -model model.json -in data.csv -row 3 -o row3.html   # one row, drawn (step 10)
+grove viz     -model model.json -in data.csv -o model.html         # the model, drawn (step 10)
 ```
 
 ## 9. Connectors — HTTP / unix / MCP
@@ -328,11 +330,53 @@ that is not a string (`invalid request`); the reply carries the request's `id`
 if it has one, else `null`. A line over 256 MiB is -32700 and is dropped. End
 the session by closing stdin.
 
-Unlike HTTP, MCP refuses an argument it does not know, and says which. That
+Like HTTP, MCP refuses an argument it does not know, and says which. That
 includes a key inside `params`: use the field names from the `Params` struct
 (`MaxDepth`, not `max_depth`). The `grove_train` schema lists every one.
 
-## 10. Scale — how big before this stops fitting in memory
+## 10. Draw one row
+
+To show one verdict to a person, or attach it to a case, draw it. The page is one
+HTML file with no script or outside files.
+
+```sh
+# 1. a model and the rows to look at (here the shipped phishing example)
+cd example/data/phishing
+grove train -in train.csv -target label -ignore source,url -rounds 200 -depth 4 -out model.json
+
+# 2. one row to a page: the row's number (1 = first after the header) or its source
+grove viz -model model.json -in review.csv -row 1 -o row1.html
+open row1.html                       # macOS; any browser opens it
+
+# 3. tune it: pick the sweeps, fewer panels, a different tree, a different class
+grove viz -model model.json -in review.csv -source fastflux -o row1.html \
+    -feature domain_age_days,ip_count -splits 3 -tree 5
+grove viz -model model.json -in review.csv -row 1 -tables -o row1.html   # tables open: print it or save a PDF
+grove viz -model m.json -in rows.csv -row 2 -class bearing_wear -o row2.html   # multiclass: whose score to explain
+```
+
+The page has four charts: what moved the score (a waterfall that ends at the row's
+score), the exact output along the features that mattered (with the row's value
+and the trained range marked), where the model cuts each of its most used features,
+and the row's path through one tree. [viz/README.md](viz/README.md) shows each,
+how to read it, and its limits, with four example pages to open. With no
+`-row`, `grove viz -model model.json -in review.csv -o model.html` draws the model
+instead: its card, the share of gain each feature earned, how far each moved the
+rows in `review.csv` and how its average output depends on the top few features
+(leave `-in` off for everything but those two), where it cuts and
+what it trained on ([the model page](viz/README.md#the-model-page)). A regression
+model cannot be trained from the CLI; draw one from the library
+([`example/viz`](../example/viz)):
+
+```go
+e, _ := m.SHAP(x, 0)
+wf, _ := viz.Waterfall(e, viz.WaterfallOptions{Scale: "value", Label: "row 3"})
+viz.Page(w, viz.Doc{Title: "row 3", Sections: []viz.Section{{Heading: "Why", Body: wf}}})
+```
+
+Runnable: [`example/viz`](../example/viz).
+
+## 11. Scale — how big before this stops fitting in memory
 
 grove is single-machine, in-memory `float64`. Footprint ≈ `9·n·d` bytes (the
 feature matrix dominates); fit time ≈ `rounds·K·n·d·depth` (halved by histogram

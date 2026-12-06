@@ -88,15 +88,6 @@ func counterfactual(args []string) error {
 	return nil
 }
 
-// rowLabel names a row as "row N", with its source in brackets when it has one.
-func rowLabel(header, r []string, ri int) string {
-	label := fmt.Sprintf("row %d", ri+1)
-	if sc := slices.Index(header, "source"); sc >= 0 && r[sc] != "" {
-		label += " (" + r[sc] + ")"
-	}
-	return label
-}
-
 // alreadyClass says whether the row is already decided as o.Target, the one
 // reason a valid target is refused. A search of a single changed row reads the
 // decided class without the cost of a full search.

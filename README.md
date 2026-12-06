@@ -34,6 +34,11 @@ host, no Python, no native library.
 - **Why this prediction** — [docs/why.md](docs/why.md) (assess, explain, sweep,
   flips, counterfactuals, tune, conformal sets: what each answers, how exact it is, and its
   limits).
+- **See a row, or the model** — [docs/viz/](docs/viz/README.md) (`grove viz`: the
+  waterfall, the exact sweeps, where the model cuts and a row's path through a
+  tree, drawn as one self-contained page; or, with no row, the model's card, what
+  it uses, how far each feature moved a set of rows, and what it trained on; with
+  example pages you can open).
 - **Use cases** — [docs/usecases.md](docs/usecases.md) (patterns, a worked
   pipeline, a tour by domain, comparison with other tools, and where grove is
   not enough).
@@ -64,6 +69,8 @@ grove predict -model model.json -in data.csv
 grove eval    -model model.json -in data.csv -target type
 grove why     -model model.json -in rows.csv -row 3      # why this verdict, and what flips it
 grove sweep   -model model.json -in rows.csv -row 3 -feature x
+grove viz     -model model.json -in rows.csv -row 3 -o row3.html   # the why, the sweeps, the model's cuts and a tree path, drawn
+grove viz     -model model.json -in rows.csv -o model.html   # no row: the model's card, what it uses, what moved these rows, where it cuts, what it trained on
 grove counterfactual -model model.json -in rows.csv -row 3 -fixed age   # cheapest changes that flip it
 grove tune    -model model.json -in heldout.csv -target type
 grove info    -model model.json                          # hash, provenance, training ranges
@@ -81,15 +88,18 @@ grove coverage  -model model.json -in test.csv -target type
 | [`boost.go`](boost.go) | the boosting loop (`Fit`, `FitGrouped`, `FitWith` with row weights), base scores, logistic/softmax/regression gradients, early stopping (on whole groups with `FitGrouped`) |
 | [`model.go`](model.go) | `Model`: `Predict`/`PredictClass`/`PredictValue`, batch, `Importance`, versioned JSON save/load with a content hash, and the check that trees keep their monotone constraints |
 | [`why.go`](why.go) | per-input "why": `Assess`, `Explain`, `Sweep`, `Flips` ([docs/why.md](docs/why.md)) |
+| [`pdp.go`](pdp.go) | `PartialDependence`: the model's average output over a set of rows as one feature varies, exact ([docs/why.md](docs/why.md#partialdependence-the-average-output-along-one-feature)) |
 | [`counterfactual.go`](counterfactual.go) | `Counterfactuals`: the cheapest change to one or two features that flips the class |
 | [`tune.go`](tune.go) | labelled-set checks: `TuneCut`, `ConfusionAt`, `Calibration` |
 | [`shap.go`](shap.go) | `SHAP`: path-dependent TreeSHAP, the Shapley-value split of a score |
 | [`conformal.go`](conformal.go) | conformal prediction: `Calibrate`, `PredictSet`, `PredictInterval`, `Coverage` |
 | [`provenance.go`](provenance.go) | training fingerprint, feature ranges, `Overlap` (in-sample check) |
-| [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`info`/`why`/`sweep`/`counterfactual`/`tune`/`calibrate`/`coverage`/`serve`/`mcp` |
+| [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`info`/`why`/`sweep`/`viz`/`counterfactual`/`tune`/`calibrate`/`coverage`/`serve`/`mcp` |
 | [`pkg/serve/`](pkg/serve) | HTTP + unix-socket connector: train/predict/why/sweep/counterfactual/tune/calibrate/coverage/save/load/model |
 | [`pkg/mcp/`](pkg/mcp) | MCP stdio connector (same core) for AI agents |
-| [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip) and [six example datasets](example/data/README.md) walked through end to end |
+| [`trees.go`](trees.go) | `TreeNodes` and `TreePath`: a read-only view of the trees, and a row's route through one |
+| [`pkg/viz/`](pkg/viz) | `Waterfall`, `Sweep`, `SplitMap`, `TreePath`, `Importance`, `ShapImportance`, `Dependence`, `ModelCard` and `Ranges` as self-contained HTML/SVG, for `grove viz` ([guide and examples](docs/viz/README.md)) |
+| [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip, drawing a row with `pkg/viz`) and [six example datasets](example/data/README.md) walked through end to end |
 | [`build/grove`](build/grove) | cross-compile + package the CLI |
 
 ## Notes
