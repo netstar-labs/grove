@@ -1,0 +1,197 @@
+# grove viz: one row, drawn
+
+`grove viz` turns one row's explanation into a single HTML page you can open, keep or
+send: what moved its score, how the model's output changes along the features that
+mattered, where the model cuts, and the route the row took through a tree. Every
+number on the page comes from the same library call `why` or `sweep` makes. The
+page only draws it, so a chart cannot disagree with the text output.
+
+```sh
+grove viz -model model.json -in rows.csv -row 3 -o row3.html
+open row3.html          # macOS; any browser opens it
+```
+
+The page is one file: no script, no external font or image, and a
+Content-Security-Policy that forbids both. It follows the browser's light or dark
+setting. Under every chart a **Table view** holds the same numbers as text.
+
+## The four charts
+
+### 1. What moved this score (waterfall)
+
+![A waterfall: a bias bar, then one bar per feature, ending at the row's score](img/waterfall.png)
+
+Read it top to bottom. The first bar is the **bias**, the model's average score.
+Each feature then moves the running total: a **red** bar raises the score and a
+**blue** bar lowers it, and the next bar starts where this one ended. The last
+bar is the row's own score. The numbers on the right are the Shapley values
+`why` prints; the direction is also the sign on the number, so colour is never the
+only cue.
+
+In the loan example the bias is +1.07 (toward repaid), the loan amount (−0.81) and
+the debt ratio (−0.76) pull hard toward not repaid, the clean late-payment record
+(+0.30) pulls back, and the total is −0.37, which is P(yes) = 0.4075, just under
+the 0.5 cut. The bars sum to the total (checked: `Waterfall` refuses an
+explanation whose bias and contributions do not add up to its score).
+
+`-top N` draws N bars and folds the rest into one ("3 other features"); the table
+view lists every feature.
+
+### 2. Sweep: the exact output along one feature
+
+![A step chart of P(class) against one feature, coloured by predicted class](img/sweep-multiclass.png)
+
+For a feature, hold every other feature at the row's values and move this one.
+The output is a step function, because a tree compares a feature only with its
+split thresholds: between two thresholds nothing can change. So the line is the
+model's exact output, not a sample.
+
+- The vertical line and dot mark **the row's own value** and where it sits.
+- The shaded band is the span the model **trained on**. Outside it the output is a
+  flat extrapolation, with no evidence behind it.
+- A binary model draws its **decision cut** as a line; where the step crosses it,
+  the verdict flips.
+- A multiclass model plots the probability of **the class it predicts at that
+  value** and colours each stretch by that class, so a colour change marks a
+  class flip. A class keeps its colour whatever else is on the chart.
+- A **missing** value is a separate point on the right, because a missing cell
+  follows its own learned route.
+
+By default the three features that moved the score most are swept
+(`-sweeps N`); `-feature a,b` chooses.
+
+### 3. Where the model cuts (split map)
+
+![Panels of stems at each split threshold, one panel per feature, the row's value marked](img/split-map.png)
+
+One panel per feature, most-used first. A stem stands at each value the model
+splits that feature on, as tall as the gain those splits earned; the line is the
+row's value. It answers a different question from the sweep: not "what would this
+row score" but "where does the model look at all". A row beyond the stems, as
+`vibration_rms` = 5.8 is in the sensors example (none of that feature's gain lies
+above it), is in a region where the model has made no distinctions.
+
+Heights scale **within** a panel to show its shape; the percentage in each title
+is the feature's share of all gain, which is how to compare features. The stems of
+a panel sum to the feature's entry in `Importance()` (a test checks it). Nearby
+thresholds share a stem, at most 120 per panel; the tooltip says how many splits a
+stem holds and where. A feature the model never split on has no panel.
+
+### 4. The path through a tree
+
+![One tree: the tests the row passed, the branch not taken beside each, and the leaf](img/tree-path.png)
+
+One tree, drawn as the row's route: each box is a test the row passed, showing the
+row's value against the threshold and the way it went, and the box beside it is the
+branch the row did **not** take, as a leaf or as a subtree's size and leaf range.
+The route ends at a leaf, which is what this tree adds to the row's raw score. A
+model sums hundreds of these; the default is the tree whose leaf moved the score
+most, and `-tree N` picks round N. A missing value says it took the learned default.
+
+Only the path is drawn, so the chart is the same size for a tree of any depth.
+Hover a box for the node's gain and cover. On a multiclass model it is a tree of
+the class being explained (`-class`).
+
+## Examples
+
+Three pages, made by [`examples/generate.sh`](examples/generate.sh) from the shipped
+[example datasets](../../example/data/README.md) with the commands their
+walkthroughs use. Open them in a browser:
+
+| Page | Model | What it shows |
+|---|---|---|
+| [`phishing-row1.html`](examples/phishing-row1.html) | binary, 200 trees | A verdict the model is sure of: P(phish) = 0.99. A young domain (+4.2) and many IPs (+2.3) dominate; the sweep of `domain_age_days` shows the verdict flipping at about 60 days (P falls from 0.96 to 0.06 between 58.5 and 64.5). |
+| [`loan-row1.html`](examples/loan-row1.html) | binary, 100 trees | An applicant just under the cut (P(yes) = 0.41). Red and blue bars pull both ways, which is the shape of a borderline verdict. |
+| [`sensors-row3.html`](examples/sensors-row3.html) | multiclass, 150 trees | A worn bearing (P = 0.98). Sweeps coloured by predicted class; the split map shows `vibration_rms` = 5.8 past every cut the model makes on it. |
+
+They use `-sweeps 2 -splits 4` (the defaults are 3 and 6) to keep each file small:
+77, 60 and 177 KB. With the defaults the same pages are 123, 74 and 266 KB. The
+numbers quoted above are from the committed pages; floating-point rounding differs
+a little between machines (see [the datasets README](../../example/data/README.md)),
+so a regenerated page can differ in the last digits and, rarely, in which tree is
+the most influential. A test (`TestVizExamples`) checks the committed pages are
+sound and have the sections `grove viz` draws today, and fails if they go stale.
+
+The images in this guide are the light-scheme render of these pages' charts.
+
+A regression model cannot be trained from the CLI, so
+[`example/viz`](../../example/viz) draws a binary row and a regression row from the
+library:
+
+```sh
+GOWORK=off go run ./example/viz -o /tmp/grove-viz && open /tmp/grove-viz/regression.html
+```
+
+## Flags
+
+```
+grove viz -model m.json -in rows.csv (-row N | -source S) -o page.html
+    [-feature a,b | -sweeps 3]   sweeps: named features, or the N that moved the score most (0 for none)
+    [-splits 6]                  split-map panels (0 for none)
+    [-tree N]                    draw round N (1-based); 0 the most influential, -1 none
+    [-top 10]                    waterfall bars before the rest fold into one
+    [-class name|index]          multiclass: which class's score to explain
+    [-cut 0.5 | -margin m]       binary decision cut, as for why and sweep
+```
+
+`-o` is required: a file, or `-` for stdout. It needs exactly one row. Nothing is
+written if anything fails.
+
+## From Go
+
+`pkg/viz` draws the same charts from a model, so a program can embed them:
+
+```go
+e, _ := m.SHAP(x, 0)
+wf, _ := viz.Waterfall(e, viz.WaterfallOptions{Scale: "log-odds of bad", Label: "row 3"})
+s, _ := m.Sweep(x, f, 0)
+sw, _ := viz.Sweep(s, viz.SweepOptions{Score: "P(bad)", Unit: true, Cut: &cut, Range: &m.Ranges[f]})
+sm, _ := viz.SplitMap(m, x, viz.SplitMapOptions{Top: 6})
+nodes, _ := m.TreeNodes(round, 0)
+path, _ := m.TreePath(round, 0, x)
+tp, _ := viz.TreePath(nodes, path, viz.TreeOptions{Names: m.FeatureNames, X: x})
+viz.Page(w, viz.Doc{Title: "row 3", Sections: []viz.Section{{Heading: "Why", Body: wf}, ...}})
+```
+
+`Model.TreeNodes` and `Model.TreePath` are the read-only view of the trees that the
+last two charts need; `TreePath` routes exactly as `Predict` does (a test pins them
+together on every tree, with missing values and rows on every threshold).
+[`example/viz`](../../example/viz) is a complete program.
+
+## Safe to open
+
+A feature name comes from your CSV header, so it is untrusted. Every string drawn
+is escaped, and the page carries `default-src 'none'; style-src 'unsafe-inline'`, so
+even a missed escape could not run script or fetch anything. Tests feed a hostile
+header through the package and the CLI.
+
+## Limits
+
+- **Linear axes.** A sweep's or split map's horizontal axis is linear. A feature
+  that spans orders of magnitude, with its interesting threshold near zero, draws
+  that threshold as a sliver (the `domain_age_days` cliff in the phishing example
+  is one). The table view has the exact values.
+- **One row, one page.** There is no model-wide page yet (importance and split maps
+  without a row).
+- **Size.** A page grows with the number of regimes, about 0.5 KB each.
+- **Browsers.** The charts were checked in WebKit, in light and dark. Chrome and
+  Firefox were not tried. Hover text is the browser's native SVG tooltip; there is
+  no script, so no custom tooltip, filter or zoom.
+- **Colour.** The two polarity colours and the first eight class colours were
+  checked with a colour-vision validator in both schemes. A model with more than
+  eight classes draws the extra classes in neutral grey and names them in the
+  table; it never invents a ninth hue.
+- **Sensible, not exhaustive.** Shapley values explain this model on this row, not
+  the world; the sweep and flips say what the model would do, not what would happen.
+  See [why.md](../why.md) for what each tool answers and where it stops.
+
+## Regenerating
+
+```sh
+sh docs/viz/examples/generate.sh
+```
+
+builds the CLI into a temporary directory, retrains each model, and rewrites the
+three pages. The PNGs in `img/` are cropped renders of those pages' charts (macOS
+QuickLook, light scheme, resized to 1000 px wide) and are not regenerated by the
+script.
