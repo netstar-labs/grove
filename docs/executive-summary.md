@@ -25,7 +25,9 @@ changed it.
 
 **What you get.**
 - Binary (logistic), multiclass (softmax), and regression (squared-error) objectives.
-- Early stopping, missing-value handling, and HTTP/unix/MCP connectors.
+- Early stopping (on whole groups when rows cluster), row weights, monotone
+  constraints that loading re-checks, missing-value handling, and
+  HTTP/unix/MCP connectors.
 - Histogram-based training that's fast enough for corpora that fit in memory.
 - A JSON model you can serialize, embed, diff, and read. It carries a content
   hash that loading verifies, and a record of what it was trained on (rows, data
