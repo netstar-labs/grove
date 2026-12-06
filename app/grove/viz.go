@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"flag"
 	"fmt"
 	"math"
 	"os"
@@ -18,7 +19,8 @@ import (
 // viz draws one row as a single HTML page: a waterfall of what moved its score
 // and, for the features that moved it most (or the ones named), the model's
 // exact output along that feature. The numbers come from the same calls why
-// and sweep make; viz only draws them.
+// and sweep make; viz only draws them. With no -in and no row it draws the
+// model itself instead (vizModel).
 func vizCmd(args []string) error {
 	fs := flagset("viz")
 	modelPath := fs.String("model", "model.json", "model path")
@@ -28,8 +30,8 @@ func vizCmd(args []string) error {
 	out := fs.String("o", "", "file to write the HTML page to, or - for stdout (required)")
 	feature := fs.String("feature", "", "comma-separated features to sweep (default: the -sweeps features that moved the score most)")
 	sweeps := fs.Int("sweeps", 3, "how many sweep charts to draw when -feature is not given (0 for none)")
-	top := fs.Int("top", 10, "waterfall bars before the rest fold into one")
-	splits := fs.Int("splits", 6, "split-map panels: the features with the most split gain, this row marked (0 for none)")
+	top := fs.Int("top", 10, "bars before the rest fold into one (the waterfall, or the importance chart of a model page)")
+	splits := fs.Int("splits", 6, "split-map panels: the features with the most split gain, this row marked if there is one (0 for none)")
 	treeN := fs.Int("tree", 0, "draw this round's tree (1-based) as the row's path through it; 0 the tree that moved this score most, -1 none")
 	class := fs.String("class", "", "multiclass: the class whose score to explain, by name or index (default: the predicted class)")
 	tables := fs.Bool("tables", false, "write every table view open, so the page prints or saves as a PDF with its numbers")
@@ -41,6 +43,19 @@ func vizCmd(args []string) error {
 	}
 	if *sweeps < 0 || *top < 1 || *splits < 0 || *treeN < -1 {
 		return fmt.Errorf("-sweeps and -splits must be 0 or more, -top 1 or more, and -tree -1 or more")
+	}
+	if *in == "" && *row == 0 && *source == "" {
+		var rowOnly []string
+		fs.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "feature", "sweeps", "tree", "class", "cut", "margin":
+				rowOnly = append(rowOnly, "-"+f.Name)
+			}
+		})
+		if len(rowOnly) > 0 {
+			return fmt.Errorf("%s describe one row: give -in and -row, or drop them to draw the model", strings.Join(rowOnly, ", "))
+		}
+		return vizModel(*modelPath, *out, *top, *splits, *tables)
 	}
 	m, header, rows, cols, err := whyInput(*modelPath, *in)
 	if err != nil {
@@ -147,19 +162,88 @@ func vizCmd(args []string) error {
 	}
 
 	doc.OpenTables = *tables
+	return writePage(doc, *out, label)
+}
+
+// writePage renders doc and writes it to out (a file, or - for stdout) only if
+// the whole page rendered; it says what it wrote on stderr.
+func writePage(doc viz.Doc, out, label string) error {
 	var page bytes.Buffer
 	if err := viz.Page(&page, doc); err != nil {
 		return err
 	}
-	if *out == "-" {
-		_, err = os.Stdout.Write(page.Bytes())
+	if out == "-" {
+		_, err := os.Stdout.Write(page.Bytes())
 		return err
 	}
-	if err := os.WriteFile(*out, page.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(out, page.Bytes(), 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "wrote %s: %s, %s\n", *out, label, plural(len(doc.Sections), "chart", "charts"))
+	fmt.Fprintf(os.Stderr, "wrote %s: %s, %s\n", out, label, plural(len(doc.Sections), "section", "sections"))
 	return nil
+}
+
+// vizModel draws the model on its own, from the model file alone: what it says
+// about itself, how much each feature earned, where it cuts, and what ranges it
+// trained on. Importance here is split gain: what the model used, not what
+// moved any one row (that needs a row, and is the other page).
+func vizModel(modelPath, out string, top, splits int, tables bool) error {
+	m, err := loadModel(modelPath)
+	if err != nil {
+		return err
+	}
+	sum, err := m.Sum()
+	if err != nil {
+		return err
+	}
+	label := "model " + sum[:12]
+	card, err := viz.ModelCard(m)
+	if err != nil {
+		return err
+	}
+	imp, err := viz.Importance(m, viz.ImportanceOptions{Top: top, Label: label})
+	if err != nil {
+		return err
+	}
+	doc := viz.Doc{
+		Title:    "grove: " + label,
+		Subtitle: fmt.Sprintf("%s model, %s, %s", m.Objective, plural(m.TreeCount(), "tree", "trees"), plural(m.NumFeature, "feature", "features")),
+		Sections: []viz.Section{
+			{Heading: "The model", Note: "What the model file says about itself.", Body: card},
+			{
+				Heading: "What the model uses",
+				Note:    "Each feature's share of the total split gain: what its splits bought on the training rows, summed over every tree. It says what the model used, not what is true of the world, and it favours features with many possible split points. For what moved one row, draw that row.",
+				Body:    imp,
+			},
+		},
+	}
+	if splits > 0 {
+		sm, err := viz.SplitMap(m, nil, viz.SplitMapOptions{Top: splits, Label: label})
+		if err != nil {
+			return fmt.Errorf("split map: %w", err)
+		}
+		doc.Sections = append(doc.Sections, viz.Section{
+			Heading: "Where the model cuts",
+			Note: "The features with the most split gain across all " + plural(m.TreeCount(), "tree", "trees") +
+				". A stem rises at each value the model splits on, as tall as the gain those splits earned. Heights scale within a panel; the percentage compares features.",
+			Body: sm,
+		})
+	}
+	if len(m.Ranges) > 0 {
+		rg, err := viz.Ranges(m)
+		if err != nil {
+			return err
+		}
+		doc.Sections = append(doc.Sections, viz.Section{
+			Heading: "What training saw",
+			Note:    "The lowest and highest value of each feature in the training data. A row outside a range is one the model has no evidence for.",
+			Body:    rg,
+		})
+	} else {
+		fmt.Fprintln(os.Stderr, "note: the model records no training ranges (saved by an older version); that table is left out")
+	}
+	doc.OpenTables = tables
+	return writePage(doc, out, label)
 }
 
 // treeSection draws the row's path through one tree of the class being
