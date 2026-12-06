@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"html"
 	"io"
 	"math"
 	"math/rand"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -133,12 +135,13 @@ func TestVizStdoutAndErrors(t *testing.T) {
 		{"no -o", []string{"-model", model, "-in", review, "-row", "1"}, "needs -o"},
 		{"no -in", []string{"-model", model, "-row", "1", "-o", target}, "needs -in"},
 		{"source without -in", []string{"-model", model, "-source", "fast", "-o", target}, "needs -in"},
-		{"all rows", []string{"-model", model, "-in", review, "-o", target}, "exactly one row"},
+		{"row page needs one row", []string{"-model", model, "-in", review, "-row", "1", "-source", "fast", "-o", target}, "not both"},
 		{"row out of range", []string{"-model", model, "-in", review, "-row", "9", "-o", target}, "out of range"},
 		{"unknown feature", []string{"-model", model, "-in", review, "-row", "1", "-feature", "nope", "-o", target}, `no feature "nope"`},
 		{"class on binary", []string{"-model", model, "-in", review, "-row", "1", "-class", "bad", "-o", target}, "multiclass"},
 		{"bad -top", []string{"-model", model, "-in", review, "-row", "1", "-top", "0", "-o", target}, "-top"},
 		{"bad -sweeps", []string{"-model", model, "-in", review, "-row", "1", "-sweeps", "-1", "-o", target}, "-sweeps"},
+		{"bad -rows", []string{"-model", model, "-in", review, "-rows", "-1", "-o", target}, "-rows"},
 		{"bad margin", []string{"-model", model, "-in", review, "-row", "1", "-margin", "x", "-o", target}, "not a number"},
 	}
 	for _, c := range cases {
@@ -282,7 +285,12 @@ func TestVizHostileHeader(t *testing.T) {
 	if !strings.Contains(page, "a&lt;script&gt;alert(1)&lt;/script&gt;&#34;&amp;") {
 		t.Error("the escaped header is not on the page")
 	}
-	// The model page draws the name in the bars, the split map and the ranges.
+	// The model page draws the name in the bars, the split map and the ranges,
+	// and, given rows, in the Shapley chart too.
+	page = vizPage(t, "-model", model, "-in", train1)
+	if n := strings.Count(page, "a&lt;script&gt;alert(1)&lt;/script&gt;&#34;&amp;"); n < 4 {
+		t.Errorf("the escaped name is on the model page with rows %d times, want it in two bar charts, the split map and the ranges", n)
+	}
 	page = vizPage(t, "-model", model)
 	if strings.Contains(page, "<script>") || strings.Contains(page, "alert(1)</script>") {
 		t.Error("a header became markup on the model page")
@@ -540,7 +548,10 @@ func TestVizModelPage(t *testing.T) {
 
 	// Flags that describe a row are refused, by name, rather than ignored.
 	target := filepath.Join(t.TempDir(), "nope.html")
-	for _, c := range [][]string{{"-feature", "age"}, {"-sweeps", "2"}, {"-tree", "3"}, {"-class", "x"}, {"-cut", "0.4"}, {"-margin", "0.1"}} {
+	if err := vizCmd([]string{"-model", model, "-o", target, "-class", "x"}); err == nil || !strings.Contains(err.Error(), "-in") {
+		t.Errorf("-class without -in: error %v, want one saying it needs -in", err)
+	}
+	for _, c := range [][]string{{"-feature", "age"}, {"-sweeps", "2"}, {"-tree", "3"}, {"-cut", "0.4"}, {"-margin", "0.1"}} {
 		err := vizCmd(append([]string{"-model", model, "-o", target}, c...))
 		if err == nil || !strings.Contains(err.Error(), c[0]) || !strings.Contains(err.Error(), "one row") {
 			t.Errorf("%v: error %v", c, err)
@@ -644,6 +655,279 @@ func TestVizModelExample(t *testing.T) {
 	for _, want := range []string{"200 (200 rounds × 1 class)", "(verified)", "domain_age_days"} {
 		if !strings.Contains(committed, want) {
 			t.Errorf("phishing-model.html lacks %q", want)
+		}
+	}
+}
+
+// meanAbsSHAP is the mean |Shapley value| of each feature over rows, by a plain
+// loop over Model.SHAP.
+func meanAbsSHAP(t *testing.T, m *grove.Model, X [][]float64, class int) []float64 {
+	t.Helper()
+	out := make([]float64, m.NumFeature)
+	for _, x := range X {
+		e, err := m.SHAP(x, class)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range e.Contribs {
+			out[c.Feature] += math.Abs(c.Delta) / float64(len(X))
+		}
+	}
+	return out
+}
+
+// shapBars returns the data-mean of each bar in the page's idx-th Shapley
+// chart, in drawn order, with its feature name.
+func shapBars(t *testing.T, page string, idx int) (names []string, means []float64) {
+	t.Helper()
+	parts := strings.Split(page, "<h2>What moved the scores")
+	if idx+1 >= len(parts) {
+		t.Fatalf("the page has %d Shapley sections, want index %d", len(parts)-1, idx)
+	}
+	sec := parts[idx+1]
+	if i := strings.Index(sec, "<h2>"); i >= 0 {
+		sec = sec[:i]
+	}
+	re := regexp.MustCompile(`<text[^>]*text-anchor="end"[^>]*>([^<]*)</text><rect class="bar one"[^>]*data-mean="([^"]+)"`)
+	for _, mt := range re.FindAllStringSubmatch(sec, -1) {
+		var v float64
+		if _, err := fmt.Sscan(mt[2], &v); err != nil {
+			t.Fatal(err)
+		}
+		names, means = append(names, html.UnescapeString(mt[1])), append(means, v)
+	}
+	return names, means
+}
+
+// csvFeatures reads the feature columns (named) of a CSV as model rows.
+func csvFeatures(t *testing.T, path string, cols ...string) [][]float64 {
+	t.Helper()
+	header, rows, err := readCSV(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var X [][]float64
+	for _, r := range rows {
+		x := make([]float64, len(cols))
+		for j, c := range cols {
+			v, err := strconv.ParseFloat(r[slices.Index(header, c)], 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x[j] = v
+		}
+		X = append(X, x)
+	}
+	return X
+}
+
+// TestVizModelShapley: given -in and no row, the model page averages Shapley
+// values over the file's rows. The bars are checked against a plain loop over
+// the file's own rows, including which rows -rows picks.
+func TestVizModelShapley(t *testing.T) {
+	dir, model := whyFixture(t)
+	held := filepath.Join(dir, "held.csv")
+	m, err := grove.LoadFile(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	X := csvFeatures(t, held, "age", "ips", "noise")
+	if len(X) != 800 {
+		t.Fatalf("fixture has %d rows", len(X))
+	}
+
+	check := func(page string, rows [][]float64) {
+		t.Helper()
+		want := meanAbsSHAP(t, m, rows, 0)
+		names, means := shapBars(t, page, 0)
+		if len(names) != 3 {
+			t.Fatalf("%d bars, want 3", len(names))
+		}
+		for i, n := range names {
+			f := slices.Index(m.FeatureNames, n)
+			if math.Abs(means[i]-want[f]) > 1e-9*math.Max(1, want[f]) {
+				t.Errorf("%s: bar %g, mean |Shapley| over the rows %g", n, means[i], want[f])
+			}
+			if i > 0 && means[i] > means[i-1] {
+				t.Errorf("bars are not in falling order at %d", i)
+			}
+		}
+	}
+
+	// All 800 rows, in the order the page puts its sections.
+	page := vizPage(t, "-model", model, "-in", held)
+	last := -1
+	for _, h := range []string{"The model", "What the model uses", "What moved the scores", "Where the model cuts", "What training saw"} {
+		i := strings.Index(page, "<h2>"+h+"</h2>")
+		if i <= last {
+			t.Errorf("section %q at %d, after %d", h, i, last)
+		}
+		last = i
+	}
+	check(page, X)
+	for _, want := range []string{"Averaged over 800 rows.", "log-odds of benign", "mean |Shapley|", "share of split gain"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "evenly spaced") {
+		t.Error("all rows were explained, yet the page says it sampled")
+	}
+
+	// -rows N takes N evenly spaced rows, the first included.
+	var picked [][]float64
+	for i := 0; i < 100; i++ {
+		picked = append(picked, X[i*800/100])
+	}
+	page = vizPage(t, "-model", model, "-in", held, "-rows", "100")
+	check(page, picked)
+	if !strings.Contains(page, "Averaged over 100 of 800 rows, evenly spaced.") {
+		t.Error("the sample is not described")
+	}
+	// ... and the sample is not the head of the file: the head differs.
+	if _, a := shapBars(t, page, 0); slices.Equal(a, func() []float64 {
+		_, b := shapBars(t, vizPage(t, "-model", model, "-in", held, "-rows", "1"), 0)
+		return b
+	}()) {
+		t.Error("a sample of 100 rows and a sample of 1 give the same bars")
+	}
+	// -rows 0 is every row, and more than there are is all of them.
+	for _, n := range []string{"0", "5000"} {
+		p := vizPage(t, "-model", model, "-in", held, "-rows", n)
+		if strings.Contains(p, "evenly spaced") || !strings.Contains(p, "Averaged over 800 rows.") {
+			t.Errorf("-rows %s should explain all 800 rows", n)
+		}
+		check(p, X)
+	}
+	// -top folds the Shapley chart's bars, like the gain chart's.
+	if p := vizPage(t, "-model", model, "-in", held, "-top", "1"); !strings.Contains(p, "2 other features") {
+		t.Error("-top 1 did not fold the Shapley chart")
+	} else if names, _ := shapBars(t, p, 0); len(names) != 2 {
+		t.Errorf("-top 1 left %d Shapley bars, want one and the folded one", len(names))
+	}
+
+	// -in with a row still draws that row.
+	if p := vizPage(t, "-model", model, "-in", filepath.Join(dir, "review.csv"), "-row", "1"); strings.Contains(p, "What moved the scores") || !strings.Contains(p, "What moved this score") {
+		t.Error("a row page took the model page's Shapley chart")
+	}
+
+	// Refusals: the file's rows must be explainable, and the file must have some.
+	target := filepath.Join(t.TempDir(), "nope.html")
+	empty := filepath.Join(t.TempDir(), "empty.csv")
+	os.WriteFile(empty, []byte("source,age,ips,noise,label\n"), 0o644)
+	bad := filepath.Join(t.TempDir(), "bad.csv")
+	os.WriteFile(bad, []byte("source,age,ips,noise,label\na,1,2,0.5,bad\nb,x,2,0.5,bad\n"), 0o644)
+	for _, c := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no data rows", []string{"-in", empty}, "no data rows"},
+		{"a bad cell", []string{"-in", bad}, "row 2"},
+		{"class on binary", []string{"-in", held, "-class", "bad"}, "multiclass"},
+	} {
+		err := vizCmd(append([]string{"-model", model, "-o", target}, c.args...))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want one containing %q", c.name, err, c.want)
+		}
+	}
+	if _, err := os.Stat(target); err == nil {
+		t.Error("a failed run wrote its output file")
+	}
+}
+
+// A missing cell is a missing value for the Shapley chart too, as in a row page.
+func TestVizModelShapleyMissing(t *testing.T) {
+	dir, model := whyFixture(t)
+	m, _ := grove.LoadFile(model)
+	rows := filepath.Join(dir, "gaps.csv")
+	os.WriteFile(rows, []byte("source,age,ips,noise\na,10,,0.5\nb,500,20,0.5\nc,,30,0.1\n"), 0o644)
+	nan := math.NaN()
+	want := meanAbsSHAP(t, m, [][]float64{{10, nan, 0.5}, {500, 20, 0.5}, {nan, 30, 0.1}}, 0)
+	names, means := shapBars(t, vizPage(t, "-model", model, "-in", rows), 0)
+	for i, n := range names {
+		if f := slices.Index(m.FeatureNames, n); math.Abs(means[i]-want[f]) > 1e-9 {
+			t.Errorf("%s: bar %g, want %g", n, means[i], want[f])
+		}
+	}
+}
+
+// TestVizModelShapleyClasses: a multiclass model gets one chart per class, each
+// of that class's score; -class picks one, by name or by index.
+func TestVizModelShapleyClasses(t *testing.T) {
+	dir, model := threeClass(t)
+	train := filepath.Join(dir, "train.csv")
+	m, err := grove.LoadFile(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	X := csvFeatures(t, train, "a", "b", "c")
+	page := vizPage(t, "-model", model, "-in", train)
+	if n := strings.Count(page, "<h2>What moved the scores: "); n != 3 {
+		t.Fatalf("%d Shapley charts, want one per class", n)
+	}
+	var firsts []float64
+	for c := 0; c < 3; c++ {
+		want := meanAbsSHAP(t, m, X, c)
+		head := fmt.Sprintf("<h2>What moved the scores: %s</h2>", m.Classes[c])
+		if !strings.Contains(page, head) || !strings.Contains(page, "raw score of "+m.Classes[c]) {
+			t.Errorf("class %d: no section %q", c, head)
+		}
+		names, means := shapBars(t, page, c)
+		for i, nm := range names {
+			f := slices.Index(m.FeatureNames, nm)
+			if math.Abs(means[i]-want[f]) > 1e-9*math.Max(1, want[f]) {
+				t.Errorf("class %s, %s: bar %g, mean |Shapley| %g", m.Classes[c], nm, means[i], want[f])
+			}
+		}
+		firsts = append(firsts, means[0])
+	}
+	if firsts[0] == firsts[1] && firsts[1] == firsts[2] {
+		t.Error("the three classes draw the same bars")
+	}
+	// -class picks one chart.
+	byName := vizPage(t, "-model", model, "-in", train, "-class", "mid")
+	byIdx := vizPage(t, "-model", model, "-in", train, "-class", fmt.Sprint(indexOf(t, model, "mid")))
+	if byName != byIdx || strings.Count(byName, "<h2>What moved the scores") != 1 || !strings.Contains(byName, "What moved the scores: mid") {
+		t.Error("-class mid and its index should draw the one chart, for mid")
+	}
+}
+
+// A regression model's Shapley chart is in the units of the value.
+func TestVizModelShapleyRegression(t *testing.T) {
+	rng := rand.New(rand.NewSource(2))
+	X := make([][]float64, 300)
+	y := make([]float64, 300)
+	var b strings.Builder
+	b.WriteString("a,b\n")
+	for i := range X {
+		a, bb := rng.Float64()*10, rng.Float64()*5
+		X[i], y[i] = []float64{a, bb}, 3*a-2*bb
+		fmt.Fprintf(&b, "%.4f,%.4f\n", a, bb)
+	}
+	m, err := grove.Fit(X, y, grove.Params{Objective: grove.Regression, Rounds: 20, MaxDepth: 3, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.FeatureNames = []string{"a", "b"}
+	dir := t.TempDir()
+	model := filepath.Join(dir, "m.json")
+	if err := m.SaveFile(model); err != nil {
+		t.Fatal(err)
+	}
+	rows := filepath.Join(dir, "rows.csv")
+	os.WriteFile(rows, []byte(b.String()), 0o644)
+	page := vizPage(t, "-model", model, "-in", rows)
+	if !strings.Contains(page, "mean |Shapley value|, in value") {
+		t.Error("the axis does not say the unit is the value")
+	}
+	// The rows were written to four decimals, so compare with those.
+	X4 := csvFeatures(t, rows, "a", "b")
+	names, means := shapBars(t, page, 0)
+	want := meanAbsSHAP(t, m, X4, 0)
+	for i, n := range names {
+		if f := slices.Index(m.FeatureNames, n); math.Abs(means[i]-want[f]) > 1e-9*math.Max(1, want[f]) {
+			t.Errorf("%s: bar %g, want %g", n, means[i], want[f])
 		}
 	}
 }
