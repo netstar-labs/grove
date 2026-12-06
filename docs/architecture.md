@@ -286,9 +286,10 @@ A set costs one `Predict`, so it is as cheap as a prediction.
 
 `pkg/viz` draws four row charts: an `Explanation` as a waterfall, a `SweepResult` as a
 step chart, a model's splits as a per-feature split map, and one row's route
-through one tree; and three model-wide pieces that need no row: a model card,
-the share of split gain per feature as ranked bars, and a table of training
-ranges (`SplitMap` with no row is the model's cuts). It reads only exported types
+through one tree; and four model-wide pieces: a model card, the share of split
+gain per feature as ranked bars, a table of training ranges, and the mean
+absolute Shapley value of each feature over a set of rows (`SplitMap` with no row
+is the model's cuts). Only the last needs rows. It reads only exported types
 and recomputes nothing, so a chart cannot disagree with `why` or `sweep`, which
 call the same library functions; `grove viz` is a thin caller. `Waterfall`
 rechecks the identity the library promises (bias plus contributions equals the
@@ -313,7 +314,9 @@ every threshold, where `<=` and `<` disagree. The tree chart draws only the
 row's path with the branch not taken summarised beside each step, so it stays
 the same size for any tree, and it refuses nodes that loop or point outside
 the tree. The split map's stems sum to `Importance()`, which a test checks. The
-importance bars are `Importance()` over its sum, and the split counts in their table
+importance bars are `Importance()` over its sum, and the Shapley bars average
+`SHAP` over the rows after checking each row's bias and contributions add up to
+its score, and the split counts in their table
 are counted from `TreeNodes`; nothing is recomputed from the data. `grove viz` draws
 the model-wide page when it is given no row, from the model file alone.
 

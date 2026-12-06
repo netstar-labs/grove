@@ -18,7 +18,7 @@ grove train   -in data.csv -target type -out model.json
 grove predict -model model.json -in data.csv
 grove eval    -model model.json -in data.csv -target type
 grove viz     -model model.json -in data.csv -row 3 -o row3.html   # one row, drawn
-grove viz     -model model.json -o model.html                      # the model, drawn
+grove viz     -model model.json -in data.csv -o model.html         # the model, drawn
 ```
 
 Example pages made with `grove viz` on the datasets below are in

@@ -644,15 +644,15 @@ func TestVizModelPageUnusedFeature(t *testing.T) {
 // TestVizModelExample: the committed model page is sound, and a fresh run of
 // the command in generate.sh draws the same sections.
 func TestVizModelExample(t *testing.T) {
-	committed := readExample(t, "phishing-model.html", 2) // importance, split map
+	committed := readExample(t, "phishing-model.html", 3) // gain importance, Shapley importance, split map
 	dir := datasetDir("phishing")
 	model := filepath.Join(t.TempDir(), "m.json")
 	run(t, train, "-in", filepath.Join(dir, "train.csv"), "-target", "label", "-ignore", "source,url", "-rounds", "200", "-depth", "4", "-out", model)
-	fresh := vizPage(t, "-model", model, "-splits", "4")
+	fresh := vizPage(t, "-model", model, "-in", filepath.Join(dir, "test.csv"), "-splits", "4")
 	if got, want := exampleSections(fresh), exampleSections(committed); !slices.Equal(got, want) {
 		t.Errorf("phishing-model.html is stale: the command now draws sections %v, the committed page has %v; run docs/viz/examples/generate.sh", got, want)
 	}
-	for _, want := range []string{"200 (200 rounds × 1 class)", "(verified)", "domain_age_days"} {
+	for _, want := range []string{"200 (200 rounds × 1 class)", "(verified)", "domain_age_days", "What moved the scores", "Averaged over 1500 rows."} {
 		if !strings.Contains(committed, want) {
 			t.Errorf("phishing-model.html lacks %q", want)
 		}

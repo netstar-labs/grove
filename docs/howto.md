@@ -154,7 +154,7 @@ grove predict -model model.json -in data.csv          # source,predicted,probabi
 grove eval    -model model.json -in data.csv -target label
 #   accuracy, log loss, per-class precision/recall/F1, macro-F1, confusion
 grove viz     -model model.json -in data.csv -row 3 -o row3.html   # one row, drawn (step 10)
-grove viz     -model model.json -o model.html                      # the model, drawn (step 10)
+grove viz     -model model.json -in data.csv -o model.html         # the model, drawn (step 10)
 ```
 
 ## 9. Connectors — HTTP / unix / MCP
@@ -339,9 +339,10 @@ score), the exact output along the features that mattered (with the row's value
 and the trained range marked), where the model cuts each of its most used features,
 and the row's path through one tree. [viz/README.md](viz/README.md) shows each,
 how to read it, and its limits, with four example pages to open. With no
-`-in`/`-row`, `grove viz -model model.json -o model.html` draws the model instead: its
-card, the share of gain each feature earned, where it cuts and what it trained on
-([the model page](viz/README.md#the-model-page)). A regression
+`-row`, `grove viz -model model.json -in review.csv -o model.html` draws the model
+instead: its card, the share of gain each feature earned, how far each moved the
+rows in `review.csv` (leave `-in` off for everything but that), where it cuts and
+what it trained on ([the model page](viz/README.md#the-model-page)). A regression
 model cannot be trained from the CLI; draw one from the library
 ([`example/viz`](../example/viz)):
 
