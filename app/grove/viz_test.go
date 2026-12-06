@@ -423,3 +423,24 @@ func TestVizExamples(t *testing.T) {
 		}
 	}
 }
+
+// TestVizTables: -tables opens every table view, and without it none is open.
+func TestVizTables(t *testing.T) {
+	dir, model := whyFixture(t)
+	base := []string{"-model", model, "-in", filepath.Join(dir, "review.csv"), "-row", "1"}
+	closed := vizPage(t, base...)
+	open := vizPage(t, append(base, "-tables")...)
+	charts := strings.Count(closed, "<svg")
+	if charts < 5 {
+		t.Fatalf("%d charts, want at least 5", charts)
+	}
+	if n := strings.Count(closed, "<details>"); n != charts || strings.Contains(closed, "<details open>") {
+		t.Errorf("default page: %d closed tables for %d charts, or an open one", n, charts)
+	}
+	if n := strings.Count(open, "<details open>"); n != charts || strings.Contains(open, "<details>") {
+		t.Errorf("-tables page: %d open tables for %d charts, or a closed one", n, charts)
+	}
+	if strings.ReplaceAll(open, "<details open>", "<details>") != closed {
+		t.Error("-tables changed more than the tables' open state")
+	}
+}

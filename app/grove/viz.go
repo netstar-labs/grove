@@ -32,6 +32,7 @@ func vizCmd(args []string) error {
 	splits := fs.Int("splits", 6, "split-map panels: the features with the most split gain, this row marked (0 for none)")
 	treeN := fs.Int("tree", 0, "draw this round's tree (1-based) as the row's path through it; 0 the tree that moved this score most, -1 none")
 	class := fs.String("class", "", "multiclass: the class whose score to explain, by name or index (default: the predicted class)")
+	tables := fs.Bool("tables", false, "write every table view open, so the page prints or saves as a PDF with its numbers")
 	cut := fs.Float64("cut", 0, "binary decision cut on P(class 1) (default 0.5)")
 	marginF := fs.String("margin", "", "binary decision cut as a log-odds margin, exact (overrides -cut; tune prints it)")
 	fs.Parse(args)
@@ -145,6 +146,7 @@ func vizCmd(args []string) error {
 		doc.Sections = append(doc.Sections, sec)
 	}
 
+	doc.OpenTables = *tables
 	var page bytes.Buffer
 	if err := viz.Page(&page, doc); err != nil {
 		return err
