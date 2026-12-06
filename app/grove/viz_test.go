@@ -931,3 +931,259 @@ func TestVizModelShapleyRegression(t *testing.T) {
 		}
 	}
 }
+
+// depSection is the page's partial-dependence section.
+func depSection(t *testing.T, page string) string {
+	t.Helper()
+	const head = "<h2>How the output depends on each feature</h2>"
+	i := strings.Index(page, head)
+	if i < 0 {
+		t.Fatal("the page has no partial-dependence section")
+	}
+	sec := page[i+len(head):]
+	if j := strings.Index(sec, "<h2>"); j >= 0 {
+		sec = sec[:j]
+	}
+	return sec
+}
+
+// depTable reads the section's table: feature, values and the means, per row.
+func depTable(t *testing.T, sec string) (feats, spans []string, means [][]string) {
+	t.Helper()
+	body := sec[strings.Index(sec, "<tbody>"):]
+	for _, r := range regexp.MustCompile(`<tr><td>([^<]*)</td><td>([^<]*)</td>((?:<td class="n">[^<]*</td>)+)</tr>`).FindAllStringSubmatch(body, -1) {
+		feats, spans = append(feats, html.UnescapeString(r[1])), append(spans, html.UnescapeString(r[2]))
+		var row []string
+		for _, c := range regexp.MustCompile(`<td class="n">([^<]*)</td>`).FindAllStringSubmatch(r[3], -1) {
+			row = append(row, c[1])
+		}
+		means = append(means, row)
+	}
+	return feats, spans, means
+}
+
+// TestVizModelDependence: given -in, the model page draws partial dependence for
+// the features with the most split gain, from the file's rows. Its table is
+// checked against PartialDependence called here on the same rows.
+func TestVizModelDependence(t *testing.T) {
+	dir, model := whyFixture(t)
+	held := filepath.Join(dir, "held.csv")
+	m, err := grove.LoadFile(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	X := csvFeatures(t, held, "age", "ips", "noise")
+
+	page := vizPage(t, "-model", model, "-in", held)
+	// Between the Shapley chart and the split map.
+	a, b, c := strings.Index(page, "<h2>What moved the scores"), strings.Index(page, "<h2>How the output depends"), strings.Index(page, "<h2>Where the model cuts")
+	if !(a < b && b < c) {
+		t.Errorf("sections out of order: %d %d %d", a, b, c)
+	}
+	sec := depSection(t, page)
+	for _, want := range []string{"partial dependence", "all 800 rows", "mean P(benign)", "deciles of the rows"} {
+		if !strings.Contains(sec, want) && !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	// The trained range is shaded in every panel, and the rows' deciles ticked.
+	if n := strings.Count(sec, `class="band k1"`); n != 3 {
+		t.Errorf("%d trained-range bands, want one per panel", n)
+	}
+	// The default is up to four features; this model has three, ordered by gain.
+	imp := m.Importance()
+	order := []int{0, 1, 2}
+	slices.SortStableFunc(order, func(x, y int) int { return -cmpFloat(imp[x], imp[y]) })
+	gotOrder := regexp.MustCompile(`<g data-feature="(\d+)"`).FindAllStringSubmatch(sec, -1)
+	if len(gotOrder) != 3 {
+		t.Fatalf("%d panels, want 3", len(gotOrder))
+	}
+	for i, g := range gotOrder {
+		if g[1] != strconv.Itoa(order[i]) {
+			t.Errorf("panel %d is feature %s, the gain order puts %d there", i, g[1], order[i])
+		}
+	}
+
+	// Every table row is the library's regime, for the same rows.
+	checkTable := func(sec string, rows [][]float64, feats []int) {
+		t.Helper()
+		tf, ts, tm := depTable(t, sec)
+		k := 0
+		for _, f := range feats {
+			pd, err := m.PartialDependence(rows, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range pd.Regimes {
+				if k >= len(tf) {
+					t.Fatalf("table has %d rows, the regimes of %v have more", len(tf), feats)
+				}
+				vals := "missing"
+				if !r.Missing {
+					vals = fmt.Sprintf("(%s, %s", fmtNumLike(r.Lo, false), fmtNumLike(r.Hi, true))
+				}
+				if tf[k] != m.FeatureNames[f] || ts[k] != vals || tm[k][0] != fmt.Sprintf("%.4f", r.Mean[0]) {
+					t.Fatalf("row %d is %s %s %v, the library has %s %s %.4f", k, tf[k], ts[k], tm[k], m.FeatureNames[f], vals, r.Mean[0])
+				}
+				k++
+			}
+		}
+		if k != len(tf) {
+			t.Errorf("table has %d rows, the library has %d regimes", len(tf), k)
+		}
+	}
+	checkTable(sec, X, order)
+
+	// -dependence N takes the N features with the most gain; -rows picks the rows.
+	p2 := vizPage(t, "-model", model, "-in", held, "-dependence", "2", "-rows", "100")
+	var picked [][]float64
+	for i := 0; i < 100; i++ {
+		picked = append(picked, X[i*800/100])
+	}
+	sec2 := depSection(t, p2)
+	checkTable(sec2, picked, order[:2])
+	if !strings.Contains(sec2, "all 100 rows") {
+		t.Error("the section does not say how many rows it averaged")
+	}
+	// -dependence 0 leaves the section out and the rest in place.
+	if p0 := vizPage(t, "-model", model, "-in", held, "-dependence", "0"); strings.Contains(p0, "How the output depends") || !strings.Contains(p0, "What moved the scores") {
+		t.Error("-dependence 0 should leave out only the dependence section")
+	}
+	// Without rows there is nothing to average.
+	if p := vizPage(t, "-model", model); strings.Contains(p, "How the output depends") {
+		t.Error("a model page with no rows has a dependence section")
+	}
+	target := filepath.Join(t.TempDir(), "nope.html")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-dependence", "2"}, "-in"},
+		{[]string{"-in", held, "-dependence", "-1"}, "-dependence"},
+	} {
+		err := vizCmd(append([]string{"-model", model, "-o", target}, c.args...))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: error %v, want one containing %q", c.args, err, c.want)
+		}
+	}
+	if _, err := os.Stat(target); err == nil {
+		t.Error("a failed run wrote its output file")
+	}
+}
+
+// fmtNumLike prints a regime end the way the page's span does: four significant
+// digits, an open end as -inf or +inf), the closing bracket on the high end.
+func fmtNumLike(v float64, hi bool) string {
+	switch {
+	case math.IsInf(v, -1):
+		return "-inf"
+	case math.IsInf(v, 1):
+		return "+inf)"
+	case hi:
+		return strconv.FormatFloat(v, 'g', 4, 64) + "]"
+	}
+	return strconv.FormatFloat(v, 'g', 4, 64)
+}
+
+// A multiclass model gets one curve per class in each panel.
+func TestVizModelDependenceClasses(t *testing.T) {
+	dir, model := threeClass(t)
+	train := filepath.Join(dir, "train.csv")
+	m, _ := grove.LoadFile(model)
+	X := csvFeatures(t, train, "a", "b", "c")
+	page := vizPage(t, "-model", model, "-in", train, "-rows", "300")
+	sec := depSection(t, page)
+	imp := m.Importance()
+	order := []int{0, 1, 2}
+	slices.SortStableFunc(order, func(x, y int) int { return -cmpFloat(imp[x], imp[y]) })
+	wantPanels := 0
+	for _, g := range imp {
+		if g > 0 {
+			wantPanels++
+		}
+	}
+	panels := len(regexp.MustCompile(`<g data-feature="`).FindAllString(sec, -1))
+	if panels != wantPanels || panels < 2 {
+		t.Fatalf("%d panels, want one per feature the model splits on (%d)", panels, wantPanels)
+	}
+	for c := range m.Classes {
+		if n := strings.Count(sec, fmt.Sprintf(`<path class="seg k%d"`, c+1)); n != panels {
+			t.Errorf("class %s: %d curves, want one per panel", m.Classes[c], n)
+		}
+		if !strings.Contains(sec, fmt.Sprintf(`<th class="n">%s</th>`, m.Classes[c])) {
+			t.Errorf("table lacks a column for class %s", m.Classes[c])
+		}
+	}
+	// The table's class columns are the library's, in class order.
+	var picked [][]float64
+	for i := 0; i < 300; i++ {
+		picked = append(picked, X[i*len(X)/300])
+	}
+	pd, err := m.PartialDependence(picked, order[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	f0 := m.FeatureNames[order[0]]
+	_, _, tm := depTable(t, sec)
+	tf, _, _ := depTable(t, sec)
+	k := slices.Index(tf, f0)
+	for _, r := range pd.Regimes {
+		for c := range r.Mean {
+			if tm[k][c] != fmt.Sprintf("%.4f", r.Mean[c]) {
+				t.Fatalf("first panel row %d class %d: table %s, library %.4f", k, c, tm[k][c], r.Mean[c])
+			}
+		}
+		k++
+	}
+}
+
+// A regression model's curve is in the units of the value, with no 0-1 axis.
+func TestVizModelDependenceRegression(t *testing.T) {
+	rng := rand.New(rand.NewSource(2))
+	X := make([][]float64, 300)
+	y := make([]float64, 300)
+	var b strings.Builder
+	b.WriteString("a,b\n")
+	for i := range X {
+		a, bb := rng.Float64()*10, rng.Float64()*5
+		X[i], y[i] = []float64{a, bb}, 30*a-20*bb
+		fmt.Fprintf(&b, "%.4f,%.4f\n", a, bb)
+	}
+	m, err := grove.Fit(X, y, grove.Params{Objective: grove.Regression, Rounds: 20, MaxDepth: 3, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.FeatureNames = []string{"a", "b"}
+	dir := t.TempDir()
+	model := filepath.Join(dir, "m.json")
+	if err := m.SaveFile(model); err != nil {
+		t.Fatal(err)
+	}
+	rows := filepath.Join(dir, "rows.csv")
+	os.WriteFile(rows, []byte(b.String()), 0o644)
+	sec := depSection(t, vizPage(t, "-model", model, "-in", rows))
+	if !strings.Contains(sec, "mean value") || strings.Contains(sec, "mean probability") {
+		t.Error("the axis should be in the units of the value")
+	}
+	// Values go far beyond 1: a 0-1 axis would clip them.
+	_, _, tm := depTable(t, sec)
+	big := false
+	for _, r := range tm {
+		if v, _ := strconv.ParseFloat(r[0], 64); math.Abs(v) > 5 {
+			big = true
+		}
+	}
+	if !big {
+		t.Error("no regression mean beyond 5: the fixture does not exercise the unit axis")
+	}
+	// The vertical axis reaches the values: some tick label is beyond 5.
+	top := 0.0
+	for _, mt := range regexp.MustCompile(`text-anchor="end" dominant-baseline="central">([^<]*)<`).FindAllStringSubmatch(sec, -1) {
+		if v, err := strconv.ParseFloat(mt[1], 64); err == nil {
+			top = math.Max(top, v)
+		}
+	}
+	if top <= 5 {
+		t.Errorf("the vertical axis stops at %g, short of the values", top)
+	}
+}
