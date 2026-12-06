@@ -32,10 +32,14 @@ type PartialDependence struct {
 // It is exact for the rows given, not sampled along the feature: a tree
 // compares f only with its split thresholds (the same ones Sweep uses), so
 // between two adjacent thresholds every row routes the same way and the average
-// cannot change. Each regime is scored at a point inside it, and adjacent
-// regimes with identical means are merged. A regime for f missing comes last
-// when any tree splits on f. The cost is rows times regimes times one
-// prediction.
+// cannot change. A regime for f missing comes last when any tree splits on f.
+//
+// Each row is walked once per tree, carrying the stretch of f's values that
+// reaches each node, so a leaf's value is added to every regime it covers in
+// one step: the cost is rows times trees, not rows times regimes times trees.
+// The leaf values are summed in a different order from Predict's, so the
+// means agree with Predict to float rounding (about 1e-13), not to the last
+// bit; adjacent regimes whose means differ by less than 1e-12 are merged.
 //
 // A partial dependence describes the model on these rows, not the world:
 // setting f to a value pairs it with every row's other features, including
@@ -54,47 +58,129 @@ func (m *Model) PartialDependence(X [][]float64, f int) (*PartialDependence, err
 		}
 	}
 	ts := m.thresholds(f)
-	xs := make([][]float64, len(X))
-	for i, x := range X {
-		xs[i] = slices.Clone(x)
+	nreg := len(ts) + 1 // regime i holds (ts[i-1], ts[i]]; the last is above every threshold
+	hasMiss := len(ts) > 0
+	ncol := nreg
+	if hasMiss {
+		ncol++ // column nreg is the regime for f missing
 	}
-	at := func(v float64) []float64 {
-		var mean []float64
-		for _, x := range xs {
-			x[f] = v
-			out := m.Predict(x)
-			if mean == nil {
-				mean = make([]float64, len(out))
+	nc := m.NumClass
+	diff := make([][]float64, nc) // per class: the raw score of regime i, as differences
+	for c := range diff {
+		diff[c] = make([]float64, nreg+1)
+	}
+	missRaw := make([]float64, nc)
+	raw := make([]float64, nc)
+	var sum [][]float64 // per column: the running sum of outputs over rows
+	var x []float64
+	var walk func(t *tree, c, i, lo, hi int, miss bool)
+	walk = func(t *tree, c, i, lo, hi int, miss bool) {
+		if lo >= hi && !miss {
+			return // no value of f reaches this node
+		}
+		n := &t.Nodes[i]
+		switch {
+		case n.Leaf:
+			if lo < hi {
+				diff[c][lo] += n.Value
+				diff[c][hi] -= n.Value
 			}
-			for k, o := range out {
-				mean[k] += o
+			if miss {
+				missRaw[c] += n.Value
+			}
+		case n.Feature != f:
+			goLeft := n.DefaultLeft
+			if v := x[n.Feature]; v == v {
+				goLeft = v <= n.Threshold
+			}
+			if goLeft {
+				walk(t, c, n.Left, lo, hi, miss)
+			} else {
+				walk(t, c, n.Right, lo, hi, miss)
+			}
+		default:
+			j, _ := slices.BinarySearch(ts, n.Threshold) // a value is left of the node iff its regime is <= j
+			walk(t, c, n.Left, lo, min(hi, j+1), miss && n.DefaultLeft)
+			walk(t, c, n.Right, max(lo, j+1), hi, miss && !n.DefaultLeft)
+		}
+	}
+	out := func(raw []float64, into []float64) {
+		switch {
+		case m.Objective == Regression:
+			into[0] += raw[0]
+		case nc == 1:
+			into[0] += sigmoid(raw[0])
+		default:
+			p := make([]float64, nc)
+			softmax(raw, p)
+			for k, v := range p {
+				into[k] += v
 			}
 		}
-		for k := range mean {
-			mean[k] /= float64(len(xs))
+	}
+	width := nc
+	if m.Objective == Regression || nc == 1 {
+		width = 1
+	}
+	sum = make([][]float64, ncol)
+	for r := range sum {
+		sum[r] = make([]float64, width)
+	}
+	for _, x = range X {
+		for c := 0; c < nc; c++ {
+			clear(diff[c])
+			diff[c][0], diff[c][nreg] = m.Base[c], -m.Base[c]
+			missRaw[c] = m.Base[c]
 		}
-		return mean
+		for _, round := range m.Rounds {
+			for c := range round {
+				walk(&round[c], c, 0, 0, nreg, hasMiss)
+			}
+		}
+		run := make([]float64, nc)
+		for r := 0; r < nreg; r++ {
+			for c := 0; c < nc; c++ {
+				run[c] += diff[c][r]
+				raw[c] = run[c]
+			}
+			out(raw, sum[r])
+		}
+		if hasMiss {
+			copy(raw, missRaw)
+			out(raw, sum[nreg])
+		}
+	}
+	for r := range sum {
+		for k := range sum[r] {
+			sum[r][k] /= float64(len(X))
+		}
 	}
 	res := &PartialDependence{Feature: f, Name: m.featureName(f), Rows: len(X)}
 	lo := math.Inf(-1)
-	for i := 0; i <= len(ts); i++ {
-		hi, probe := math.Inf(1), 0.0
-		switch {
-		case i < len(ts):
-			hi, probe = ts[i], ts[i] // Hi itself is inside (lo, hi]
-		case len(ts) > 0:
-			probe = math.Nextafter(ts[len(ts)-1], math.Inf(1))
+	for r := 0; r < nreg; r++ {
+		hi := math.Inf(1)
+		if r < len(ts) {
+			hi = ts[r]
 		}
-		mean := at(probe)
-		if k := len(res.Regimes); k > 0 && slices.Equal(res.Regimes[k-1].Mean, mean) {
+		if k := len(res.Regimes); k > 0 && sameMeans(res.Regimes[k-1].Mean, sum[r]) {
 			res.Regimes[k-1].Hi = hi
 		} else {
-			res.Regimes = append(res.Regimes, PDRegime{Lo: lo, Hi: hi, Mean: mean})
+			res.Regimes = append(res.Regimes, PDRegime{Lo: lo, Hi: hi, Mean: sum[r]})
 		}
 		lo = hi
 	}
-	if len(ts) > 0 {
-		res.Regimes = append(res.Regimes, PDRegime{Lo: math.NaN(), Hi: math.NaN(), Missing: true, Mean: at(math.NaN())})
+	if hasMiss {
+		res.Regimes = append(res.Regimes, PDRegime{Lo: math.NaN(), Hi: math.NaN(), Missing: true, Mean: sum[nreg]})
 	}
 	return res, nil
+}
+
+// sameMeans reports whether two regimes' means agree to float rounding.
+func sameMeans(a, b []float64) bool {
+	for k := range a {
+		if math.Abs(a[k]-b[k]) > 1e-12*(1+math.Abs(a[k])) {
+			return false
+		}
+	}
+	return true
 }
