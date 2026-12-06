@@ -39,6 +39,9 @@ func readCSV(path string) (header []string, rows [][]string, err error) {
 	if len(recs) == 0 {
 		return nil, nil, fmt.Errorf("%s: no header row", path)
 	}
+	// Excel's "CSV UTF-8" starts the file with a byte-order mark; it is not
+	// part of the first column's name.
+	recs[0][0] = strings.TrimPrefix(recs[0][0], "\uFEFF")
 	return recs[0], recs[1:], nil
 }
 
