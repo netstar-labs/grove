@@ -473,7 +473,8 @@ func predict(args []string) error {
 			return err
 		}
 	}
-	return nil
+	w.Flush()
+	return w.Error()
 }
 
 // ---- eval ------------------------------------------------------------------
