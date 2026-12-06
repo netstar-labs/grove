@@ -1,12 +1,15 @@
 package main
 
 import (
+	"encoding/xml"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -349,5 +352,74 @@ func TestVizTreeMulticlass(t *testing.T) {
 	p, _ := m.TreePath(0, k, []float64{8, 1, 0.5})
 	if leaf := fmt.Sprintf("It adds %+.4f to the raw score of mid", nodes[p[len(p)-1]].Value); !strings.Contains(page, leaf) {
 		t.Errorf("the tree should be the mid class's: want %q", leaf)
+	}
+}
+
+// TestVizExamples guards the pages committed in docs/viz/examples: each must be
+// sound (every SVG parses, no script, a Content-Security-Policy) and have the
+// same sections, in the same order, as a fresh run of the command that made it
+// (docs/viz/examples/generate.sh). A change to viz that adds, drops or reorders
+// a section fails here until the pages are regenerated. Bytes are not compared:
+// float rounding differs across architectures, which can change the last digits
+// and, rarely, which tree is the most influential.
+func TestVizExamples(t *testing.T) {
+	cases := []struct {
+		file, data, target, ignore string
+		rounds, depth, row         int
+		headline                   string
+	}{
+		{"phishing-row1.html", "phishing", "label", "source,url", 200, 4, 1, "predicted phish"},
+		{"loan-row1.html", "loan", "repaid", "", 100, 3, 1, "predicted no"},
+		{"sensors-row3.html", "sensors", "state", "", 150, 4, 3, "predicted bearing_wear"},
+	}
+	headings := func(page string) []string {
+		var out []string
+		for _, m := range regexp.MustCompile(`<h2>([^<]*)</h2>`).FindAllStringSubmatch(page, -1) {
+			h := regexp.MustCompile(`^Sweep: .*`).ReplaceAllString(m[1], "Sweep")
+			h = regexp.MustCompile(`\d+`).ReplaceAllString(h, "N")
+			out = append(out, h)
+		}
+		return out
+	}
+	for _, c := range cases {
+		b, err := os.ReadFile(filepath.Join("..", "..", "docs", "viz", "examples", c.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		committed := string(b)
+		if strings.Contains(strings.ToLower(committed), "<script") || !strings.Contains(committed, "default-src 'none'") {
+			t.Errorf("%s: has a script or lacks its Content-Security-Policy", c.file)
+		}
+		svgs := regexp.MustCompile(`(?s)<svg.*?</svg>`).FindAllString(committed, -1)
+		if len(svgs) != 5 { // waterfall, two sweeps, split map, tree
+			t.Errorf("%s: %d charts, want 5", c.file, len(svgs))
+		}
+		for _, s := range svgs {
+			dec := xml.NewDecoder(strings.NewReader(s))
+			for {
+				if _, err := dec.Token(); err != nil {
+					if err != io.EOF {
+						t.Errorf("%s: an svg is not well-formed: %v", c.file, err)
+					}
+					break
+				}
+			}
+		}
+		if !strings.Contains(committed, c.headline) {
+			t.Errorf("%s: headline lacks %q", c.file, c.headline)
+		}
+
+		// A fresh run of the same command.
+		dir := datasetDir(c.data)
+		model := filepath.Join(t.TempDir(), "m.json")
+		targs := []string{"-in", filepath.Join(dir, "train.csv"), "-target", c.target, "-rounds", fmt.Sprint(c.rounds), "-depth", fmt.Sprint(c.depth), "-out", model}
+		if c.ignore != "" {
+			targs = append(targs, "-ignore", c.ignore)
+		}
+		run(t, train, targs...)
+		fresh := vizPage(t, "-model", model, "-in", filepath.Join(dir, "review.csv"), "-row", fmt.Sprint(c.row), "-sweeps", "2", "-splits", "4")
+		if got, want := headings(fresh), headings(committed); !slices.Equal(got, want) {
+			t.Errorf("%s is stale: the command now draws sections %v, the committed page has %v; run docs/viz/examples/generate.sh", c.file, got, want)
+		}
 	}
 }
