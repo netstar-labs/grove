@@ -252,7 +252,7 @@ var tools = []map[string]any{
 	{
 		"name": "grove_tune",
 		"description": "Find the binary decision cut that maximizes a metric on labelled rows (labels 0/1, never null), exactly: metric f1 (default), youden, accuracy, cost (fp_cost, fn_cost) or precision (max recall with precision >= min_precision). " +
-			"Returns the cut and its exact margin, counts at it and at 0.5, a calibration table (bins, default 10) with the Brier score, and whether the rows are training rows. Use rows the model was not trained on.",
+			"Returns the cut and its exact margin, counts at it and at 0.5, a calibration table (bins, 1 to 1000, default 10) with the Brier score, and whether the rows are training rows. Use rows the model was not trained on.",
 		"inputSchema": obj(map[string]any{
 			"features": rows(), "labels": arr(num()), "metric": str(),
 			"fp_cost": num(), "fn_cost": num(), "min_precision": num(), "bins": integer(),

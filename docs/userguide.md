@@ -63,8 +63,8 @@ out of its own set almost always ([why.md](why.md#per-class-not-on-average)).
 | Field | Default | Meaning |
 |---|---|---|
 | `Objective` | `Binary` | `Binary` (logistic), `Multiclass` (softmax), or `Regression` (squared error) |
-| `NumClass` | — | number of classes (Multiclass only) |
-| `Rounds` | 100 | boosting rounds (Binary: 1 tree/round; Multiclass: `NumClass`/round) |
+| `NumClass` | — | number of classes (Multiclass only, 2 to 10,000) |
+| `Rounds` | 100 | boosting rounds, at most 1,000,000 (Binary: 1 tree/round; Multiclass: `NumClass`/round) |
 | `LearningRate` | 0.1 | shrinkage per tree |
 | `MaxDepth` | 6 | max tree depth |
 | `MaxBins` | 255 | regular histogram bins per feature (2..255); one additional bin (beyond `MaxBins`) always holds missing values — the 255 cap keeps regular+missing within a `uint8` index |
@@ -273,7 +273,7 @@ HTTP endpoints (the unix socket serves the same mux):
 | `POST /why` | `{features:[[...]], method? ("shap" (default) \| "saabas"), margin? \| cut?}`; at most 10000 / features rows | per row: prediction, `status` + `issues`, `explanation` (with its `method`), `flips`, and on a calibrated model `set` + `set_labels` (regression: `interval`); `notes` for any part an older model cannot do |
 | `POST /sweep` | `{row:[...], feature \| feature_name, margin? \| cut?}` | every regime of the feature, and the row's own (`current`) |
 | `POST /counterfactual` | `{row:[...], target? \| target_label?, max_features? (2), n? (5, at most 50), rules?: {name: {fixed?, dir? ("up" \| "down"), min?, max?, weight?}}, any_status?, max_eval? (at most 100000000), margin? \| cut?}` | the row's `class`, `found` (cheapest first: `changes` with `from`, `to`, `lo`, `hi`; `class`, `score`, `cost`, `status`), `complete`, `evaluated` |
-| `POST /tune` | `{features, labels, metric?, fp_cost?, fn_cost?, min_precision?, bins?}` | `best` cut and exact `margin`, counts, `at_half`, `calibration`, `brier`, `overlap` (or `overlap_note` for an older model) |
+| `POST /tune` | `{features, labels, metric?, fp_cost?, fn_cost?, min_precision?, bins? (1 to 1000, default 10)}` | `best` cut and exact `margin`, counts, `at_half`, `calibration`, `brier`, `overlap` (or `overlap_note` for an older model) |
 | `POST /calibrate` | `{features, labels, alpha? (0.1), mode? ("class" \| "marginal"), save?}` | the `calibration`, `min_rows`, the new `hash` and `previous_hash`, `overlap`; the calibrated model becomes current |
 | `POST /coverage` | `{features, labels}` | `coverage` overall and `per_class` (with `alone` / `right` singletons), `empty` / `single` / `multi`, `mean_size`, `calibration_rows`, `overlap` |
 | `POST /save?name=` | — | `{saved}` |
@@ -291,7 +291,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 
 | Code | When |
 |---|---|
-| 400 | the request must change: bad JSON, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a fit that cannot be trained |
+| 400 | the request must change: bad JSON, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, `bins` outside 1 to 1000 for `/tune`, a body over 256 MiB, a fit that cannot be trained |
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |
 | 409 | no model is loaded; `/predict` with `assess` or `/counterfactual` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |
