@@ -42,8 +42,10 @@ Continuous features are mapped to at most `MaxBins` (≤255) ordinal bins via
 capped at 255 so that ≤255 regular + 1 missing still fits a `uint8` index, not
 because the missing bin is carved out of the `MaxBins` count itself) — for a
 high-cardinality column, split
-points chosen so each bin holds a roughly equal share of the data; a column with
-fewer than `MaxBins` distinct values simply gets one bin per value. A constant
+points sit at equal steps through the sorted distinct values, so each bin holds
+a roughly equal number of distinct values (not of rows: a value that repeats a
+lot can fill most of one bin); a column with at most `MaxBins` distinct values
+simply gets one bin per value. A constant
 column collapses to one bin. An edge lies midway between the two values it
 separates; next to -Inf or +Inf it is the largest finite value on that side,
 so an infinite value gets its own bin and every threshold saves. Bins
