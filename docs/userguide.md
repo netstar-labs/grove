@@ -263,9 +263,13 @@ One model server, three transports over the same core. Full walkthrough in
 [howto.md](howto.md#9-connectors--http--unix--mcp).
 
 ```sh
-grove serve -http :8080 -unix /run/grove.sock -dir models   # HTTP and/or unix
-grove mcp   -dir models                                     # MCP stdio (AI agents)
+grove serve -http 127.0.0.1:8080 -unix /run/grove.sock -dir models   # HTTP and/or unix
+grove mcp   -dir models                                              # MCP stdio (AI agents)
 ```
+
+The server has no authentication: anyone who can reach it can train, load and
+save models. Keep it on loopback (the default) or a unix socket, or put it
+behind an authenticating proxy. `-http :8080` listens on every interface.
 
 HTTP endpoints (the unix socket serves the same mux):
 
