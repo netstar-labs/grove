@@ -400,11 +400,7 @@ func printImportance(m *grove.Model) {
 	}
 	fis := make([]fi, len(imp))
 	for i, g := range imp {
-		name := fmt.Sprintf("f%d", i)
-		if i < len(m.FeatureNames) {
-			name = m.FeatureNames[i]
-		}
-		fis[i] = fi{name, g}
+		fis[i] = fi{featName(m, i), g}
 	}
 	sort.Slice(fis, func(i, j int) bool { return fis[i].gain > fis[j].gain })
 	fmt.Println("top features by gain:")

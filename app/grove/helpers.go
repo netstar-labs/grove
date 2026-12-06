@@ -130,14 +130,10 @@ func features(header, row []string, cols []int) ([]float64, error) {
 	return x, nil
 }
 
-func loadModel(path string) (*grove.Model, error) {
-	return grove.LoadFile(path)
-}
-
 // loadModelAndRows is the shared predict/eval prelude: open the model, read the
 // input CSV, and align its columns to the model's feature names.
 func loadModelAndRows(modelPath, in string) (m *grove.Model, header []string, rows [][]string, cols []int, err error) {
-	if m, err = loadModel(modelPath); err != nil {
+	if m, err = grove.LoadFile(modelPath); err != nil {
 		return
 	}
 	if header, rows, err = readCSV(in); err != nil {

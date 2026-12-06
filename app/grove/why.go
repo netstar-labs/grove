@@ -24,7 +24,7 @@ func info(args []string) error {
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	m, err := loadModel(*modelPath) // Load refuses a model whose stored hash does not match
+	m, err := grove.LoadFile(*modelPath) // Load refuses a model whose stored hash does not match
 	if err != nil {
 		return err
 	}

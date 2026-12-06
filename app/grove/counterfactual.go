@@ -107,7 +107,7 @@ func alreadyClass(m *grove.Model, x []float64, o grove.CounterfactualOptions) bo
 
 func printCounterfactuals(m *grove.Model, header, r []string, ri int, x []float64, res *grove.CounterfactualResult, o grove.CounterfactualOptions, cutLabel string) {
 	label := rowLabel(header, r, ri)
-	scoreOf := func(cls int, score float64) string {
+	scoreOf := func(score float64) string {
 		if m.NumClass == 1 {
 			return fmt.Sprintf("P(%s) = %.4f", className(m, 1), score)
 		}
@@ -123,7 +123,7 @@ func printCounterfactuals(m *grove.Model, header, r []string, ri int, x []float6
 	if a, err := m.Assess(x); err == nil {
 		status = a.Status.String()
 	}
-	fmt.Printf("%s: predicted %s, %s", label, className(m, cur), scoreOf(cur, sc))
+	fmt.Printf("%s: predicted %s, %s", label, className(m, cur), scoreOf(sc))
 	if m.NumClass == 1 {
 		fmt.Printf(", cut %s", cutLabel)
 	}
@@ -153,7 +153,7 @@ func printCounterfactuals(m *grove.Model, header, r []string, ri int, x []float6
 			if cf.Status != grove.Determined {
 				st = "; status " + cf.Status.String()
 			}
-			fmt.Printf("  %d. cost %.4g: %s -> %s, %s%s\n", i+1, cf.Cost, strings.Join(parts, " and "), className(m, cf.Class), scoreOf(cf.Class, cf.Score), st)
+			fmt.Printf("  %d. cost %.4g: %s -> %s, %s%s\n", i+1, cf.Cost, strings.Join(parts, " and "), className(m, cf.Class), scoreOf(cf.Score), st)
 		}
 	}
 	if res.Complete {
