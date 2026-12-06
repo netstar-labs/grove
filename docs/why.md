@@ -22,6 +22,7 @@ tests check that their quoted output still matches.
 | Which classes is this row plausibly, at a promised error rate? | `Calibrate`, `PredictSet`, `PredictInterval`, `Coverage` | `calibrate`, `coverage`, `predict -set`, `why` | a guarantee, for rows like the calibration rows |
 | Are these evaluation rows the training rows? | `Overlap` | `eval`, `tune` (warning line) | exact for every row it samples |
 | Which model is this, and what was it trained on? | `Sum`, `Provenance`, `Ranges` | `info` | yes |
+| How do I show one row's why and sweeps to a person? | `viz.Waterfall`, `viz.Sweep` (`pkg/viz`) | `viz` | draws `SHAP` and `Sweep` as they are, so as exact as they are |
 
 Over the network, `grove serve` answers the same questions at `POST /why`
 (assess, explain and flips per row, and the conformal set), `POST /sweep`,

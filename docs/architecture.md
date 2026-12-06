@@ -1,8 +1,8 @@
 # grove — architecture
 
 grove is a flat library at the repo root (`package grove`), a thin CLI under
-`app/grove`, and two connector sub-packages (`pkg/serve` for HTTP/unix, `pkg/mcp`
-for MCP). The root is one concern per file. This doc walks the pipeline from raw
+`app/grove`, two connector sub-packages (`pkg/serve` for HTTP/unix, `pkg/mcp`
+for MCP) and a chart package (`pkg/viz`). The root is one concern per file. This doc walks the pipeline from raw
 features to a scored prediction, then the layer that explains a prediction
 (`why.go`, `tune.go`, `provenance.go`), counterfactual search
 (`counterfactual.go`), conformal prediction sets
@@ -281,6 +281,29 @@ floating point before any conversion to int, because converting NaN, an
 infinity or a value past int's range gives a different int on amd64 than on
 arm64.
 A set costs one `Predict`, so it is as cheap as a prediction.
+
+## Charts (`pkg/viz`)
+
+`pkg/viz` draws two of the explanation outputs and nothing else: an `Explanation`
+as a waterfall and a `SweepResult` as a step chart. It reads only exported types
+and recomputes nothing, so a chart cannot disagree with `why` or `sweep`, which
+call the same library functions; `grove viz` is a thin caller. `Waterfall`
+rechecks the identity the library promises (bias plus contributions equals the
+score) and refuses a chart that would not chain.
+
+A chart is an inline SVG built by hand with the standard library, followed by the
+same numbers as a table. Every string that came from a model or a CSV header is
+escaped, and the page carries a Content-Security-Policy of `default-src 'none';
+style-src 'unsafe-inline'`, so even a missed escape could not run script or fetch
+anything. Colours are CSS custom properties, once, with a dark scheme: the two
+polarities are the palette's blue and red, and a multiclass sweep uses its
+categorical slots in class order, so a class keeps its colour. A class past the
+eighth is drawn neutral, never a generated hue.
+
+The tests check the drawing against the data it came from, not just that it
+renders: each bar's start is the previous bar's end, pixel position is linear in
+the value, a sweep's marker sits inside the regime that holds the row's value,
+and the SVG parses as XML.
 
 ## Connectors (`pkg/serve`, `pkg/mcp`)
 
