@@ -242,7 +242,8 @@ Models trained by this version also carry:
 All of them are optional: an older model loads and predicts as before, and the
 tools that need a field return `ErrNoCover`, `ErrNoSchema` or `ErrNoProvenance`
 until it is retrained. They make a saved model roughly a third larger (27% to
-47% measured, more for deep trees). The format version stays 1. The other way
+47% measured, more for deep trees). The format version stays 1 unless the model has monotone constraints or
+row weights (below). The other way
 round does not hold: an older binary refuses a model that carries a field it
 does not know, because the content hash covers that field and the older binary
 drops it before checking. A model with `conformal` needs 0.3.0 or later, one
