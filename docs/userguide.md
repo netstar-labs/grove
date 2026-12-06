@@ -34,6 +34,7 @@ p, a, _ := m.PredictChecked(x)      // Predict and Assess together
 sh, _  := m.SHAP(x, class)          // raw score = sh.Bias + sum of sh.Contribs[i].Delta, each a Shapley value (TreeSHAP); why's default
 e, _   := m.Explain(x, class)       // the same bias and total as a faster path attribution (why -method saabas)
 s, _   := m.Sweep(x, f, margin)     // exact output along feature f, other features fixed
+pd, _  := m.PartialDependence(X, f) // the same, averaged over the rows X: partial dependence, exact for those rows
 fl, _  := m.Flips(x, margin)        // nearest single-feature change that changes the class, per feature
 cf, _  := m.Counterfactuals(x, grove.CounterfactualOptions{   // cheapest changes to one or two features
 	Rules: map[int]grove.FeatureRule{0: {Fixed: true}, 2: {Dir: -1, Weight: 2}}, // optional
@@ -175,8 +176,9 @@ grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -mar
 grove viz -model model.json -in rows.csv [-row N | -source S] -o row.html \
     [-feature a,b | -sweeps 3] [-top 10] [-splits 6] [-tree N] [-class name] [-tables] [-cut 0.5 | -margin m]
 # ...or, with no -row or -source, the model itself: card, gain importance, cuts, ranges,
-# and with -in the mean |Shapley| of each feature over those rows (-rows caps them)
-grove viz -model model.json [-in rows.csv] -o model.html [-class name] [-rows 2000] [-top 10] [-splits 6] [-tables]
+# and with -in the mean |Shapley| of each feature over those rows (-rows caps them) and
+# how the average output depends on the four features with the most gain (-dependence)
+grove viz -model model.json [-in rows.csv] -o model.html [-class name] [-rows 2000] [-dependence 4] [-top 10] [-splits 6] [-tables]
 
 # counterfactual — the cheapest changes to one or two features that change a
 # row's class, inside the training range; rules say what may change and how
@@ -263,7 +265,13 @@ before the rest fold into one, features never split on named under the chart),
 value over the file's rows, in the units of the score, with the mean signed value
 and the share of split gain in its table; one chart per class on a multiclass
 model, or the one `-class` names; at most `-rows` rows, default 2000, evenly
-spaced, 0 for all), **Where the model cuts** (the split map with no row line;
+spaced, 0 for all), **How the output depends on each feature** (only with `-in`:
+the model's average output over those rows as one feature takes each value, an
+exact step function between the feature's split thresholds, for the `-dependence`
+features with the most split gain, default 4, 0 for none; decile ticks show where
+the rows are and a shaded band the trained range; the average describes the model
+on these rows, and where they are sparse or the features correlated it
+extrapolates), **Where the model cuts** (the split map with no row line;
 `-splits`) and **What training saw** (each feature's training range and missing count; left out, with a
 note on stderr, for a model that records none). The flags that describe one row
 (`-feature`, `-sweeps`, `-tree`, `-cut`, `-margin`) are refused on it, and `-class`
@@ -276,7 +284,7 @@ it carries a Content-Security-Policy that forbids both: a feature name comes fro
 your CSV header and is escaped wherever it is drawn.
 
 The charts are drawn by `pkg/viz` (`viz.Waterfall`, `viz.Sweep`, `viz.SplitMap`,
-`viz.TreePath`, `viz.Importance`, `viz.ShapImportance`, `viz.ModelCard`, `viz.Ranges`, `viz.Page`), which a program can call with an `Explanation`, a
+`viz.TreePath`, `viz.Importance`, `viz.ShapImportance`, `viz.Dependence`, `viz.ModelCard`, `viz.Ranges`, `viz.Page`), which a program can call with an `Explanation`, a
 `SweepResult`, a model, or the nodes of one tree of its own. The trees reach
 `pkg/viz` through two library methods that any program can use to audit a model:
 `Model.TreeNodes(round, class)` returns a copy of one tree as `[]grove.Node`

@@ -341,7 +341,8 @@ and the row's path through one tree. [viz/README.md](viz/README.md) shows each,
 how to read it, and its limits, with four example pages to open. With no
 `-row`, `grove viz -model model.json -in review.csv -o model.html` draws the model
 instead: its card, the share of gain each feature earned, how far each moved the
-rows in `review.csv` (leave `-in` off for everything but that), where it cuts and
+rows in `review.csv` and how its average output depends on the top few features
+(leave `-in` off for everything but those two), where it cuts and
 what it trained on ([the model page](viz/README.md#the-model-page)). A regression
 model cannot be trained from the CLI; draw one from the library
 ([`example/viz`](../example/viz)):
