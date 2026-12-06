@@ -472,6 +472,9 @@ func labelled(m *grove.Model, header []string, rows [][]string, cols []int, targ
 	if len(m.Classes) == 0 {
 		return nil, nil, fmt.Errorf("model stores no class names, so labels cannot be matched")
 	}
+	if err := trimLabels(rows, tCol, target); err != nil {
+		return nil, nil, err
+	}
 	X := make([][]float64, len(rows))
 	y := make([]float64, len(rows))
 	for i, r := range rows {

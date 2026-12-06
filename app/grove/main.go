@@ -192,6 +192,9 @@ func train(args []string) error {
 		return err
 	}
 
+	if err := trimLabels(rows, tCol, *target); err != nil {
+		return err
+	}
 	// encode labels (sorted for determinism)
 	classes := distinctSorted(rows, tCol)
 	classIdx := map[string]int{}
@@ -472,6 +475,9 @@ func eval(args []string) error {
 	tCol := slices.Index(header, *target)
 	if tCol < 0 {
 		return fmt.Errorf("target column %q not found", *target)
+	}
+	if err := trimLabels(rows, tCol, *target); err != nil {
+		return err
 	}
 
 	named := len(m.Classes) > 0

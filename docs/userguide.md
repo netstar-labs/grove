@@ -143,8 +143,9 @@ Multiclass fit.
 
 The CLI operates on any CSV feature matrix with a header row. Non-feature columns
 (an id, a leaky score) are dropped with `-ignore`; every remaining column must be
-numeric, and `-target` names the label column. A byte-order mark at the start of
-the file (Excel's "CSV UTF-8") is ignored. Two columns may not share a name.
+numeric, and `-target` names the label column; its cells are trimmed and may not
+be empty. A byte-order mark at the start of the file (Excel's "CSV UTF-8") is
+ignored. Two columns may not share a name.
 
 ```sh
 # train — auto-selects binary (2 classes) or multiclass (>2)

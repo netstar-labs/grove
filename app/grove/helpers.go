@@ -23,6 +23,17 @@ func distinctSorted(rows [][]string, col int) []string {
 	return slices.Sorted(maps.Keys(set))
 }
 
+// trimLabels trims the target cells of rows in place, so "neg " and "neg" are
+// one class, and refuses an empty label.
+func trimLabels(rows [][]string, tCol int, target string) error {
+	for i, r := range rows {
+		if r[tCol] = strings.TrimSpace(r[tCol]); r[tCol] == "" {
+			return fmt.Errorf("line %d: column %q: empty; every row needs a label", i+2, target)
+		}
+	}
+	return nil
+}
+
 func flagset(name string) *flag.FlagSet { return flag.NewFlagSet(name, flag.ExitOnError) }
 
 // readCSV loads a CSV with a header row, returning the header and data rows.

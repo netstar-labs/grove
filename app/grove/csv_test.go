@@ -88,3 +88,58 @@ func TestReadCSVRejectsDuplicateColumn(t *testing.T) {
 		}
 	}
 }
+
+// Label cells are trimmed like every other cell: "neg " and "neg" are one
+// class, and a blank label is an error, not a class named "".
+func TestLabelsAreTrimmed(t *testing.T) {
+	dir := t.TempDir()
+	body := func(neg, blankAt string) string {
+		var sb strings.Builder
+		sb.WriteString("x0,x1,label\n")
+		for i := range 60 {
+			label := "pos"
+			if i%3 != 0 {
+				label = "neg"
+				if i%2 == 0 {
+					label = neg
+				}
+			}
+			if blankAt != "" && i == 7 {
+				label = blankAt
+			}
+			fmt.Fprintf(&sb, "%d,%d,%s\n", i%3*10+i%4, i%5, label)
+		}
+		return sb.String()
+	}
+	spaced := writeCSV(t, dir, "spaced.csv", body(" neg ", ""))
+	blank := writeCSV(t, dir, "blank.csv", body("neg", "  "))
+	model := filepath.Join(dir, "m.json")
+
+	out := run(t, train, "-in", spaced, "-target", "label", "-rounds", "10", "-out", model)
+	if !strings.Contains(out, "2 classes [neg pos]") {
+		t.Errorf("train on padded labels:\n%s", out)
+	}
+	out = run(t, eval, "-model", model, "-in", spaced, "-target", "label")
+	if !strings.Contains(out, "  neg→") || strings.Contains(out, "neg →") {
+		t.Errorf("eval on padded labels:\n%s", out)
+	}
+	run(t, tune, "-model", model, "-in", spaced, "-target", "label")
+	cal := filepath.Join(dir, "c.json")
+	run(t, calibrate, "-model", model, "-in", spaced, "-target", "label", "-out", cal)
+	run(t, coverage, "-model", cal, "-in", spaced, "-target", "label")
+
+	want := `line 9: column "label": empty; every row needs a label`
+	for name, call := range map[string]func() error{
+		"train":    func() error { return train([]string{"-in", blank, "-target", "label", "-out", model}) },
+		"eval":     func() error { return eval([]string{"-model", model, "-in", blank, "-target", "label"}) },
+		"tune":     func() error { return tune([]string{"-model", model, "-in", blank, "-target", "label"}) },
+		"coverage": func() error { return coverage([]string{"-model", cal, "-in", blank, "-target", "label"}) },
+		"calibrate": func() error {
+			return calibrate([]string{"-model", model, "-in", blank, "-target", "label", "-out", filepath.Join(dir, "d.json")})
+		},
+	} {
+		if _, err := capture(t, call); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s on a blank label: error %v, want %q", name, err, want)
+		}
+	}
+}
