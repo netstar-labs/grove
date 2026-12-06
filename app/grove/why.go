@@ -136,25 +136,9 @@ func why(args []string) error {
 }
 
 func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel string, margin float64, top int, method string) error {
-	label := fmt.Sprintf("row %d", ri+1)
-	if sc := slices.Index(header, "source"); sc >= 0 && r[sc] != "" {
-		label += " (" + r[sc] + ")"
-	}
-	class := 0
-	switch {
-	case m.Objective == grove.Regression:
-		fmt.Printf("%s: predicted value %s\n", label, fmtNum(m.PredictValue(x)))
-	case m.NumClass == 1:
-		raw := m.RawScore(x, 0)
-		if raw >= margin {
-			class = 1
-		}
-		fmt.Printf("%s: predicted %s, P(%s) = %.4f, cut %s\n", label, className(m, class), className(m, 1), m.Predict(x)[0], cutLabel)
-	default:
-		p := m.Predict(x)
-		class = m.ClassOf(p)
-		fmt.Printf("%s: predicted %s, P = %.4f\n", label, className(m, class), p[class])
-	}
+	label := rowLabel(header, r, ri)
+	ec, scale, headline := verdict(m, x, margin, cutLabel)
+	fmt.Printf("%s: %s\n", label, headline)
 	whySet(m, x)
 
 	switch a, err := m.Assess(x); {
@@ -173,15 +157,6 @@ func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel st
 		}
 	}
 
-	ec := class
-	scale := "value"
-	switch {
-	case m.Objective == grove.Regression:
-	case m.NumClass == 1:
-		ec, scale = 0, "log-odds of "+className(m, 1)
-	default:
-		scale = "raw score of " + className(m, class)
-	}
 	explain, how := m.Explain, ""
 	if method == "shap" {
 		explain, how = m.SHAP, "Shapley values, "
@@ -240,6 +215,37 @@ func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel st
 		fmt.Println("  none: no single-feature change flips this row")
 	}
 	return nil
+}
+
+// rowLabel names a data row for output: "row 3", or "row 3 (fast)" when the
+// input has a source column and the row's cell is not empty.
+func rowLabel(header, r []string, ri int) string {
+	label := fmt.Sprintf("row %d", ri+1)
+	if sc := slices.Index(header, "source"); sc >= 0 && r[sc] != "" {
+		label += " (" + r[sc] + ")"
+	}
+	return label
+}
+
+// verdict decides one row: the class index whose raw score Explain and SHAP
+// split (ec), the scale of that score, and the headline why prints after the
+// row's label. why and viz both call it, so they cannot describe a
+// row differently.
+func verdict(m *grove.Model, x []float64, margin float64, cutLabel string) (ec int, scale, headline string) {
+	switch {
+	case m.Objective == grove.Regression:
+		return 0, "value", fmt.Sprintf("predicted value %s", fmtNum(m.PredictValue(x)))
+	case m.NumClass == 1:
+		c := 0
+		if m.RawScore(x, 0) >= margin {
+			c = 1
+		}
+		return 0, "log-odds of " + className(m, 1),
+			fmt.Sprintf("predicted %s, P(%s) = %.4f, cut %s", className(m, c), className(m, 1), m.Predict(x)[0], cutLabel)
+	}
+	p := m.Predict(x)
+	c := m.ClassOf(p)
+	return c, "raw score of " + className(m, c), fmt.Sprintf("predicted %s, P = %.4f", className(m, c), p[c])
 }
 
 // whySet prints the row's conformal set (or interval) when the model is

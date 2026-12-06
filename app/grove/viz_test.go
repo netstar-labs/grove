@@ -1,0 +1,279 @@
+package main
+
+import (
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/netstar-labs/grove"
+)
+
+// vizPage runs `grove viz` with args and returns the page it wrote to -o.
+func vizPage(t *testing.T, args ...string) string {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "page.html")
+	if err := vizCmd(append(args, "-o", out)); err != nil {
+		t.Fatalf("viz %v: %v", args, err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestVizPage(t *testing.T) {
+	dir, model := whyFixture(t)
+	review := filepath.Join(dir, "review.csv")
+	base := []string{"-model", model, "-in", review}
+
+	page := vizPage(t, append(base, "-row", "1")...)
+	for _, want := range []string{"<svg", "grove: row 1 (fast)", "predicted bad", "What moved this score", "Sweep: ", "log-odds of benign", "cut 0.5", "Table view"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(page), "<script") {
+		t.Error("page has a script")
+	}
+	if n := strings.Count(page, "<h2>Sweep: "); n != 3 {
+		t.Errorf("%d sweeps, want the default 3", n)
+	}
+
+	// -feature picks the sweeps, in the order given; -sweeps 0 draws none.
+	page = vizPage(t, append(base, "-row", "1", "-feature", "ips, age")...)
+	if i, j := strings.Index(page, "<h2>Sweep: ips"), strings.Index(page, "<h2>Sweep: age"); i < 0 || j < i || strings.Count(page, "<h2>Sweep: ") != 2 {
+		t.Errorf("-feature ips,age: sweeps at %d, %d", i, j)
+	}
+	// Each sweep is of this row: its marker shows the row's own value (fast is age 10, ips 40).
+	for _, w := range []string{"this row: 40", "this row: 10"} {
+		if !strings.Contains(page, w) {
+			t.Errorf("sweeps of row 1 lack the marker %q", w)
+		}
+	}
+	page = vizPage(t, append(base, "-row", "1", "-sweeps", "0")...)
+	if strings.Contains(page, "<h2>Sweep: ") || !strings.Contains(page, "What moved this score") {
+		t.Error("-sweeps 0 should leave only the waterfall")
+	}
+
+	// A missing value is drawn, and a row the model has no evidence for still draws.
+	page = vizPage(t, append(base, "-source", "gap", "-feature", "ips")...)
+	if !strings.Contains(page, "ips = missing") || !strings.Contains(page, ">missing<") {
+		t.Error("the missing value is not shown")
+	}
+	vizPage(t, append(base, "-source", "far")...)
+
+	// -cut and -margin reach the chart and the headline.
+	page = vizPage(t, append(base, "-row", "1", "-cut", "0.9")...)
+	if !strings.Contains(page, "cut 0.9") {
+		t.Error("-cut 0.9 not on the chart")
+	}
+}
+
+// TestVizAgreesWithWhy: the waterfall draws the contributions why prints, so
+// each line of why's attribution must appear in the page, with its value.
+func TestVizAgreesWithWhy(t *testing.T) {
+	dir, model := whyFixture(t)
+	review := filepath.Join(dir, "review.csv")
+	for _, row := range []string{"1", "2", "3"} {
+		whyOut, err := capture(t, func() error {
+			return why([]string{"-model", model, "-in", review, "-row", row, "-top", "50"})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := vizPage(t, "-model", model, "-in", review, "-row", row, "-top", "50")
+		re := regexp.MustCompile(`(?m)^\s+([+-]\d+\.\d{4})\s+(\w+) = \S+$`)
+		ms := re.FindAllStringSubmatch(whyOut, -1)
+		if len(ms) == 0 {
+			t.Fatalf("row %s: found no contribution lines in why output:\n%s", row, whyOut)
+		}
+		for _, m := range ms {
+			delta, name := m[1], m[2]
+			if !strings.Contains(page, ">"+delta+"</text>") {
+				t.Errorf("row %s: why says %s %s, the page has no bar labelled %s", row, name, delta, delta)
+			}
+			if !strings.Contains(page, name+" = ") {
+				t.Errorf("row %s: page lacks feature %s", row, name)
+			}
+		}
+		// The headline is the one why prints.
+		head := strings.SplitN(whyOut, "\n", 2)[0] // "row 1 (fast): predicted bad, ..."
+		if _, after, ok := strings.Cut(head, ": "); !ok || !strings.Contains(page, after) {
+			t.Errorf("row %s: headline %q not in the page", row, head)
+		}
+	}
+}
+
+func TestVizStdoutAndErrors(t *testing.T) {
+	dir, model := whyFixture(t)
+	review := filepath.Join(dir, "review.csv")
+	out, err := capture(t, func() error {
+		return vizCmd([]string{"-model", model, "-in", review, "-row", "1", "-o", "-", "-sweeps", "0"})
+	})
+	if err != nil || !strings.HasPrefix(out, "<!DOCTYPE html>") {
+		t.Fatalf("-o - : %v, %.40q", err, out)
+	}
+
+	target := filepath.Join(t.TempDir(), "nope.html")
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no -o", []string{"-model", model, "-in", review, "-row", "1"}, "needs -o"},
+		{"no -in", []string{"-model", model, "-row", "1", "-o", target}, "needs -in"},
+		{"all rows", []string{"-model", model, "-in", review, "-o", target}, "exactly one row"},
+		{"row out of range", []string{"-model", model, "-in", review, "-row", "9", "-o", target}, "out of range"},
+		{"unknown feature", []string{"-model", model, "-in", review, "-row", "1", "-feature", "nope", "-o", target}, `no feature "nope"`},
+		{"class on binary", []string{"-model", model, "-in", review, "-row", "1", "-class", "bad", "-o", target}, "multiclass"},
+		{"bad -top", []string{"-model", model, "-in", review, "-row", "1", "-top", "0", "-o", target}, "-top"},
+		{"bad -sweeps", []string{"-model", model, "-in", review, "-row", "1", "-sweeps", "-1", "-o", target}, "-sweeps"},
+		{"bad margin", []string{"-model", model, "-in", review, "-row", "1", "-margin", "x", "-o", target}, "not a number"},
+	}
+	for _, c := range cases {
+		err := vizCmd(c.args)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want one containing %q", c.name, err, c.want)
+		}
+	}
+	// No error leaves a file behind.
+	if _, err := os.Stat(target); err == nil {
+		t.Error("a failed run wrote its output file")
+	}
+}
+
+// threeClass writes a three-class CSV and a model trained on it.
+func threeClass(t *testing.T) (dir, model string) {
+	t.Helper()
+	dir = t.TempDir()
+	rng := rand.New(rand.NewSource(5))
+	var b strings.Builder
+	b.WriteString("source,a,b,c,state\n")
+	for i := 0; i < 900; i++ {
+		a, bb, c := rng.Float64()*10, rng.Float64()*10, rng.Float64()
+		st := "low"
+		switch {
+		case a > 6:
+			st = "high"
+		case bb > 6:
+			st = "mid"
+		}
+		fmt.Fprintf(&b, "r%d,%.3f,%.3f,%.3f,%s\n", i, a, bb, c, st)
+	}
+	os.WriteFile(filepath.Join(dir, "train.csv"), []byte(b.String()), 0o644)
+	os.WriteFile(filepath.Join(dir, "rows.csv"), []byte("source,a,b,c\nx,8,1,0.5\ny,1,8,0.5\nz,1,1,0.5\n"), 0o644)
+	model = filepath.Join(dir, "m.json")
+	if _, err := capture(t, func() error {
+		return train([]string{"-in", filepath.Join(dir, "train.csv"), "-target", "state", "-ignore", "source", "-out", model, "-rounds", "30", "-depth", "3"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return dir, model
+}
+
+func TestVizMulticlass(t *testing.T) {
+	dir, model := threeClass(t)
+	rows := filepath.Join(dir, "rows.csv")
+	page := vizPage(t, "-model", model, "-in", rows, "-source", "x", "-feature", "a")
+	for _, want := range []string{"predicted high", "raw score of high", "P(predicted class)", `class="sw k`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "decision cut") || strings.Contains(page, `class="cut"`) {
+		t.Error("a multiclass sweep has no single cut to draw")
+	}
+	// -class explains another class, by name or by index, and says which.
+	byName := vizPage(t, "-model", model, "-in", rows, "-source", "x", "-class", "mid", "-sweeps", "0")
+	byIdx := vizPage(t, "-model", model, "-in", rows, "-source", "x", "-class", fmt.Sprint(indexOf(t, model, "mid")), "-sweeps", "0")
+	if !strings.Contains(byName, "raw score of mid") || byName != byIdx {
+		t.Error("-class mid and its index should draw the same page, for the mid score")
+	}
+	if err := vizCmd([]string{"-model", model, "-in", rows, "-row", "1", "-class", "nope", "-o", filepath.Join(dir, "x.html")}); err == nil || !strings.Contains(err.Error(), "-class") {
+		t.Errorf("-class nope: %v", err)
+	}
+}
+
+func indexOf(t *testing.T, model, class string) int {
+	t.Helper()
+	m, err := loadModel(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range m.Classes {
+		if c == class {
+			return i
+		}
+	}
+	t.Fatalf("no class %q in %v", class, m.Classes)
+	return -1
+}
+
+func TestVizRegression(t *testing.T) {
+	rng := rand.New(rand.NewSource(2))
+	X := make([][]float64, 500)
+	y := make([]float64, 500)
+	for i := range X {
+		a, b := rng.Float64()*10, rng.Float64()*5
+		X[i], y[i] = []float64{a, b}, 3*a-2*b
+	}
+	m, err := grove.Fit(X, y, grove.Params{Objective: grove.Regression, Rounds: 20, MaxDepth: 3, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.FeatureNames = []string{"a", "b"}
+	dir := t.TempDir()
+	model := filepath.Join(dir, "m.json")
+	if err := m.SaveFile(model); err != nil {
+		t.Fatal(err)
+	}
+	rows := filepath.Join(dir, "rows.csv")
+	os.WriteFile(rows, []byte("source,a,b\nr,5,1\n"), 0o644)
+	page := vizPage(t, "-model", model, "-in", rows, "-row", "1", "-sweeps", "1")
+	for _, want := range []string{"predicted value", "Shapley values on the value", "The predicted value as", ">value<"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, `class="cut"`) {
+		t.Error("a regression sweep has no cut")
+	}
+}
+
+// TestVizHostileHeader: a feature name from an untrusted CSV header is data,
+// not markup, on a page that has no script to run it anyway.
+func TestVizHostileHeader(t *testing.T) {
+	dir := t.TempDir()
+	rng := rand.New(rand.NewSource(8))
+	hdr := `a<script>alert(1)</script>"&`
+	var b strings.Builder
+	b.WriteString("source,\"" + strings.ReplaceAll(hdr, `"`, `""`) + "\",b,label\n")
+	for i := 0; i < 400; i++ {
+		a := rng.Float64() * 10
+		lbl := "n"
+		if a > 5 {
+			lbl = "y"
+		}
+		fmt.Fprintf(&b, "r%d,%.3f,%.3f,%s\n", i, a, rng.Float64(), lbl)
+	}
+	train1 := filepath.Join(dir, "t.csv")
+	os.WriteFile(train1, []byte(b.String()), 0o644)
+	model := filepath.Join(dir, "m.json")
+	if _, err := capture(t, func() error {
+		return train([]string{"-in", train1, "-target", "label", "-ignore", "source", "-out", model, "-rounds", "10", "-depth", "2"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page := vizPage(t, "-model", model, "-in", train1, "-row", "1")
+	if strings.Contains(page, "<script>") || strings.Contains(page, "alert(1)</script>") {
+		t.Error("a header became markup")
+	}
+	if !strings.Contains(page, "a&lt;script&gt;alert(1)&lt;/script&gt;&#34;&amp;") {
+		t.Error("the escaped header is not on the page")
+	}
+}
