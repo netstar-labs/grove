@@ -17,7 +17,7 @@
   - **`SaveFile`** could destroy the previous model on a failed write. It is now atomic.
   - **A fit on huge labels** returned a constant model with no error. It now returns the documented overflow error.
   - **The docs** carried 13 drifts. All are fixed.
-- **What is open.** At ce8b011 the HTTP and MCP connectors had no per-request work bounds and no request-origin checks: seven findings, held for the owner as D1 in [decisions.md](decisions.md). Wave 2 fixed them on `audit/2026-12-06-w2`; two further connector gaps that its skeptic found are open for A3. The detail is in a private security advisory, not in this file.
+- **What is open.** At ce8b011 the HTTP and MCP connectors had no per-request work bounds and no request-origin checks: seven findings, held for the owner as D1 in [decisions.md](decisions.md). Wave 2 fixed them on `audit/2026-12-06-w2`; of four further connector gaps its skeptic found, one is open for A3. The detail is in a private security advisory, not in this file.
 - **Carry-forward.** The 2025 record refuted "MaxDepth uncapped → stack overflow" for a single feature. A1-3 shows that trees over many distinct features do reach depth n-1, and that the cost lands on SHAP and counterfactuals rather than the stack.
 
 ## Findings
@@ -117,7 +117,7 @@ advisory.
 ## Wave 2
 
 The owner approved all seven holds (answers in [decisions.md](decisions.md#owner-answers-2026-12-06)). Wave 2
-applied them on `audit/2026-12-06-w2`, stacked on wave 1: 20 commits, 17 of them fixes, each behaviour fix with
+applied them on `audit/2026-12-06-w2`, stacked on wave 1: 21 commits, 18 of them fixes, each behaviour fix with
 a test that failed before it.
 
 - **D1, connector hardening:** cross-site requests refused, a Host allow-list on a loopback bind, header and
@@ -129,7 +129,9 @@ a test that failed before it.
   - One skeptic attacked the D1 diff. The cross-site and Host checks held. It found four gaps: two are fixed
     (e91d971: `/tune`, `/calibrate` and `/coverage` take the `/predict` limits; 3c219ee: the `/train` cost
     limit is sized for the slowest fit shape, re-measured at 13.4 ns per unit), one is fixed in part (32f30df:
-    an idle timeout; its other half is open), and one is open. The two open items go to A3; see the advisory.
+    an idle timeout; its other half is open for A3), and the owner decided the fourth (ec5dc31: a request body
+    and an MCP line are capped at 32 MiB, down from 256, which bounds one request's decode memory). See the
+    advisory.
   - Charging counterfactual pair work to `MaxEval` was tried and dropped; see decisions.md.
 - **D2:** every Binary class decision uses `raw >= 0`, including `/predict`.
 - **D3:** a disk failure is a 500, a swap whose save fails says `"current": true`, and errors name the model,

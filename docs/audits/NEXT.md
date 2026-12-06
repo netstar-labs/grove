@@ -25,8 +25,9 @@ Start a fresh session, not the one that ran A1 or wave 2. Branch from `main` aft
    - Cover the goldens, the version-2 rule (a fit with Monotone or weights writes version 2, others write 1),
      and the atomic `SaveFile`.
 3. **Run A3 on the connectors.** Re-verify A1-1, A1-2, A1-3, A1-4, A1-25 and A1-26 against the wave-2 fix,
-   including through the MCP transport and with a real browser for A1-26. Take up the two connector gaps the
-   wave-2 skeptic left open (in the advisory); one of them changes documented behaviour and needs the owner.
+   including through the MCP transport and with a real browser for A1-26. Take up the connector gap the
+   wave-2 skeptic left open (in the advisory). Consider a limit on concurrent body-bearing requests: the
+   32 MiB body cap bounds one request's memory, not several at once.
 
 **Carry-forward.**
 - These are already settled. Do not raise them again without new grounds:
