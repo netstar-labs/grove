@@ -113,6 +113,7 @@ svg .t2{fill:var(--ink2)}
 .band{fill-opacity:.10;stroke:none}
 .legend{list-style:none;display:flex;flex-wrap:wrap;gap:4px 16px;padding:0;margin:4px 0 0;color:var(--ink2);font-size:12px}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.sw.band{background:var(--c1);opacity:.3}
 .sw.pos{background:var(--pos)}.sw.neg{background:var(--neg)}.sw.base{background:var(--base)}
 .sw.k0{background:var(--c0)}.sw.k1{background:var(--c1)}.sw.k2{background:var(--c2)}.sw.k3{background:var(--c3)}
 .sw.k4{background:var(--c4)}.sw.k5{background:var(--c5)}.sw.k6{background:var(--c6)}.sw.k7{background:var(--c7)}.sw.k8{background:var(--c8)}
