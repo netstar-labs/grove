@@ -7,7 +7,9 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -269,5 +271,39 @@ func TestWorkLimitsHeadroom(t *testing.T) {
 	}
 	if w, out := hreq(t, h, "POST", "/why", WhyRequest{Features: X[:2]}); w.Code != 200 {
 		t.Errorf("/why on 2 rows: %d %v", w.Code, out)
+	}
+}
+
+// /predict decides a Binary class by the raw score (class 1 when raw >= 0), as
+// PredictClass does. A raw score of -1e-17 has P = 0.5 exactly; the class is
+// still 0. A row too short for the model has no raw score and is class 0, as
+// in the library.
+func TestPredictBinaryClassIsRaw(t *testing.T) {
+	dir := t.TempDir()
+	model := `{"version":1,"objective":"binary","num_class":1,"num_feature":1,"base":[-1e-17],"learning_rate":0.1,"rounds":[]}`
+	if err := os.WriteFile(filepath.Join(dir, "tiny.json"), []byte(model), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := New(dir).Handler()
+	if w, _ := hreq(t, h, "POST", "/load?name=tiny", nil); w.Code != 200 {
+		t.Fatalf("load: %d %s", w.Code, w.Body)
+	}
+	var pr PredictResponse
+	w := sendHdr(t, h, "POST", "/predict", "", nil, `{"features":[[0],[7],[]]}`)
+	if w.Code != 200 {
+		t.Fatalf("predict: %d %s", w.Code, w.Body)
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &pr); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(pr.Classes, []int{0, 0, 0}) || pr.Probabilities[0][0] != 0.5 || pr.Probabilities[2][0] != 0.5 {
+		t.Errorf("classes %v, probabilities %v, want classes [0 0 0] and P 0.5 for rows 1 and 3", pr.Classes, pr.Probabilities)
+	}
+	m, err := grove.LoadFile(filepath.Join(dir, "tiny.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := m.PredictClass([]float64{0}); c != 0 {
+		t.Errorf("PredictClass = %d, want 0", c)
 	}
 }

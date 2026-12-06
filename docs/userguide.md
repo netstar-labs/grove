@@ -51,8 +51,11 @@ cov, _ := m.Coverage(Xtest, ytest)  // coverage overall and per class, set sizes
 ```
 
 `margin` is the Binary decision threshold on the raw score (class 1 when
-raw >= margin); 0 is P(class 1) >= 0.5, what `PredictClass` uses, and
-`grove.Margin(cut)` converts a probability cut. The CLI (`why`, `sweep`,
+raw >= margin); 0 is a raw score of at least 0 (P(class 1) >= 0.5, but decided
+on the raw score, which rounding of P can blur). `PredictClass`,
+`PredictClassProba`, `/predict` and the why tools all use it; `ClassOf`, which
+has only the probability, tests P >= 0.5. `grove.Margin(cut)` converts a
+probability cut. The CLI (`why`, `sweep`,
 `counterfactual`, `tune`, `info`, `calibrate`, `coverage`) and the connectors
 (`/why`, `/sweep`, `/counterfactual`, `/tune`, `/calibrate`, `/coverage`,
 `/model`, and the MCP tools) expose the same tools. Use class mode for imbalanced data: marginal can leave a rare class

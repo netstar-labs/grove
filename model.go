@@ -167,9 +167,11 @@ func neutral(k int) []float64 {
 	return out
 }
 
-// PredictClassProba returns the most likely class and its probability in a
+// PredictClassProba returns the predicted class and its probability in a
 // single pass over the ensemble — cheaper than calling PredictClass and Predict
-// separately (each of which walks every tree).
+// separately (each of which walks every tree). Binary is decided by the raw
+// score, class 1 when raw >= 0, as PredictClass does; the probability is that
+// of the chosen class.
 func (m *Model) PredictClassProba(x []float64) (int, float64) {
 	if len(x) < m.NumFeature {
 		if m.NumClass == 1 {
@@ -178,8 +180,9 @@ func (m *Model) PredictClassProba(x []float64) (int, float64) {
 		return 0, 1 / float64(m.NumClass)
 	}
 	if m.NumClass == 1 {
-		p := sigmoid(m.rawBinary(x))
-		if p >= 0.5 {
+		raw := m.rawBinary(x)
+		p := sigmoid(raw)
+		if raw >= 0 {
 			return 1, p
 		}
 		return 0, 1 - p
@@ -203,9 +206,12 @@ func argmax(s []float64) int {
 
 // ClassOf returns the predicted class index for a distribution already
 // returned by Predict — thresholds at 0.5 for Binary's compact 1-element
-// shape (P(class=1)), argmax otherwise. Callers that already hold a computed
-// dist should use this rather than a second call to PredictClass, which
-// would walk the ensemble again.
+// shape (P(class=1)), argmax otherwise. It is a rule on probabilities, not on
+// the raw score: where the sigmoid rounds to exactly 0.5 for a raw score just
+// below 0 (by about 2e-16) it says class 1, while PredictClass,
+// PredictClassProba and the tools that decide on the raw score say class 0.
+// Use it for a dist that is all you have; with the row in hand, PredictClass
+// or PredictClassProba decides by the raw score.
 func (m *Model) ClassOf(dist []float64) int {
 	if m.NumClass == 1 {
 		if dist[0] >= 0.5 {
@@ -256,9 +262,9 @@ func (m *Model) PredictClass(x []float64) int {
 		return 0
 	}
 	if m.NumClass == 1 {
-		// raw >= 0 is the class rule. Just below 0 (by about 2e-16) sigmoid
-		// rounds to exactly 0.5, so PredictClassProba and ClassOf, which test
-		// P >= 0.5, say class 1 there.
+		// raw >= 0 is the class rule, here and in PredictClassProba, Sweep,
+		// Flips and the counterfactuals. (ClassOf, which has only the
+		// probability, tests P >= 0.5; just below 0 sigmoid rounds to 0.5.)
 		if m.rawBinary(x) >= 0 {
 			return 1
 		}

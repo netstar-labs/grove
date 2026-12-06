@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -240,6 +241,16 @@ func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
 		dist := m.Predict(x) // one ensemble pass; derive the class from it
 		resp.Probabilities[i] = dist
 		c := m.ClassOf(dist)
+		if m.NumClass == 1 && math.Abs(dist[0]-0.5) < 1e-9 {
+			// A Binary class is decided by the raw score, class 1 when raw >= 0.
+			// Near P = 0.5 the sigmoid can round a raw score just below 0 to
+			// exactly 0.5, which ClassOf calls class 1; a row too short for the
+			// model has no raw score (NaN) and is class 0, as in PredictClass.
+			c = 0
+			if m.RawScore(x, 0) >= 0 {
+				c = 1
+			}
+		}
 		resp.Classes[i] = c
 		if named && c < len(m.Classes) {
 			resp.Labels[i] = m.Classes[c]
