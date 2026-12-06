@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -131,6 +132,7 @@ func TestVizStdoutAndErrors(t *testing.T) {
 	}{
 		{"no -o", []string{"-model", model, "-in", review, "-row", "1"}, "needs -o"},
 		{"no -in", []string{"-model", model, "-row", "1", "-o", target}, "needs -in"},
+		{"source without -in", []string{"-model", model, "-source", "fast", "-o", target}, "needs -in"},
 		{"all rows", []string{"-model", model, "-in", review, "-o", target}, "exactly one row"},
 		{"row out of range", []string{"-model", model, "-in", review, "-row", "9", "-o", target}, "out of range"},
 		{"unknown feature", []string{"-model", model, "-in", review, "-row", "1", "-feature", "nope", "-o", target}, `no feature "nope"`},
@@ -279,6 +281,14 @@ func TestVizHostileHeader(t *testing.T) {
 	}
 	if !strings.Contains(page, "a&lt;script&gt;alert(1)&lt;/script&gt;&#34;&amp;") {
 		t.Error("the escaped header is not on the page")
+	}
+	// The model page draws the name in the bars, the split map and the ranges.
+	page = vizPage(t, "-model", model)
+	if strings.Contains(page, "<script>") || strings.Contains(page, "alert(1)</script>") {
+		t.Error("a header became markup on the model page")
+	}
+	if n := strings.Count(page, "a&lt;script&gt;alert(1)&lt;/script&gt;&#34;&amp;"); n < 3 {
+		t.Errorf("the escaped name is on the model page %d times, want it in the bars, the split map and the ranges", n)
 	}
 }
 
@@ -442,5 +452,169 @@ func TestVizTables(t *testing.T) {
 	}
 	if strings.ReplaceAll(open, "<details open>", "<details>") != closed {
 		t.Error("-tables changed more than the tables' open state")
+	}
+}
+
+// TestVizModelPage: with no -in and no row, viz draws the model itself. What it
+// shows is checked against the library, not against the page's own text.
+func TestVizModelPage(t *testing.T) {
+	_, model := whyFixture(t)
+	m, err := grove.LoadFile(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := m.Sum()
+	page := vizPage(t, "-model", model)
+
+	// The four sections, in order, and nothing that needs a row.
+	last := -1
+	for _, h := range []string{"The model", "What the model uses", "Where the model cuts", "What training saw"} {
+		i := strings.Index(page, "<h2>"+h+"</h2>")
+		if i <= last {
+			t.Errorf("section %q at %d, after %d", h, i, last)
+		}
+		last = i
+	}
+	for _, no := range []string{"What moved this score", "Sweep: ", "this row", "Tree ", "<script"} {
+		if strings.Contains(page, no) {
+			t.Errorf("a model page contains %q", no)
+		}
+	}
+	if !strings.Contains(page, "grove: model "+sum[:12]) || !strings.Contains(page, sum+" (verified)") {
+		t.Error("the page does not carry the model's hash")
+	}
+
+	// The bars are the model's gain importance, largest first.
+	imp := m.Importance()
+	var want []float64
+	for _, g := range imp {
+		if g > 0 {
+			want = append(want, g)
+		}
+	}
+	slices.SortFunc(want, func(a, b float64) int { return -cmpFloat(a, b) })
+	var got []float64
+	for _, mt := range regexp.MustCompile(`class="bar one"[^>]*data-gain="([^"]+)"`).FindAllStringSubmatch(page, -1) {
+		var g float64
+		if _, err := fmt.Sscan(mt[1], &g); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, g)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("bar gains %v, the model's importances are %v", got, want)
+	}
+	if strings.Contains(page, "Never split on") {
+		t.Error("every feature of this model is split on, yet the page names unused ones")
+	}
+
+	// -top folds, -splits 0 drops the split map, -tables opens the tables.
+	if p := vizPage(t, "-model", model, "-top", "1"); !strings.Contains(p, "2 other features") || strings.Count(p, `class="bar one"`) != 2 {
+		t.Error("-top 1 should leave one bar and one folded bar of the other two features")
+	}
+	p := vizPage(t, "-model", model, "-splits", "0")
+	if strings.Contains(p, "Where the model cuts") || !strings.Contains(p, "What training saw") {
+		t.Error("-splits 0 should drop only the split map")
+	}
+	if n := strings.Count(page, "of the model&#39;s gain"); n != 3 {
+		t.Errorf("the default draws %d split-map panels, want the model's 3 features", n)
+	}
+	if p := vizPage(t, "-model", model, "-splits", "1"); strings.Count(p, "of the model&#39;s gain") != 1 {
+		t.Error("-splits 1 should draw one panel")
+	}
+	p = vizPage(t, "-model", model, "-tables")
+	if n := strings.Count(p, "<details open>"); n != 2 || strings.Contains(p, "<details>") {
+		t.Errorf("-tables: %d open tables, want the importance and the split map open and none closed", n)
+	}
+
+	// Flags that describe a row are refused, by name, rather than ignored.
+	target := filepath.Join(t.TempDir(), "nope.html")
+	for _, c := range [][]string{{"-feature", "age"}, {"-sweeps", "2"}, {"-tree", "3"}, {"-class", "x"}, {"-cut", "0.4"}, {"-margin", "0.1"}} {
+		err := vizCmd(append([]string{"-model", model, "-o", target}, c...))
+		if err == nil || !strings.Contains(err.Error(), c[0]) || !strings.Contains(err.Error(), "one row") {
+			t.Errorf("%v: error %v", c, err)
+		}
+	}
+	if _, err := os.Stat(target); err == nil {
+		t.Error("a refused run wrote its output file")
+	}
+	if err := vizCmd([]string{"-model", filepath.Join(t.TempDir(), "absent.json"), "-o", target}); err == nil {
+		t.Error("a missing model file: no error")
+	}
+}
+
+func cmpFloat(a, b float64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// TestVizModelPageOldModel: a model saved before the file recorded provenance,
+// ranges and a hash is drawn with what it has, and says what it lacks.
+func TestVizModelPageOldModel(t *testing.T) {
+	_, model := whyFixture(t)
+	b, err := os.ReadFile(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"hash", "ranges", "provenance"} {
+		if _, ok := raw[k]; !ok {
+			t.Fatalf("the model file has no %q to remove", k)
+		}
+		delete(raw, k)
+	}
+	b, _ = json.Marshal(raw)
+	old := filepath.Join(t.TempDir(), "old.json")
+	if err := os.WriteFile(old, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	page := vizPage(t, "-model", old)
+	for _, want := range []string{"(computed; the file stores none)", "not recorded (the model was saved by an older version)", "What the model uses"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "What training saw") || strings.Contains(page, "(verified)") {
+		t.Error("the page claims what the file does not hold")
+	}
+}
+
+// TestVizModelPageUnusedFeature: a feature the model never splits on gets no
+// bar, is named under the chart, and is still in the table with zero gain.
+func TestVizModelPageUnusedFeature(t *testing.T) {
+	dir := t.TempDir()
+	rng := rand.New(rand.NewSource(4))
+	var b strings.Builder
+	b.WriteString("a,flat,label\n")
+	for i := 0; i < 400; i++ {
+		a := rng.Float64() * 10
+		lbl := "n"
+		if a > 5 {
+			lbl = "y"
+		}
+		fmt.Fprintf(&b, "%.3f,7,%s\n", a, lbl)
+	}
+	data := filepath.Join(dir, "d.csv")
+	os.WriteFile(data, []byte(b.String()), 0o644)
+	model := filepath.Join(dir, "m.json")
+	if _, err := capture(t, func() error {
+		return train([]string{"-in", data, "-target", "label", "-out", model, "-rounds", "10", "-depth", "2"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page := vizPage(t, "-model", model)
+	if !strings.Contains(page, "Never split on (no bar): flat.") || strings.Count(page, `class="bar one"`) != 1 {
+		t.Error("the unused feature should be named and have no bar")
+	}
+	if !strings.Contains(page, `<tr><td>flat</td><td class="n">0</td><td class="n">0.00%</td><td class="n">0</td></tr>`) {
+		t.Error("the table lacks the unused feature at zero")
 	}
 }
