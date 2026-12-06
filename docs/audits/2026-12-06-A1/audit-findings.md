@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Tree | ce8b011 (scope: full) · fixes on `audit/2026-12-06-w1` |
+| Tree | ce8b011 (scope: full) · fixes on `audit/2026-12-06-w1`; owner holds D1 to D7 applied on `audit/2026-12-06-w2` (see [Wave 2](#wave-2)) |
 | Tier · budget | L · 8 lenses / 50 skeptics / 6 h allowed · 6 lenses / 27 skeptics / about 55 min used |
 | Model | Opus 5.5 for orchestration · Sonnet for lenses, skeptics and fixers |
 | Result | 67 findings: 51 confirmed, 4 plausible, 6 deliberate, 6 refuted. 37 commits: 14 doc fixes, 16 behaviour-fix commits for 15 findings (each with a test that failed first), 7 bit-identical simplifications. 7 owner holds (decisions.md), including one advisory. Full gate green on the tip (gofmt, vet, staticcheck 2026.2.2, deadcode, build, race, tidy, govulncheck v1.9.0: no vulnerabilities, 8 fuzz targets × 30 s, `./build/test`). |
@@ -17,7 +17,7 @@
   - **`SaveFile`** could destroy the previous model on a failed write. It is now atomic.
   - **A fit on huge labels** returned a constant model with no error. It now returns the documented overflow error.
   - **The docs** carried 13 drifts. All are fixed.
-- **What is open.** The HTTP and MCP connectors have no per-request work bounds and no request-origin checks. These are seven findings, all held for the owner as D1 in [decisions.md](decisions.md). The detail is in a private security advisory, not in this file.
+- **What is open.** At ce8b011 the HTTP and MCP connectors had no per-request work bounds and no request-origin checks: seven findings, held for the owner as D1 in [decisions.md](decisions.md). Wave 2 fixed them on `audit/2026-12-06-w2`; two further connector gaps that its skeptic found are open for A3. The detail is in a private security advisory, not in this file.
 - **Carry-forward.** The 2025 record refuted "MaxDepth uncapped → stack overflow" for a single feature. A1-3 shows that trees over many distinct features do reach depth n-1, and that the cost lands on SHAP and counterfactuals rather than the stack.
 
 ## Findings
@@ -114,9 +114,42 @@ advisory.
 - **A1-20 reads the row's class through public API.** It calls `Counterfactuals` a second time with no target
   and `MaxEval` 1, rather than through a new export.
 
+## Wave 2
+
+The owner approved all seven holds (answers in [decisions.md](decisions.md#owner-answers-2026-12-06)). Wave 2
+applied them on `audit/2026-12-06-w2`, stacked on wave 1: 20 commits, 17 of them fixes, each behaviour fix with
+a test that failed before it.
+
+- **D1, connector hardening:** cross-site requests refused, a Host allow-list on a loopback bind, header and
+  idle timeouts, 413 for an oversize body, `Fit` refuses `MaxDepth` above 64, counterfactual pairs built only
+  as the search needs them, and per-request work limits.
+  - The fixer's first limits capped size, not cost: a `/predict` at the caps ran about 50 s and a `/train`
+    over 3 min. 2cf0ebc bounds rows × features × trees × depth for `/train` and rows × trees × depth for
+    `/predict`, from measured run time.
+  - One skeptic attacked the D1 diff. The cross-site and Host checks held. It found four gaps: two are fixed
+    (e91d971: `/tune`, `/calibrate` and `/coverage` take the `/predict` limits; 3c219ee: the `/train` cost
+    limit is sized for the slowest fit shape, re-measured at 13.4 ns per unit), one is fixed in part (32f30df:
+    an idle timeout; its other half is open), and one is open. The two open items go to A3; see the advisory.
+  - Charging counterfactual pair work to `MaxEval` was tried and dropped; see decisions.md.
+- **D2:** every Binary class decision uses `raw >= 0`, including `/predict`.
+- **D3:** a disk failure is a 500, a swap whose save fails says `"current": true`, and errors name the model,
+  not its path.
+- **D4:** HTTP and MCP refuse unknown fields and trailing data, and the MCP schema lists the `params` fields.
+- **D5:** MCP reads one message per line, answers -32700 or -32600 for a bad one, and keeps the session.
+- **D6:** moved to A6, with A1-9's `num_feature` bound and a `Load` depth cap.
+- **D7:** `TuneCut` returns an error on one-class labels.
+- **Merge of `main` (480bee2).** `main` gained viz (28 commits) after this audit's tree. The merge resolves
+  `why.go` and two docs, fixes a build break (`loadModel` was removed in wave 1), gives `grove viz` the
+  stray-argument check every other command has, and regenerates the viz example pages. The sigmoid fix from
+  the follow-ups (c54f4e4) moves Binary fits by an ulp, so the phishing example's model hash changed. Every
+  number printed in the six walkthroughs is unchanged.
+- **Gate:** the full §7 gate and `./build/test` were green on 480bee2, and again on the wave-2 tip after the
+  skeptic fixes.
+
 ## Deferred to A6 (formats)
 
 - A1-9's `num_feature` bound and D6 (A1-29, A1-30). Each makes `Load` refuse files it accepts today.
+- `Load` refusing trees deeper than 64, matching `Fit`, for crafted files.
 
 ## Deliberate non-changes
 
@@ -164,6 +197,8 @@ All four shards were read by every lens that applies to them:
   - FuzzServe runs only a few thousand executions per 30 s, with long stalls. ce8b011 does the same: 4236 in
     15 s there, against 2102 on the tip on a shared machine. So this predates the run.
 - **Not done:**
+  - viz (f4ea8fb..51ab51f on `main`, about 3.4k lines of Go outside tests) postdates this tree and was not
+    audited. Wave 2 merged it; NEXT.md puts a diff-scoped A1 on it first.
   - A real browser was not run against A1-26.
   - Neither A1-24 nor the A1-4 scale was run through the MCP transport.
   - amd64 float checks ran under Rosetta, which is not CI amd64. CI confirms them on push.

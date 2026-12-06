@@ -1,31 +1,42 @@
 # Next wave
 
-**Status:** blocked. The owner must (1) merge `audit/2026-12-06-w1` and (2) answer D1 to D7 in
-[2026-12-06-A1/decisions.md](2026-12-06-A1/decisions.md). D1 has a private security advisory.
+**Status:** ready once the owner merges `audit/2026-12-06-w2` into `main`. That branch holds wave 1, wave 2
+(D1 to D7, as answered in [2026-12-06-A1/decisions.md](2026-12-06-A1/decisions.md)) and a merge of `main` at
+51ab51f, so one merge brings in everything. D1 has a private security advisory; publish it when a release
+carries the fix.
 
 **Repo:** github.com/netstar-labs/grove. It is public, stdlib-only, and uses `GOWORK=off`. CI is ubuntu amd64.
 Gate: the conventions §7 list plus `./build/test`.
 
 **Prompt for the next session.**
 
-Start a fresh session, not the one that ran A1. Branch `audit/<date>-w2` from `main` after the merge. Then:
+Start a fresh session, not the one that ran A1 or wave 2. Branch from `main` after the merge. Then:
 
-1. **Apply what the owner approved in D1 to D7.** Use one finding per commit, each with a test that fails
-   first.
-   - D1 (connector work bounds and request-origin checks) is a security boundary. The advisory names the
-     suggested fixes.
-   - D6 and the A1-9 `num_feature` bound change what `Load` accepts. Route them through A6.
-2. **Run A6 on the persisted format.** Cover the goldens, the version-2 rule (a fit with Monotone or weights
-   writes version 2, others write 1), `Load` strictness, and the atomic `SaveFile`.
-3. **Run A3 on the connectors** once D1 lands. Re-verify A1-1, A1-2, A1-3, A1-4, A1-25 and A1-26 against the
-   fix.
+1. **Run a diff-scoped A1 on viz** (f4ea8fb..51ab51f: `pkg/viz`, `app/grove/viz.go`, `pdp.go`, `trees.go`,
+   about 3.4k lines of Go outside tests). The 2026-12-06 A1 read ce8b011 and did not cover it. Start with:
+   - `pkg/viz` builds HTML in strings and converts them to `template.HTML`. Check that every value from a
+     model file or a CSV (feature names, class names, the `source` cell) is escaped on the way in.
+   - `app/grove/why.go` has its own `sigmoidF`, a copy of the library's `sigmoid`. Check whether it can go.
+2. **Run A6 on the persisted format.**
+   - D6: `Load` refuses trailing bytes after the JSON and a `version` below 1. Non-finite SHAP output becomes
+     an error rather than a stricter `Load` on covers.
+   - A1-9's `num_feature` bound.
+   - `Load` refuses trees deeper than 64, matching `Fit`, to cover crafted files.
+   - Cover the goldens, the version-2 rule (a fit with Monotone or weights writes version 2, others write 1),
+     and the atomic `SaveFile`.
+3. **Run A3 on the connectors.** Re-verify A1-1, A1-2, A1-3, A1-4, A1-25 and A1-26 against the wave-2 fix,
+   including through the MCP transport and with a real browser for A1-26. Take up the two connector gaps the
+   wave-2 skeptic left open (in the advisory); one of them changes documented behaviour and needs the owner.
 
 **Carry-forward.**
 - These are already settled. Do not raise them again without new grounds:
   - Refuted: A1-45, A1-47, A1-57, A1-62, A1-63 (as a simplification), A1-65.
   - Deliberate: A1-6, A1-21, A1-32, A1-36, A1-67.
+  - Charging counterfactual pair work to `MaxEval` was tried and dropped (decisions.md, D1).
 - The 2025 "MaxDepth stack overflow" is refuted for one feature. Deep trees over many features are real; see
-  A1-3.
+  A1-3. `Fit` now refuses `MaxDepth` above 64.
+- The sigmoid fix (c54f4e4) moves Binary fits by an ulp. Model hashes from before it differ; printed numbers
+  do not.
 - The drafted issues are in [2026-12-06-A1/issues.md](2026-12-06-A1/issues.md). File them, or close them by
   fixing.
 - amd64 floats are confirmed only by CI. Rosetta is not CI amd64.

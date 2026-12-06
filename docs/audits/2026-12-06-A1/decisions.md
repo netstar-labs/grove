@@ -22,8 +22,9 @@ All seven were approved as recommended, and wave 2 applies them on `audit/2026-1
   - Cross-site requests are blocked with the standard library's `http.CrossOriginProtection`. A Host
     allow-list applies when the server listens on loopback.
   - Header reads time out. An oversize body gets 413.
-  - Work bounds sit in the server: `/train` total trees and rows × classes, `/predict` rows × classes,
-    `/why` rows × nodes × depth.
+  - Work bounds sit in the server: `/train` total trees, rows × classes, and rows × features × trees ×
+    depth; `/predict` rows × classes and rows × trees × depth; `/why` rows × nodes × depth. The two cost
+    products came from timing: the size caps alone let a `/predict` run about 50 s and a `/train` over 3 min.
   - Fit refuses `MaxDepth` above 64.
   - The counterfactual budget is checked before pairs are built.
   - Charging pair work to the budget was tried and dropped on 2026-12-06. It multiplied every `Evaluated`
@@ -32,6 +33,8 @@ All seven were approved as recommended, and wave 2 applies them on `audit/2026-1
   - Moved to the A6 pass: the `num_feature` bound, and `Load` refusing trees deeper than 64 (matching `Fit`)
     to cover crafted files.
   - `FitContext` is deferred.
+  - A skeptic on the wave-2 diff found four more gaps. Two are fixed in wave 2, half of a third is fixed (an
+    idle timeout), and the other half and the fourth are open for A3; see the advisory.
 - **D2:** every Binary class decision uses `raw >= 0`. `ClassOf` stays a probability rule.
 - **D3:** a disk failure is a 500. A swap whose save fails says `"current": true`. Error bodies name the
   model, not its path.

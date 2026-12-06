@@ -3,6 +3,9 @@
 These issues are drafted, not filed. File each with the labels shown once the owner agrees. The body of each
 issue is its row in [audit-findings.md](audit-findings.md) plus a link to this run.
 
+Wave 2 (`audit/2026-12-06-w2`) closed the D1, D2, D3, D4, D5 and D7 rows by fixing; do not file them. D1's
+`num_feature` bound and the D6 row moved to the A6 pass. The rest are open.
+
 | Title | Labels | Findings |
 |---|---|---|
 | Connector hardening: see advisory | type:audit, sev:medium | A1-1, A1-2, A1-3, A1-4, A1-9 (bound), A1-25, A1-26 |
