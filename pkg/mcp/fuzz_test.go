@@ -6,12 +6,13 @@ import (
 )
 
 // FuzzServe feeds arbitrary bytes into the JSON-RPC stdio loop end to end —
-// decode, method dispatch, and every tool arm (including grove_train, the
-// entry point for two of this pass's three confirmed bugs). The only
-// invariant: it must never panic (withRecover notwithstanding — a fuzz
-// target should never rely on the recovery net to call itself passing) and
-// must never hang; a malformed or short frame returning an error from Serve
-// is expected and fine.
+// framing, method dispatch, and every tool arm (including grove_train, the
+// entry point for two of this pass's three confirmed bugs). The invariants: it
+// must never panic (withRecover notwithstanding — a fuzz target should never
+// rely on the recovery net to call itself passing), must never hang, and must
+// return nil: a bad frame (malformed, a batch, not a request) gets an error
+// reply and the session goes on, so with an input that always reads and an
+// output that always writes, Serve has no error to return.
 func FuzzServe(f *testing.F) {
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
@@ -31,10 +32,13 @@ func FuzzServe(f *testing.F) {
 	f.Add([]byte(train + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"grove_counterfactual","arguments":{"row":[1,null],"rules":{"f0":{"dir":"up","max":7}},"n":3}}}`))
 	f.Add([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`))
 	f.Add([]byte(`not json at all`))
+	f.Add([]byte(`[{"jsonrpc":"2.0","id":1,"method":"ping"}]` + "\n" + `{"jsonrpc":"2.0","id":2,"method":5}` + "\n" + `42` + "\n\n" + `{"jsonrpc":"2.0","id":3,"method":"ping"}`))
 	f.Add([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`)) // truncated
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var out bytes.Buffer
-		_ = New(t.TempDir()).Serve(bytes.NewReader(data), &out)
+		if err := New(t.TempDir()).Serve(bytes.NewReader(data), &out); err != nil {
+			t.Fatalf("Serve returned %v for a bad frame, want it to reply and go on", err)
+		}
 		// withRecover turns a panic into an internal error; that is a failure here
 		if bytes.Contains(out.Bytes(), []byte(`"code":-32603`)) {
 			t.Fatalf("a tool panicked: %s", out.Bytes())

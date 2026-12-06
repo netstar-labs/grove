@@ -311,6 +311,14 @@ Newline-delimited JSON-RPC 2.0 on stdin/stdout, tools: `grove_train`,
 come back as a JSON text content block, and an error as a tool result with
 `isError` set.
 
+One message per line, no newline inside it. A bad line does not end the session
+or lose the model: you get an error reply and the next line is served. Invalid
+JSON is -32700 (`parse error`). A batch array is -32600 (`batch requests are not
+supported`), and so is a line that is not a request object or has a `method`
+that is not a string (`invalid request`); the reply carries the request's `id`
+if it has one, else `null`. A line over 256 MiB is -32700 and is dropped. End
+the session by closing stdin.
+
 Unlike HTTP, MCP refuses an argument it does not know, and says which. That
 includes a key inside `params`: use the field names from the `Params` struct
 (`MaxDepth`, not `max_depth`). The `grove_train` schema lists every one.

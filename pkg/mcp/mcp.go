@@ -8,6 +8,7 @@
 package mcp
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,10 @@ import (
 
 	"github.com/netstar-labs/grove/pkg/serve"
 )
+
+// maxLine caps one input line, like the HTTP body cap in pkg/serve. A variable so
+// a test can lower it.
+var maxLine = 256 << 20
 
 // Server wraps the shared serve core.
 type Server struct{ core *serve.Server }
@@ -42,29 +47,122 @@ type rpcErr struct {
 	Message string `json:"message"`
 }
 
-// Serve runs the JSON-RPC loop until in is exhausted. The transport is local
-// stdio (a trusted host launches the server), so inputs are not size-capped the
-// way the network-facing HTTP body is.
+// Serve runs the JSON-RPC loop until in is exhausted, and returns nil then.
+// Framing is one message per line, as MCP's stdio transport sends them (no
+// embedded newlines). A frame that is not a usable request gets an error reply
+// and the loop goes on, so one bad line never ends the session or drops the
+// model held in memory: invalid JSON is -32700, a batch array or anything that
+// is not a request object is -32600. A line over maxLine is answered as a parse
+// error and its rest is discarded. Blank lines are skipped. Serve returns an
+// error only when it cannot read in or write out.
 func (s *Server) Serve(in io.Reader, out io.Writer) error {
-	dec := json.NewDecoder(in)
+	rd := bufio.NewReaderSize(in, 64<<10)
 	enc := json.NewEncoder(out)
 	for {
-		var req rpcReq
-		if err := dec.Decode(&req); err != nil {
+		line, tooLong, err := readLine(rd, maxLine)
+		if err != nil {
 			if err == io.EOF {
 				return nil
 			}
 			return err
 		}
-		resp, notification := withRecover(req.ID, func() (rpcResp, bool) { return s.handle(&req) })
-		if notification || len(req.ID) == 0 {
-			// A message with no id member is a notification, whatever its method,
-			// and gets no response (not even an error for a method not found).
-			// "id": null is a request: the raw message is then the four bytes null.
+		var resp rpcResp
+		var reply bool
+		if tooLong {
+			resp, reply = fail(json.RawMessage("null"), -32700, "parse error: line too long"), true
+		} else {
+			resp, reply = s.serveLine(line)
+		}
+		if !reply {
 			continue
 		}
 		if err := enc.Encode(resp); err != nil {
 			return err
+		}
+	}
+}
+
+// serveLine handles one input line and reports whether it gets a reply.
+func (s *Server) serveLine(line []byte) (rpcResp, bool) {
+	line = bytes.TrimSpace(line)
+	null := json.RawMessage("null")
+	if len(line) == 0 {
+		return rpcResp{}, false
+	}
+	if !json.Valid(line) {
+		return fail(null, -32700, "parse error"), true
+	}
+	switch line[0] {
+	case '[':
+		// JSON-RPC 2.0 allows batches; this server answers one message at a
+		// time. I did not check the MCP spec text on whether MCP permits batches
+		// (it has varied between revisions), so this is the server's own limit.
+		return fail(null, -32600, "batch requests are not supported"), true
+	case '{':
+	default: // a string, number, boolean or null
+		return fail(null, -32600, "invalid request"), true
+	}
+	// Every field is raw, so a wrongly typed member cannot fail this decode.
+	var f struct {
+		ID     json.RawMessage `json:"id"`
+		Method json.RawMessage `json:"method"`
+		Params json.RawMessage `json:"params"`
+	}
+	if err := json.Unmarshal(line, &f); err != nil {
+		return fail(null, -32600, "invalid request"), true
+	}
+	req := rpcReq{ID: f.ID, Params: f.Params}
+	if len(f.Method) > 0 {
+		if err := json.Unmarshal(f.Method, &req.Method); err != nil || f.Method[0] != '"' {
+			// a method that is not a string (null included); the id is echoed
+			// only if it is one JSON-RPC allows, else the reply carries null
+			id := null
+			if len(f.ID) > 0 && (f.ID[0] == '"' || f.ID[0] == '-' || f.ID[0] >= '0' && f.ID[0] <= '9') {
+				id = f.ID
+			}
+			return fail(id, -32600, "invalid request"), true
+		}
+	}
+	resp, notification := withRecover(req.ID, func() (rpcResp, bool) { return s.handle(&req) })
+	if notification || len(req.ID) == 0 {
+		// A message with no id member is a notification, whatever its method,
+		// and gets no response (not even an error for a method not found).
+		// "id": null is a request: the raw message is then the four bytes null.
+		return rpcResp{}, false
+	}
+	return resp, true
+}
+
+// readLine returns the next line of r without its newline. A line longer than
+// limit bytes is read to its end and dropped: tooLong is then true and line
+// nil, so memory stays bounded. A last line with no newline is returned as a
+// line; io.EOF comes only when nothing is left.
+func readLine(r *bufio.Reader, limit int) (line []byte, tooLong bool, err error) {
+	for {
+		frag, err := r.ReadSlice('\n')
+		if err == nil || err == io.EOF {
+			// the newline is not part of the line
+			frag = bytes.TrimSuffix(frag, []byte("\n"))
+		}
+		if !tooLong {
+			if len(line)+len(frag) > limit {
+				line, tooLong = nil, true
+			} else {
+				line = append(line, frag...)
+			}
+		}
+		switch err {
+		case nil:
+			return line, tooLong, nil
+		case bufio.ErrBufferFull:
+			continue
+		case io.EOF:
+			if len(line) == 0 && !tooLong {
+				return nil, false, io.EOF
+			}
+			return line, tooLong, nil
+		default:
+			return nil, false, err
 		}
 	}
 }

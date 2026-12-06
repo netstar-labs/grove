@@ -322,6 +322,12 @@ as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
 `grove_model_info` / `grove_why` / `grove_sweep` / `grove_counterfactual` /
 `grove_tune` / `grove_calibrate` / `grove_coverage`.
 
+MCP reads one JSON-RPC message per line. A bad line does not end the session or
+lose the model: invalid JSON gets error -32700, and a batch (an array) or any
+line that is not a request object gets -32600, each with `"id": null` (or the
+request's id, for a non-string `method`). A line over 256 MiB gets -32700 and is
+dropped. Blank lines are skipped, and a message with no `id` still gets no reply.
+
 MCP is stricter than HTTP about arguments. A tool call with an argument the tool
 does not have is refused as a tool error that names it, and so is an unknown key
 inside `params`. `params` keys are the `Params` field names (`MaxDepth`, not

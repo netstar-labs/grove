@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"math"
 	"math/rand"
@@ -718,4 +719,120 @@ func TestMCPParamsSchemaMatchesParams(t *testing.T) {
 			t.Errorf("params schema lists %s, which is not a grove.Params field", name)
 		}
 	}
+}
+
+// replies decodes every reply Serve wrote, in order.
+func replies(t *testing.T, out []byte) []map[string]any {
+	t.Helper()
+	var rs []map[string]any
+	for dec := json.NewDecoder(bytes.NewReader(out)); dec.More(); {
+		var r map[string]any
+		if err := dec.Decode(&r); err != nil {
+			t.Fatalf("reply stream %q: %v", out, err)
+		}
+		rs = append(rs, r)
+	}
+	return rs
+}
+
+// errReply checks that r is a JSON-RPC error with the code and id, and returns
+// its message.
+func errReply(t *testing.T, r map[string]any, code int, id any) string {
+	t.Helper()
+	e, _ := r["error"].(map[string]any)
+	if e == nil || e["code"] != float64(code) {
+		t.Fatalf("reply %v, want error code %d", r, code)
+	}
+	if got, ok := r["id"]; !ok || got != id {
+		t.Fatalf("reply %v, want id %v", r, id)
+	}
+	return e["message"].(string)
+}
+
+// A frame that is not a request does not end the session: it gets an error
+// reply and the next line is served, with the trained model still there.
+func TestServeKeepsSessionOnBadFrames(t *testing.T) {
+	train := req(1, "tools/call", map[string]any{"name": "grove_train", "arguments": map[string]any{
+		"params":   map[string]any{"Objective": "binary", "Rounds": 3, "MinChildWeight": 0.01},
+		"features": [][]float64{{1}, {2}, {3}, {4}, {5}, {6}}, "labels": []float64{0, 0, 0, 1, 1, 1},
+	}})
+	in := strings.Join([]string{
+		train,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/li`, // malformed
+		``, // blank lines are skipped
+		`[{"jsonrpc":"2.0","id":3,"method":"ping"}]`, // batch
+		`{"jsonrpc":"2.0","id":4,"method":5}`,        // non-string method
+		`{"jsonrpc":"2.0","method":5}`,               // the same, with no id
+		`"just a string"`,
+		`42`,
+		`null`,
+		req(5, "tools/call", map[string]any{"name": "grove_model_info"}),
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := New(t.TempDir()).Serve(strings.NewReader(in), &out); err != nil {
+		t.Fatalf("Serve ended on a bad frame: %v", err)
+	}
+	rs := replies(t, out.Bytes())
+	if len(rs) != 9 {
+		t.Fatalf("%d replies, want 9: %s", len(rs), out.Bytes())
+	}
+	if rs[0]["error"] != nil || rs[0]["id"] != float64(1) {
+		t.Fatalf("train reply: %v", rs[0])
+	}
+	if m := errReply(t, rs[1], -32700, nil); m != "parse error" {
+		t.Errorf("malformed line message %q", m)
+	}
+	if m := errReply(t, rs[2], -32600, nil); m != "batch requests are not supported" {
+		t.Errorf("batch message %q", m)
+	}
+	if m := errReply(t, rs[3], -32600, float64(4)); m != "invalid request" {
+		t.Errorf("non-string method message %q", m)
+	}
+	errReply(t, rs[4], -32600, nil)
+	for _, r := range rs[5:8] {
+		errReply(t, r, -32600, nil)
+	}
+	info := rs[8]
+	if info["error"] != nil || info["id"] != float64(5) {
+		t.Fatalf("grove_model_info reply: %v", info)
+	}
+	res := info["result"].(map[string]any)
+	if res["isError"] == true {
+		t.Fatalf("the model was lost: %v", res)
+	}
+	if text := res["content"].([]any)[0].(map[string]any)["text"].(string); !strings.Contains(text, `"trees":3`) {
+		t.Errorf("model info %s, want the trained 3-tree model", text)
+	}
+}
+
+// A line over the cap is answered with a parse error, the rest of it is
+// dropped, and the next line is served.
+func TestServeOverlongLine(t *testing.T) {
+	old := maxLine
+	maxLine = 256
+	defer func() { maxLine = old }()
+
+	pad := func(n int) string { // a valid ping, padded to n bytes
+		p := `{"jsonrpc":"2.0","id":%d,"method":"ping","x":"`
+		return fmt.Sprintf(p, 1) + strings.Repeat("a", n-len(fmt.Sprintf(p, 1))-2) + `"}`
+	}
+	ok := pad(maxLine)                                                // exactly at the cap: served
+	long := pad(5 * maxLine)                                          // far over it (and over the reader's buffer)
+	in := ok + "\n" + long + "\n" + req(7, "ping", nil) + "\n" + long // the last has no newline
+	var out bytes.Buffer
+	if err := New(t.TempDir()).Serve(strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	rs := replies(t, out.Bytes())
+	if len(rs) != 4 {
+		t.Fatalf("%d replies, want 4: %s", len(rs), out.Bytes())
+	}
+	if rs[0]["error"] != nil || rs[0]["id"] != float64(1) {
+		t.Errorf("a line at the cap: %v", rs[0])
+	}
+	errReply(t, rs[1], -32700, nil)
+	if rs[2]["error"] != nil || rs[2]["id"] != float64(7) {
+		t.Errorf("the line after an over-long one: %v", rs[2])
+	}
+	errReply(t, rs[3], -32700, nil)
 }
