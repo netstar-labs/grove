@@ -26,6 +26,20 @@ func meanOutput(m *Model, X [][]float64, f int, v float64) []float64 {
 	return mean
 }
 
+// meansNear reports whether two means agree to the rounding of summing leaves in a
+// different order: far tighter than any routing mistake would leave.
+func meansNear(a, b []float64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if math.Abs(a[k]-b[k]) > 1e-12 {
+			return false
+		}
+	}
+	return true
+}
+
 // regimeAt is the regime of pd holding v (NaN: the missing regime).
 func regimeAt(pd *PartialDependence, v float64) *PDRegime {
 	for i := range pd.Regimes {
@@ -50,9 +64,15 @@ func TestPartialDependenceIsExact(t *testing.T) {
 	rng := rand.New(rand.NewSource(5))
 	for _, nm := range whyModels(t) {
 		m := nm.m
-		X := make([][]float64, 40)
+		X := make([][]float64, 60)
 		for i := range X {
-			X[i] = nm.X[rng.Intn(len(nm.X))]
+			X[i] = slices.Clone(nm.X[rng.Intn(len(nm.X))])
+			if i%2 == 1 { // half the rows sit exactly on a threshold of some feature, where <= and < disagree
+				g := rng.Intn(m.NumFeature)
+				if ts := thresholds(m, g); len(ts) > 0 {
+					X[i][g] = ts[rng.Intn(len(ts))]
+				}
+			}
 		}
 		for f := 0; f < m.NumFeature; f++ {
 			pd, err := m.PartialDependence(X, f)
@@ -77,7 +97,7 @@ func TestPartialDependenceIsExact(t *testing.T) {
 				t.Fatalf("%s: regimes do not cover the line", tag)
 			}
 			for i := 1; i < len(line); i++ {
-				if line[i-1].Hi != line[i].Lo || slices.Equal(line[i-1].Mean, line[i].Mean) {
+				if line[i-1].Hi != line[i].Lo || sameMeans(line[i-1].Mean, line[i].Mean) {
 					t.Fatalf("%s: regimes %d and %d not contiguous or not merged", tag, i-1, i)
 				}
 			}
@@ -105,13 +125,13 @@ func TestPartialDependenceIsExact(t *testing.T) {
 					}
 					t.Fatalf("%s: no regime holds %g", tag, v)
 				}
-				if want := meanOutput(m, X, f, v); !slices.Equal(r.Mean, want) {
+				if want := meanOutput(m, X, f, v); !meansNear(r.Mean, want) {
 					t.Fatalf("%s: at %g the regime says %v, the mean of Predict is %v", tag, v, r.Mean, want)
 				}
 			}
 			if len(ts) == 0 {
 				// One regime holds every value, a missing one too.
-				if want := meanOutput(m, X, f, math.NaN()); !slices.Equal(pd.Regimes[0].Mean, want) {
+				if want := meanOutput(m, X, f, math.NaN()); !meansNear(pd.Regimes[0].Mean, want) {
 					t.Fatalf("%s: unused feature's regime %v, missing gives %v", tag, pd.Regimes[0].Mean, want)
 				}
 			}
@@ -153,7 +173,7 @@ func TestPartialDependenceOfOneRowIsItsSweep(t *testing.T) {
 					if m.NumClass > 1 {
 						got = r.Mean[sw.Class]
 					}
-					if got != sw.Score {
+					if math.Abs(got-sw.Score) > 1e-12 {
 						t.Fatalf("%s f%d at %g: dependence %g, sweep %g", nm.name, f, v, got, sw.Score)
 					}
 				}
