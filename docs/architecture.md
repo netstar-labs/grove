@@ -44,7 +44,9 @@ because the missing bin is carved out of the `MaxBins` count itself) — for a
 high-cardinality column, split
 points chosen so each bin holds a roughly equal share of the data; a column with
 fewer than `MaxBins` distinct values simply gets one bin per value. A constant
-column collapses to one bin. Bins
+column collapses to one bin. An edge lies midway between the two values it
+separates; next to -Inf or +Inf it is the largest finite value on that side,
+so an infinite value gets its own bin and every threshold saves. Bins
 exist only during training: each tree node stores the real edge value as its
 threshold, so `Predict` compares raw features and never needs the binner. The
 binned matrix is stored **feature-major** (`bt[feature][sample]`) so building a

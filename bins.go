@@ -71,7 +71,27 @@ func quantileEdges(col []float64, maxBins int) []float64 {
 	return e
 }
 
-func midpoint(a, b float64) float64 { return a + (b-a)/2 }
+// midpoint is the split point between adjacent distinct values a < b: a value
+// v goes left exactly when v <= midpoint(a, b), so a goes left and b right.
+// Infinities get the largest finite edge on their side (a + (b-a)/2 would be
+// NaN for -Inf or +Inf itself, merging the infinity with its neighbour and
+// leaving an edge no model can save), and a gap past the float64 range is
+// halved first. Only -Inf and -MaxFloat64 share a bin: no finite edge lies
+// between them.
+func midpoint(a, b float64) float64 {
+	switch {
+	case math.IsInf(a, -1) && math.IsInf(b, 1):
+		return 0
+	case math.IsInf(a, -1):
+		return -math.MaxFloat64
+	case math.IsInf(b, 1):
+		return math.MaxFloat64
+	}
+	if d := b - a; !math.IsInf(d, 1) {
+		return a + d/2
+	}
+	return a/2 + b/2
+}
 
 // binValue returns the bin index of v under feature f: the first bin whose upper
 // edge is >= v, so "bin <= i" is exactly equivalent to "v <= edges[i]". A missing

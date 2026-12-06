@@ -2,6 +2,7 @@ package grove
 
 import (
 	"bytes"
+	"io"
 	"math"
 	"math/rand"
 	"strings"
@@ -393,5 +394,60 @@ func TestGainOverflowRefused(t *testing.T) {
 	var buf bytes.Buffer
 	if err := m.Save(&buf); err != nil {
 		t.Errorf("labels near 1e150: %v", err)
+	}
+}
+
+// An infinite feature value is binned on its own side, not merged with its
+// neighbour through a NaN or infinite edge: a column with -Inf, +Inf, or both
+// ±1e308 learns exactly what the same column with ordinary outliers learns,
+// and the model saves.
+func TestInfiniteFeatureValues(t *testing.T) {
+	col := func(lo, hi float64) ([][]float64, []float64) {
+		var X [][]float64
+		var y []float64
+		for i := range 200 {
+			v, lab := float64(i%10), 0.0
+			switch i % 8 {
+			case 0:
+				v, lab = lo, 1
+			case 4:
+				v = hi
+			}
+			X = append(X, []float64{v})
+			y = append(y, lab)
+		}
+		return X, y
+	}
+	p := Params{Objective: Binary, Rounds: 20, MaxDepth: 2}
+	refX, refY := col(-100, 100)
+	ref, err := Fit(refX, refY, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ lo, hi float64 }{
+		{math.Inf(-1), 100}, {-100, math.Inf(1)}, {math.Inf(-1), math.Inf(1)}, {-1e308, 1e308}, {-math.MaxFloat64, math.MaxFloat64},
+	} {
+		X, y := col(c.lo, c.hi)
+		m, err := Fit(X, y, p)
+		if err != nil {
+			t.Fatalf("%g, %g: %v", c.lo, c.hi, err)
+		}
+		for i := range 8 {
+			if got, want := m.Predict(X[i])[0], ref.Predict(refX[i])[0]; got != want {
+				t.Errorf("%g, %g: row %d (x %g): P %v, with outliers ±100 %v", c.lo, c.hi, i, X[i][0], got, want)
+			}
+		}
+		if err := m.Save(io.Discard); err != nil {
+			t.Errorf("%g, %g: %v", c.lo, c.hi, err)
+		}
+	}
+	// adjacent values spanning more than the float64 range, and infinities
+	inf, mx := math.Inf(1), math.MaxFloat64
+	for _, c := range []struct{ a, b, want float64 }{
+		{-mx, mx, 0}, {-1e308, 1e308, 0}, {-inf, 5, -mx}, {5, inf, mx}, {-inf, inf, 0}, {1, 3, 2},
+	} {
+		if got := midpoint(c.a, c.b); got != c.want {
+			t.Errorf("midpoint(%g, %g) = %g, want %g", c.a, c.b, got, c.want)
+		}
 	}
 }
