@@ -396,7 +396,7 @@ model without ranges, a set asked of an uncalibrated model;
 10000 / features rows and rows × nodes × depth to 10000000; `/predict` with
 `assess` is the bulk path. `/train` and `/predict` have size limits too (300000
 trees, 2000000 and 600000 rows × classes), and limits on their cost:
-30000000000 rows × features × trees × depth for `/train`, 800000000
+4000000000 rows × features × trees × depth for `/train`, 800000000
 rows × trees × depth for `/predict` and for `/tune`, `/calibrate` and
 `/coverage`, which score every row. The HTTP server
 has no authentication: keep it on loopback or a unix socket, or behind a proxy.

@@ -22,14 +22,16 @@ var (
 	maxPredictRows = 600_000    // rows x classes
 	maxWhyTreeWork = 10_000_000 // rows x nodes x depth
 	// Run time follows the product, which the limits above do not bound
-	// together: a fit costs about 2 ns per row x feature x tree x depth, and
-	// scoring about 6 ns per row x tree x depth (measured on an arm64 laptop).
-	// These allow about a minute of fitting and about 5 s of scoring. The
-	// largest documented fit, 10446 rows x 11 features x 800 trees x depth 4
-	// (fraud loop), is 1.2% of the limit; the largest HTTP /predict, 1000 rows
-	// x 200 trees x depth 5 (latency), is 0.1%.
-	maxTrainWork   = 30_000_000_000 // rows x features x trees x depth
-	maxPredictWork = 800_000_000    // rows x trees x depth
+	// together. Scoring costs about 6 ns per row x tree x depth. A fit costs
+	// 1.6 to 2 ns per row x feature x tree x depth on thousands of rows, but up
+	// to 13.4 ns on a few hundred rows of many features, where each node's scan
+	// of every feature's bins outweighs the rows (measured on an arm64 laptop).
+	// These allow about a minute of fitting in that slowest shape, and about
+	// 5 s of scoring. The largest documented fit, 10446 rows x 11 features x
+	// 800 trees x depth 4 (fraud loop), is 9% of the limit; the largest HTTP
+	// /predict, 1000 rows x 200 trees x depth 5 (latency), is 0.1%.
+	maxTrainWork   = 4_000_000_000 // rows x features x trees x depth
+	maxPredictWork = 800_000_000   // rows x trees x depth
 )
 
 // mul multiplies two non-negative ints, stopping at MaxInt rather than wrapping.

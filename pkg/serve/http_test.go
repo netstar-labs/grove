@@ -266,6 +266,13 @@ func TestWorkLimitsHeadroom(t *testing.T) {
 			t.Errorf("%s: limit %d is under 100 x the documented %d", c.name, c.limit, c.using)
 		}
 	}
+	// The slowest fit measured per unit was 13.4 ns per row x feature x tree x
+	// depth (256 rows x 20000 features, depth 6, on an arm64 laptop); 1000+ rows
+	// of few features run 1.6 to 7. A /train at the limit must stay near a minute
+	// even in that shape.
+	if s := float64(maxTrainWork) * 13.4e-9; s > 75 {
+		t.Errorf("a /train at the limit can run about %.0f s in the slowest shape measured", s)
+	}
 	// the docs' own requests, at the real limits: the howto /train body, and
 	// /why on a model near the largest example
 	X, y := trainData(300)
