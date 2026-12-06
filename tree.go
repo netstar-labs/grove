@@ -160,12 +160,6 @@ func buildTree(bt [][]uint8, edges [][]float64, g, h []float64, idx []int, p tre
 // the split gain (parent and both children). Distinct from a leaf's weight.
 func score(G, H, lambda float64) float64 { return G * G / (H + lambda) }
 
-// leafValue is the regularized optimal weight for a leaf: -G/(H+λ), shrunk by
-// the learning rate.
-func (b *builder) leafValue(G, H float64) float64 {
-	return -G / (H + b.p.lambda) * b.p.lr
-}
-
 // grow adds the subtree for idx (whose histogram is hg/hh) at the given depth,
 // returns its root node index, and returns hg/hh to the arena when done with them.
 // With monotone constraints, every leaf value in the subtree (before the
@@ -182,10 +176,9 @@ func (b *builder) grow(idx []int, depth int, hg, hh []float64, lo, hi float64) i
 	b.t.Nodes = append(b.t.Nodes, node{}) // reserve; filled below
 
 	leaf := func() int {
-		v := b.leafValue(G, H)
-		if b.p.mono != nil {
-			v = clamp(-G/(H+b.p.lambda), lo, hi) * b.p.lr
-		}
+		// the regularized optimal weight -G/(H+λ), shrunk by the learning
+		// rate; lo and hi are ±Inf without monotone constraints
+		v := clamp(-G/(H+b.p.lambda), lo, hi) * b.p.lr
 		b.t.Nodes[self] = node{Leaf: true, Value: v, Cover: coverOf(H)}
 		b.ar.put(hg, hh)
 		return self
