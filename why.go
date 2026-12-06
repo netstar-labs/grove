@@ -276,20 +276,8 @@ func (m *Model) Sweep(x []float64, f int, margin float64) (*SweepResult, error) 
 	if margin != margin {
 		return nil, errors.New("grove: margin is NaN")
 	}
-	var ts []float64
-	usesF := false
-	for _, round := range m.Rounds {
-		for c := range round {
-			for _, n := range round[c].Nodes {
-				if !n.Leaf && n.Feature == f {
-					ts = append(ts, n.Threshold)
-					usesF = true
-				}
-			}
-		}
-	}
-	slices.Sort(ts)
-	ts = slices.Compact(ts)
+	ts := m.thresholds(f)
+	usesF := len(ts) > 0
 
 	xs := slices.Clone(x)
 	at := func(v float64) Regime {
@@ -337,6 +325,24 @@ func (m *Model) Sweep(x []float64, f int, margin float64) (*SweepResult, error) 
 		res.Current = len(res.Regimes) - 1
 	}
 	return res, nil
+}
+
+// thresholds is every value any tree compares feature f with, ascending and
+// without repeats. Between two adjacent ones no tree can route a row differently
+// on f, so the model's output is constant there.
+func (m *Model) thresholds(f int) []float64 {
+	var ts []float64
+	for _, round := range m.Rounds {
+		for c := range round {
+			for _, n := range round[c].Nodes {
+				if !n.Leaf && n.Feature == f {
+					ts = append(ts, n.Threshold)
+				}
+			}
+		}
+	}
+	slices.Sort(ts)
+	return slices.Compact(ts)
 }
 
 // Margin converts a Binary probability cut to the raw-score threshold the
