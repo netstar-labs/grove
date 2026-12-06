@@ -145,9 +145,7 @@ type builder struct {
 func buildTree(bt [][]uint8, edges [][]float64, g, h []float64, idx []int, p treeParams, ar *arena) (tree, bool) {
 	nWorkers := 1
 	if ar.d >= minParFeatures {
-		if nWorkers = min(runtime.GOMAXPROCS(0), ar.d); nWorkers < 1 {
-			nWorkers = 1
-		}
+		nWorkers = min(runtime.GOMAXPROCS(0), ar.d) // both at least 1 here
 	}
 	b := &builder{bt: bt, edges: edges, g: g, h: h, p: p, t: &tree{}, ar: ar, nWorkers: nWorkers}
 	hg, hh := ar.get()
