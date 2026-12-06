@@ -510,8 +510,12 @@ func eval(args []string) error {
 
 	named := len(m.Classes) > 0
 	classes := m.Classes
+	var X [][]float64
+	var y []float64
 	if !named { // a model loaded without stored class names
 		classes = distinctSorted(rows, tCol)
+	} else if X, y, err = labelled(m, header, rows, cols, *target); err != nil {
+		return err // a label that is not a class would be scored in n only
 	}
 
 	nC := len(classes)
@@ -564,8 +568,6 @@ func eval(args []string) error {
 	n := len(rows)
 	if !named {
 		fmt.Println("in-sample check: not available (the model stores no class names to match labels against)")
-	} else if X, y, err := labelled(m, header, rows, cols, *target); err != nil {
-		fmt.Printf("in-sample check: not available (%v)\n", err)
 	} else {
 		printOverlap(m, X, y)
 	}

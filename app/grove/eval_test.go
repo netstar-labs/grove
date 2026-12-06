@@ -85,3 +85,36 @@ func TestEvalRefusesRegressionModel(t *testing.T) {
 		t.Errorf("eval on a regression model printed\n%s", out)
 	}
 }
+
+// A row whose label is not one of the model's classes used to be skipped for
+// the scores but still counted in n, so log loss was divided by too many rows.
+// eval refuses it, as tune, calibrate and coverage do; a model that stores no
+// class names still takes its labels from the data.
+func TestEvalLabelsOutsideClasses(t *testing.T) {
+	dir, model := whyFixture(t)
+	odd := filepath.Join(dir, "odd.csv")
+	if err := os.WriteFile(odd, []byte("source,age,ips,noise,label\na,10,40,0.5,bad\nb,500,3,0.1,benign\nc,20,30,0.2,weird\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := capture(t, func() error { return eval([]string{"-model", model, "-in", odd, "-target", "label"}) })
+	if err == nil || !strings.Contains(err.Error(), `line 4: label "weird" is not one of the model's classes`) {
+		t.Errorf("eval with a foreign label: err %v, want line 4 and the label named", err)
+	}
+	if out != "" {
+		t.Errorf("eval with a foreign label printed\n%s", out)
+	}
+
+	m, err := grove.LoadFile(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Classes = nil
+	bare := filepath.Join(dir, "bare.json")
+	if err := m.SaveFile(bare); err != nil {
+		t.Fatal(err)
+	}
+	out, err = capture(t, func() error { return eval([]string{"-model", bare, "-in", odd, "-target", "label"}) })
+	if err != nil || !strings.Contains(out, "weird") {
+		t.Errorf("eval of a model without class names: err %v, output\n%s", err, out)
+	}
+}
