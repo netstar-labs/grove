@@ -311,6 +311,10 @@ Newline-delimited JSON-RPC 2.0 on stdin/stdout, tools: `grove_train`,
 come back as a JSON text content block, and an error as a tool result with
 `isError` set.
 
+Unlike HTTP, MCP refuses an argument it does not know, and says which. That
+includes a key inside `params`: use the field names from the `Params` struct
+(`MaxDepth`, not `max_depth`). The `grove_train` schema lists every one.
+
 ## 10. Scale — how big before this stops fitting in memory
 
 grove is single-machine, in-memory `float64`. Footprint ≈ `9·n·d` bytes (the

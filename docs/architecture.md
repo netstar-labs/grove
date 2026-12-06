@@ -303,7 +303,9 @@ cannot tear a reply.
 One method per operation (`Train`, `Predict`, `Why`, `Sweep`, `Counterfactual`, `Tune`,
 `Calibrate`, `Coverage`, `Save`, `Load`, `Info`) backs both transports: an HTTP mux, also served on a unix socket,
 and the MCP stdio server, which binds each tool's JSON arguments to the same
-request types. The wire types carry what JSON cannot:
+request types. The MCP bind is strict: an unknown field, in the arguments or in
+`params`, or data after them, is a tool error that names it. A test keeps the
+`grove_train` `params` schema in step with the fields of `grove.Params`. The wire types carry what JSON cannot:
 
 - `Matrix` / `Row` decode a feature `null` as a missing value (NaN); plain
   `[]float64` would read it as 0, silently. A body without `null` decodes on the

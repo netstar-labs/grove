@@ -620,3 +620,102 @@ func TestMCPTrainWeights(t *testing.T) {
 		t.Errorf("negative weight: %s", b)
 	}
 }
+
+// callToolText runs one tools/call through Serve and returns the tool result's
+// text and its isError flag.
+func callToolText(t *testing.T, s *Server, name string, args any) (string, bool) {
+	t.Helper()
+	var out bytes.Buffer
+	in := req(1, "tools/call", map[string]any{"name": name, "arguments": args})
+	if err := s.Serve(strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	var r struct {
+		Result struct {
+			Content []struct{ Text string }
+			IsError bool
+		}
+		Error *rpcErr
+	}
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+		t.Fatalf("reply %q: %v", out.Bytes(), err)
+	}
+	if r.Error != nil || len(r.Result.Content) == 0 {
+		t.Fatalf("no tool result: %s", out.Bytes())
+	}
+	return r.Result.Content[0].Text, r.Result.IsError
+}
+
+// A tool argument the tool does not know is refused and named, and so is one
+// inside params: grove.Params has no JSON tags, so a snake_case key is not
+// MaxDepth and would be dropped silently.
+func TestMCPRefusesUnknownArguments(t *testing.T) {
+	s := New(t.TempDir())
+	feats := [][]float64{{1}, {2}, {3}, {4}}
+	labels := []float64{0, 0, 1, 1}
+	for _, c := range []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"grove_train", map[string]any{"features": feats, "labels": labels, "lables": labels}, `"lables"`},
+		{"grove_train", map[string]any{"features": feats, "labels": labels, "params": map[string]any{"max_depth": 3}}, `"max_depth"`},
+		{"grove_save", map[string]any{"name": "m", "nmae": "x"}, `"nmae"`},
+	} {
+		text, isErr := callToolText(t, s, c.name, c.args)
+		if !isErr || !strings.Contains(text, c.want) {
+			t.Errorf("%s %v: got isError=%v %q, want an error naming %s", c.name, c.args, isErr, text, c.want)
+		}
+	}
+	// a valid call still works
+	if text, isErr := callToolText(t, s, "grove_train", map[string]any{"features": feats, "labels": labels, "params": map[string]any{"MaxDepth": 2, "Rounds": 3}}); isErr {
+		t.Fatalf("a valid train failed: %s", text)
+	}
+}
+
+func TestBindRefusesTrailingData(t *testing.T) {
+	fn := func(a struct{ N int }) (int, error) { return a.N, nil }
+	if _, err := bind(json.RawMessage(`{"N":1} {"N":2}`), fn); err == nil {
+		t.Error("trailing data after the arguments was accepted")
+	}
+	if v, err := bind(json.RawMessage(`{"N":1}`), fn); err != nil || v != 1 {
+		t.Errorf("plain arguments: %v, %v", v, err)
+	}
+}
+
+// The grove_train params schema lists every field of grove.Params, by Go
+// field name, and nothing else, so the schema and the struct stay in step.
+func TestMCPParamsSchemaMatchesParams(t *testing.T) {
+	var props map[string]any
+	for _, tl := range tools {
+		if tl["name"] == "grove_train" {
+			p := tl["inputSchema"].(map[string]any)["properties"].(map[string]any)["params"].(map[string]any)
+			props, _ = p["properties"].(map[string]any)
+		}
+	}
+	jsonType := map[reflect.Kind]string{
+		reflect.String: "string", reflect.Int: "integer", reflect.Int64: "integer", reflect.Float64: "number", reflect.Bool: "boolean",
+	}
+	ty := reflect.TypeOf(grove.Params{})
+	seen := map[string]bool{}
+	for i := 0; i < ty.NumField(); i++ {
+		f := ty.Field(i)
+		seen[f.Name] = true
+		p, ok := props[f.Name].(map[string]any)
+		if !ok {
+			t.Errorf("params schema lacks grove.Params.%s", f.Name)
+			continue
+		}
+		if p["type"] != jsonType[f.Type.Kind()] {
+			t.Errorf("params.%s type %v, want %s", f.Name, p["type"], jsonType[f.Type.Kind()])
+		}
+		if d, _ := p["description"].(string); d == "" {
+			t.Errorf("params.%s has no description", f.Name)
+		}
+	}
+	for name := range props {
+		if !seen[name] {
+			t.Errorf("params schema lists %s, which is not a grove.Params field", name)
+		}
+	}
+}

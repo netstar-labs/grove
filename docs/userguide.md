@@ -322,6 +322,11 @@ as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
 `grove_model_info` / `grove_why` / `grove_sweep` / `grove_counterfactual` /
 `grove_tune` / `grove_calibrate` / `grove_coverage`.
 
+MCP is stricter than HTTP about arguments. A tool call with an argument the tool
+does not have is refused as a tool error that names it, and so is an unknown key
+inside `params`. `params` keys are the `Params` field names (`MaxDepth`, not
+`max_depth`); the `grove_train` schema lists them all.
+
 ## Building
 
 ```sh

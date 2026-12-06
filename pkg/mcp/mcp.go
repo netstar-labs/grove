@@ -8,7 +8,9 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
@@ -174,12 +176,23 @@ func toolResult(id json.RawMessage, payload any) rpcResp {
 	return result(id, toolText(string(body), false))
 }
 
-// bind unmarshals a tool's arguments into Req and calls the core method — the
-// shared shape of the request-taking tool arms.
+// bind decodes a tool's arguments into Req and calls the core method — the
+// shared shape of the request-taking tool arms. The decode is strict: a field
+// Req does not have is an error that names it (so a misspelt argument, or a
+// snake_case key inside params, is not dropped silently), and so is anything
+// after the arguments.
 func bind[Req, Resp any](raw json.RawMessage, fn func(Req) (Resp, error)) (any, error) {
 	var req Req
-	if err := json.Unmarshal(raw, &req); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF // no arguments at all
+		}
 		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("unexpected data after the arguments")
 	}
 	return fn(req)
 }
@@ -209,7 +222,7 @@ var tools = []map[string]any{
 		"name":        "grove_train",
 		"description": "Train a grove model from raw feature rows (null for a missing value) and labels (never null); makes it current and optionally saves it. With params.EarlyStop, groups (one integer id per row, such as a customer) makes the early-stopping hold-out take whole groups. weights (one number per row, finite and not negative) says how much each row counts in the loss; 0 leaves a row out. monotone (one integer per feature: 1, -1 or 0; Binary and Regression) makes the prediction only rise (1) or only fall (-1) with a feature, all else held.",
 		"inputSchema": obj(map[string]any{
-			"params":        obj(nil),
+			"params":        paramsSchema(),
 			"features":      rows(),
 			"labels":        arr(num()),
 			"groups":        arr(num()),
@@ -283,6 +296,33 @@ var tools = []map[string]any{
 			"rules": obj(nil), "any_status": boolean(), "max_eval": integer(), "margin": num(), "cut": num(),
 		}, "row"),
 	},
+}
+
+// paramsSchema describes grove.Params. The struct has no JSON tags, so a key is
+// the Go field name (matched without regard to case); any other key is refused.
+// TestMCPParamsSchemaMatchesParams keeps this in step with the struct.
+func paramsSchema() map[string]any {
+	field := func(m map[string]any, desc string) map[string]any {
+		m["description"] = desc
+		return m
+	}
+	m := obj(map[string]any{
+		"Objective":      field(str(), "binary (default), multiclass or regression"),
+		"NumClass":       field(integer(), "number of classes, at least 2, for multiclass; ignored for binary"),
+		"Rounds":         field(integer(), "boosting rounds; 0 or less takes the default, 100"),
+		"LearningRate":   field(num(), "shrinkage applied to each tree's leaves; 0 or less takes the default, 0.1"),
+		"MaxDepth":       field(integer(), "maximum tree depth; 0 or less takes the default, 6"),
+		"MaxBins":        field(integer(), "histogram bins per feature, 2 to 255; outside that takes 255. Missing values get one more bin"),
+		"Lambda":         field(num(), "L2 regularization on leaf weights; 0 takes the default, 1; negative means none"),
+		"Gamma":          field(num(), "minimum gain to make a split"),
+		"MinChildWeight": field(num(), "minimum summed hessian in a child; 0 or less takes the default, 1"),
+		"Subsample":      field(num(), "row fraction sampled per tree, in (0, 1]; outside that takes 1"),
+		"ValFraction":    field(num(), "fraction of rows held out for early stopping, at most 0.5; with EarlyStop set, 0 takes 0.1"),
+		"EarlyStop":      field(integer(), "stop after this many rounds without validation-loss improvement; 0 is off"),
+		"Seed":           field(integer(), "random seed for subsampling and the validation split; 0 takes the default, 1"),
+	})
+	m["description"] = "grove.Params. Keys are the Go field names, such as MaxDepth, not snake_case; a key that is not a field is refused."
+	return m
 }
 
 func obj(props map[string]any, required ...string) map[string]any {
