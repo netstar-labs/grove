@@ -110,8 +110,7 @@ func serveCmd(args []string) error {
 	h := serve.New(*dir).Handler()
 	errc := make(chan error, 2)
 	if *unixPath != "" {
-		_ = os.Remove(*unixPath)
-		ln, err := net.Listen("unix", *unixPath)
+		ln, err := listenUnix(*unixPath)
 		if err != nil {
 			return err
 		}
@@ -124,6 +123,29 @@ func serveCmd(args []string) error {
 		go func() { errc <- http.ListenAndServe(*httpAddr, h) }()
 	}
 	return <-errc
+}
+
+// listenUnix listens on a unix socket at path. It clears away only a stale
+// socket: a file that is not a socket, or a socket another server still
+// answers on, is refused and left alone.
+func listenUnix(path string) (net.Listener, error) {
+	fi, err := os.Lstat(path)
+	switch {
+	case os.IsNotExist(err):
+	case err != nil:
+		return nil, err
+	case fi.Mode()&os.ModeSocket == 0:
+		return nil, fmt.Errorf("-unix %s exists and is not a socket", path)
+	default:
+		if c, err := net.Dial("unix", path); err == nil {
+			c.Close()
+			return nil, fmt.Errorf("another server is listening on %s", path)
+		}
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+	}
+	return net.Listen("unix", path)
 }
 
 // mcpCmd runs the MCP stdio connector for AI agents.

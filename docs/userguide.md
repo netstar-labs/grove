@@ -276,6 +276,8 @@ grove mcp   -dir models                                              # MCP stdio
 The server has no authentication: anyone who can reach it can train, load and
 save models. Keep it on loopback (the default) or a unix socket, or put it
 behind an authenticating proxy. `-http :8080` listens on every interface.
+`serve -unix PATH` replaces a stale socket at PATH. It refuses a path that is
+another kind of file, or a socket another server is listening on, and leaves it.
 
 HTTP endpoints (the unix socket serves the same mux):
 
