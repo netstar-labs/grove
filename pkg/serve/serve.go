@@ -350,14 +350,14 @@ func (s *Server) path(name string) (string, error) {
 // proxy that authenticates.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /train", post(s.Train, http.StatusBadRequest))
-	mux.HandleFunc("POST /predict", post(s.Predict, http.StatusBadRequest))
-	mux.HandleFunc("POST /why", post(s.Why, http.StatusBadRequest))
-	mux.HandleFunc("POST /sweep", post(s.Sweep, http.StatusBadRequest))
-	mux.HandleFunc("POST /tune", post(s.Tune, http.StatusBadRequest))
-	mux.HandleFunc("POST /calibrate", post(s.Calibrate, http.StatusBadRequest))
-	mux.HandleFunc("POST /coverage", post(s.Coverage, http.StatusBadRequest))
-	mux.HandleFunc("POST /counterfactual", post(s.Counterfactual, http.StatusBadRequest))
+	mux.HandleFunc("POST /train", post(s.Train))
+	mux.HandleFunc("POST /predict", post(s.Predict))
+	mux.HandleFunc("POST /why", post(s.Why))
+	mux.HandleFunc("POST /sweep", post(s.Sweep))
+	mux.HandleFunc("POST /tune", post(s.Tune))
+	mux.HandleFunc("POST /calibrate", post(s.Calibrate))
+	mux.HandleFunc("POST /coverage", post(s.Coverage))
+	mux.HandleFunc("POST /counterfactual", post(s.Counterfactual))
 	mux.HandleFunc("POST /save", s.hSave)
 	mux.HandleFunc("POST /load", s.hLoad)
 	mux.HandleFunc("GET /model", s.hInfo)
@@ -367,8 +367,8 @@ func (s *Server) Handler() http.Handler {
 // post decodes a JSON body of type Req, calls a core method, and writes its
 // response — the shared shape of the body-taking handlers. An error is a 409
 // when it is the server's state (no model, or a model too old for the tool),
-// a 400 when it is the request's, and errCode otherwise.
-func post[Req, Resp any](fn func(Req) (Resp, error), errCode int) http.HandlerFunc {
+// and a 400 otherwise.
+func post[Req, Resp any](fn func(Req) (Resp, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req Req
 		if !decode(w, r, &req) {
@@ -376,7 +376,7 @@ func post[Req, Resp any](fn func(Req) (Resp, error), errCode int) http.HandlerFu
 		}
 		resp, err := fn(req)
 		if err != nil {
-			writeErr(w, statusOf(err, errCode), err)
+			writeErr(w, statusOf(err, http.StatusBadRequest), err)
 			return
 		}
 		writeJSON(w, resp)
@@ -397,11 +397,7 @@ func statusOf(err error, def int) int {
 func (s *Server) hSave(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	if err := s.Save(name); err != nil {
-		code := http.StatusBadRequest
-		if errors.Is(err, errNoModel) {
-			code = http.StatusConflict
-		}
-		writeErr(w, code, err)
+		writeErr(w, statusOf(err, http.StatusBadRequest), err)
 		return
 	}
 	writeJSON(w, map[string]string{"saved": name})
