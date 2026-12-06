@@ -156,11 +156,13 @@ the sorted 64-bit row hashes and their count) and a **sketch**: the 256 smallest
 distinct row hashes. `Save` writes a SHA-256 content `hash` of the compact JSON
 (computed with the hash field empty), and `Load` refuses a file whose content no
 longer matches it; `Sum` computes it without saving. All of these fields are
-optional, so older models load and predict unchanged, and the format version
-stays 1. An older binary refuses a newer model that carries a field it does not
-know (`conformal` before 0.2.0, `provenance.val_groups` before 0.4.0,
-`provenance.weighted`, `zero_weight_rows` and `monotone` before 0.5.0), because
-it drops the field and the hash no longer matches.
+optional, so older models load and predict unchanged. An older binary refuses a
+newer model that carries a field it does not know (`conformal` before 0.2.0,
+`provenance.val_groups` before 0.4.0), because it drops the field and the hash
+no longer matches. A model with monotone constraints or row weights is written
+as format version 2 (others stay 1), so a binary from 0.5.0 or earlier refuses
+it as too new, even with no hash, instead of scoring trees whose constraints it
+cannot check.
 
 `Fit` refuses non-finite parameters and Regression labels, and checks the
 finished model: if any base score, leaf value, split threshold, gain or cover

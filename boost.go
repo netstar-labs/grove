@@ -208,13 +208,16 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 	}
 
 	m := &Model{
-		Version:      modelVersion,
+		Version:      baseVersion,
 		Objective:    p.Objective,
 		NumClass:     k,
 		NumFeature:   d,
 		Base:         base,
 		LearningRate: p.LearningRate,
 		Monotone:     mono,
+	}
+	if mono != nil {
+		m.Version = modelVersion // a field older grove drops; see modelVersion
 	}
 	tp := treeParams{
 		maxDepth:       p.MaxDepth,
@@ -335,6 +338,7 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 	m.Provenance.ValGroups = heldGroups
 	if w != nil {
 		m.Provenance.Weighted = true
+		m.Version = modelVersion
 		m.Provenance.ZeroWeightRows = len(trainIdx) - len(growIdx)
 	}
 	return m, nil

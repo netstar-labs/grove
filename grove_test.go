@@ -211,8 +211,8 @@ func TestEarlyStopping(t *testing.T) {
 func TestBatchAndVersion(t *testing.T) {
 	X, y := genXOR(1000, 30)
 	m, _ := Fit(X, y, Params{Objective: Binary, Rounds: 30, MaxDepth: 3})
-	if m.Version != modelVersion {
-		t.Errorf("Version = %d, want %d", m.Version, modelVersion)
+	if m.Version != baseVersion {
+		t.Errorf("Version = %d, want %d", m.Version, baseVersion)
 	}
 	pc := m.PredictClassBatch(X[:50])
 	pb := m.PredictBatch(X[:50])

@@ -103,8 +103,8 @@ and can be held out for early stopping, where it counts for nothing (the
 held-out loss is the weighted mean). The model records that it was weighted
 and how many training rows weighed 0 (`provenance.weighted`,
 `provenance.zero_weight_rows`), not the weights, so refitting from the saved
-`params` alone trains unweighted. A model that records them needs grove 0.5.0
-or later to load.
+`params` alone trains unweighted. A model that records them is saved as format
+version 2, which grove 0.5.0 and earlier refuse as too new.
 
 `Options.Monotone` constrains each feature's effect, one entry per feature:
 `1` means the prediction never falls as the feature rises with every other
@@ -246,9 +246,12 @@ until it is retrained. They make a saved model roughly a third larger (27% to
 round does not hold: an older binary refuses a model that carries a field it
 does not know, because the content hash covers that field and the older binary
 drops it before checking. A model with `conformal` needs 0.2.0 or later, one
-with `provenance.val_groups` needs 0.4.0 or later, and one with
-`provenance.weighted`, `provenance.zero_weight_rows` or `monotone` needs 0.5.0
-or later.
+with `provenance.val_groups` needs 0.4.0 or later. A model with
+`provenance.weighted`, `provenance.zero_weight_rows` or `monotone` is saved as
+format `version` 2, so grove 0.5.0 and earlier refuse it plainly ("model
+version 2 newer than supported 1") rather than by its hash, or, for a file
+without a hash, by loading it without its constraints; a version-1 file with
+those fields, as grove 0.5.0 wrote it, still loads.
 
 ## Connectors (`serve` / `mcp`)
 

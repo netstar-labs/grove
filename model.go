@@ -10,9 +10,18 @@ import (
 	"os"
 )
 
-// modelVersion is the on-disk model schema version. Load rejects anything newer
-// so a future format can't be silently mis-read by an older binary.
-const modelVersion = 1
+// modelVersion is the newest on-disk model schema Load reads. Load rejects
+// anything newer, so a future format can't be silently mis-read by an older
+// binary. A fit writes baseVersion unless the model records monotone
+// constraints or row weights (fields grove before 0.5.0 drops): those are
+// written as version 2, so a binary from 0.5.0 or earlier refuses them as
+// newer than it supports, rather than failing on the content hash or, for a
+// file without one, loading the trees without their constraints. Version-1
+// files with those fields (written by grove 0.5.0) still load.
+const modelVersion = 2
+
+// baseVersion is the version of a model that records nothing version 2 added.
+const baseVersion = 1
 
 // Model is a trained ensemble: a base score per class plus a list of boosting
 // rounds, each holding one tree per class (one tree per round for Binary). It is
@@ -31,8 +40,8 @@ type Model struct {
 	// Monotone is the fit's monotone constraint per feature (+1 rising, -1
 	// falling, 0 free), or nil. Load checks that every tree keeps it: at each
 	// split on a constrained feature, every leaf on the lower side is at most
-	// (for -1, at least) every leaf on the upper side. A model with it needs
-	// grove 0.5.0 or later to load.
+	// (for -1, at least) every leaf on the upper side. A model with it is
+	// written as version 2 (see modelVersion).
 	Monotone []int `json:"monotone,omitempty"`
 
 	// Ranges holds, per feature, what training saw: the observed minimum and
@@ -81,7 +90,7 @@ type Provenance struct {
 	// Weighted reports a FitWith fit with row weights, and ZeroWeightRows how
 	// many rows outside the hold-out weighed 0 and so grew nothing (TrainRows
 	// leaves them out). The weights themselves are not saved. A model that
-	// records either needs grove 0.5.0 or later to load.
+	// records either is written as version 2 (see modelVersion).
 	Weighted       bool `json:"weighted,omitempty"`
 	ZeroWeightRows int  `json:"zero_weight_rows,omitempty"`
 }

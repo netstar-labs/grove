@@ -392,3 +392,55 @@ func TestSigmoidMonotone(t *testing.T) {
 		t.Errorf("tails: %v %v %v", sigmoid(-800), sigmoid(800), sigmoid(0))
 	}
 }
+
+// A model with monotone constraints or row weights is written as version 2,
+// which grove 0.5.0 and earlier refuse as too new instead of dropping the
+// fields; a plain one stays version 1; a version-1 file with the fields
+// (from grove 0.5.0) still loads, and its constraints are still checked.
+func TestVersionTwoFields(t *testing.T) {
+	X, y := wavyData(200, Binary, 3)
+	w := make([]float64, len(X))
+	for i := range w {
+		w[i] = 1
+	}
+	p := Params{Objective: Binary, Rounds: 10, MaxDepth: 3}
+	for _, c := range []struct {
+		name string
+		o    Options
+		want int
+	}{
+		{"plain", Options{Params: p}, 1},
+		{"weighted", Options{Params: p, Weights: w}, 2},
+		{"monotone", Options{Params: p, Monotone: []int{1, 0, 0}}, 2},
+		{"all-free", Options{Params: p, Monotone: []int{0, 0, 0}}, 1},
+	} {
+		m, err := FitWith(X, y, c.o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Version != c.want {
+			t.Errorf("%s: version %d, want %d", c.name, m.Version, c.want)
+		}
+	}
+	m, err := FitWith(X, y, Options{Params: p, Monotone: []int{1, 0, 0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Version = 1 // as grove 0.5.0 wrote it
+	var buf bytes.Buffer
+	if err := m.Save(&buf); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Load(&buf)
+	if err != nil || !slices.Equal(back.Monotone, []int{1, 0, 0}) {
+		t.Fatalf("version-1 file with monotone: %v, %v", err, back)
+	}
+	m.Version = 3
+	buf.Reset()
+	if err := m.Save(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(&buf); err == nil || !strings.Contains(err.Error(), "model version 3 newer than supported 2") {
+		t.Errorf("version 3: %v", err)
+	}
+}
