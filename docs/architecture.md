@@ -332,13 +332,15 @@ model without ranges, a set asked of an uncalibrated model;
 `/why` on an older model answers what it can and lists the rest in `notes`.
 `/why` costs a Sweep per feature per row, so a request is limited to
 10000 / features rows; `/predict` with `assess` is the bulk path. The HTTP server
-has no authentication and no per-request deadline: keep it on loopback or a unix
-socket, or behind a proxy. The MCP loop reads one message per line, capped at 256 MiB like the HTTP body.
-A bad line (invalid JSON, a batch, not a request, or over the cap) gets a
-JSON-RPC error and the loop goes on, so it never ends the session or drops the
-model; only a failed read or write ends it. The loop also recovers a panic in a
-tool into an internal-error response so one bad call cannot end the session; the
-fuzz target treats such a response as a failure.
+has no authentication: keep it on loopback or a unix socket, or behind a proxy.
+It gives a client 10 seconds to send its request headers, then no deadline: a
+request that is sent can run as long as it needs (`/train` and `/tune` take
+minutes). The MCP loop reads one message per line, capped at 256 MiB like the
+HTTP body. A bad line (invalid JSON, a batch, not a request, or over the cap)
+gets a JSON-RPC error and the loop goes on, so it never ends the session or
+drops the model; only a failed read or write ends it. The loop also recovers a
+panic in a tool into an internal-error response so one bad call cannot end the
+session; the fuzz target treats such a response as a failure.
 
 ## Parallel histogram building
 

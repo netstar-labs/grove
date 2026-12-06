@@ -28,7 +28,6 @@ import (
 	"maps"
 	"math"
 	"net"
-	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -116,11 +115,11 @@ func serveCmd(args []string) error {
 		}
 		defer ln.Close()
 		fmt.Fprintf(os.Stderr, "grove: serving on unix %s (models: %s)\n", *unixPath, *dir)
-		go func() { errc <- http.Serve(ln, h) }()
+		go func() { errc <- newHTTPServer("", h).Serve(ln) }()
 	}
 	if *httpAddr != "" {
 		fmt.Fprintf(os.Stderr, "grove: serving on http %s (models: %s)\n", *httpAddr, *dir)
-		go func() { errc <- http.ListenAndServe(*httpAddr, guardHost(*httpAddr, h)) }()
+		go func() { errc <- newHTTPServer(*httpAddr, guardHost(*httpAddr, h)).ListenAndServe() }()
 	}
 	return <-errc
 }
