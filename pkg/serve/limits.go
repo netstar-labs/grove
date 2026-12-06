@@ -21,6 +21,15 @@ var (
 	maxTrainRows   = 2_000_000  // rows x classes
 	maxPredictRows = 600_000    // rows x classes
 	maxWhyTreeWork = 10_000_000 // rows x nodes x depth
+	// Run time follows the product, which the limits above do not bound
+	// together: a fit costs about 2 ns per row x feature x tree x depth, and
+	// scoring about 6 ns per row x tree x depth (measured on an arm64 laptop).
+	// These allow about a minute of fitting and about 5 s of scoring. The
+	// largest documented fit, 10446 rows x 11 features x 800 trees x depth 4
+	// (fraud loop), is 1.2% of the limit; the largest HTTP /predict, 1000 rows
+	// x 200 trees x depth 5 (latency), is 0.1%.
+	maxTrainWork   = 30_000_000_000 // rows x features x trees x depth
+	maxPredictWork = 800_000_000    // rows x trees x depth
 )
 
 // mul multiplies two non-negative ints, stopping at MaxInt rather than wrapping.
@@ -40,18 +49,49 @@ func checkTrainSize(req TrainRequest) error {
 		k = max(1, req.Params.NumClass)
 	}
 	rounds := max(0, req.Params.Rounds)
+	if rounds == 0 {
+		rounds = grove.Default(grove.Binary, 0).Rounds // what Fit fills in
+	}
 	if trees := mul(rounds, k); trees > maxTrainTrees {
 		if k > 1 {
 			return badInput("Rounds %d x %d classes = %d trees; at most %d per request", rounds, k, trees, maxTrainTrees)
 		}
 		return badInput("Rounds %d = %d trees; at most %d per request", rounds, trees, maxTrainTrees)
 	}
-	return checkRowSize(len(req.Features), k, maxTrainRows)
+	if err := checkRowSize(len(req.Features), k, maxTrainRows); err != nil {
+		return err
+	}
+	features, depth := 0, req.Params.MaxDepth
+	if len(req.Features) > 0 {
+		features = len(req.Features[0])
+	}
+	if depth <= 0 {
+		depth = grove.Default(grove.Binary, 0).MaxDepth // what Fit fills in
+	}
+	trees := mul(rounds, k)
+	if n := mul(mul(mul(len(req.Features), features), trees), depth); n > maxTrainWork {
+		return badInput("%d rows x %d features x %d trees x depth %d = %d; at most %d per request", len(req.Features), features, trees, depth, n, maxTrainWork)
+	}
+	return nil
 }
 
 // checkPredictSize refuses a /predict of more than maxPredictRows rows x classes.
+// It also refuses more than maxPredictWork rows x trees x depth, which is
+// what a /predict costs.
 func checkPredictSize(m *grove.Model, rows int) error {
-	return checkRowSize(rows, max(1, m.NumClass), maxPredictRows)
+	if err := checkRowSize(rows, max(1, m.NumClass), maxPredictRows); err != nil {
+		return err
+	}
+	trees := 0
+	for _, round := range m.Rounds {
+		trees += len(round)
+	}
+	_, depth := modelShape(m)
+	depth = max(1, depth)
+	if n := mul(mul(rows, trees), depth); n > maxPredictWork {
+		return badInput("%d rows x %d trees x depth %d = %d; at most %d per request", rows, trees, depth, n, maxPredictWork)
+	}
+	return nil
 }
 
 func checkRowSize(rows, k, limit int) error {

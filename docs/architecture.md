@@ -336,7 +336,9 @@ model without ranges, a set asked of an uncalibrated model;
 `/why` costs a Sweep per feature per row, so a request is limited to
 10000 / features rows and rows × nodes × depth to 10000000; `/predict` with
 `assess` is the bulk path. `/train` and `/predict` have size limits too (300000
-trees, 2000000 and 600000 rows × classes). The HTTP server
+trees, 2000000 and 600000 rows × classes), and limits on their cost:
+30000000000 rows × features × trees × depth for `/train`, 800000000
+rows × trees × depth for `/predict`. The HTTP server
 has no authentication: keep it on loopback or a unix socket, or behind a proxy.
 It gives a client 10 seconds to send its request headers, then no deadline: a
 request that is sent can run as long as it needs (`/train` and `/tune` take

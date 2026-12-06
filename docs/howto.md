@@ -287,8 +287,10 @@ take seconds a row; set `max_eval` lower to bound a request
 10000 / features rows, and at most 10000000 rows × nodes × depth (the model's
 total tree nodes and its deepest tree). For many rows, use `/predict` with
 `assess`. `/train` takes at most 300000 trees (`Rounds` × classes) and 2000000
-rows × classes, and `/predict` at most 600000 rows × classes; a request over a
-limit is a 400 that names it.
+rows × classes, and `/predict` at most 600000 rows × classes. Cost is limited
+too: `/train` at 30000000000 rows × features × trees × depth (about a minute),
+`/predict` at 800000000 rows × trees × depth (about five seconds). A request
+over a limit is a 400 that names it.
 
 Endpoints: `POST /train`, `POST /predict`, `POST /why`, `POST /sweep`,
 `POST /counterfactual`, `POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /save?name=`,

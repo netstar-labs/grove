@@ -257,6 +257,10 @@ func TestWorkLimitsHeadroom(t *testing.T) {
 		{"train rows x classes", maxTrainRows, 6160 * 3},
 		{"predict rows x classes", maxPredictRows, 5187},
 		{"why rows x nodes x depth", maxWhyTreeWork, 2 * 9706 * 4},
+		// the largest documented HTTP requests (latency README): a /train of
+		// 3000 rows x 5 features x 200 trees at depth 5, a /predict of 1000 rows
+		{"train rows x features x trees x depth", maxTrainWork, 3000 * 5 * 200 * 5},
+		{"predict rows x trees x depth", maxPredictWork, 1000 * 200 * 5},
 	} {
 		if c.limit < 100*c.using {
 			t.Errorf("%s: limit %d is under 100 x the documented %d", c.name, c.limit, c.using)
@@ -305,5 +309,40 @@ func TestPredictBinaryClassIsRaw(t *testing.T) {
 	}
 	if c := m.PredictClass([]float64{0}); c != 0 {
 		t.Errorf("PredictClass = %d, want 0", c)
+	}
+}
+
+// Cost follows the product of the request's sizes, so /train caps rows x
+// features x trees x depth and /predict rows x trees x depth: a small body
+// cannot ask for a long fit, and a big model cannot make a /predict of allowed
+// rows run long. At the limit a request still runs.
+func TestRowsTimesTreesLimits(t *testing.T) {
+	lower(t, &maxTrainWork, 300)   // 25 rows x 3 features x 4 trees x depth 1
+	lower(t, &maxPredictWork, 100) // 25 rows x 4 trees x depth 1
+	X, y := trainData(40)
+	bin := make([]float64, len(y))
+	for i, v := range y {
+		if v > 0 {
+			bin[i] = 1
+		}
+	}
+	h := New(t.TempDir()).Handler()
+	train := func(n, rounds int) (int, string) {
+		w, out := hreq(t, h, "POST", "/train", TrainRequest{Params: grove.Params{Rounds: rounds, MaxDepth: 1}, Features: X[:n], Labels: bin[:n]})
+		msg, _ := out["error"].(string)
+		return w.Code, msg
+	}
+	if code, msg := train(25, 4); code != 200 {
+		t.Fatalf("train at the limit: %d %s, want 200", code, msg)
+	}
+	if code, msg := train(26, 4); code != 400 || !strings.Contains(msg, "26 rows x 3 features x 4 trees x depth 1 = 312; at most 300") {
+		t.Errorf("train over the limit: %d %q, want 400 naming the product", code, msg)
+	}
+	if w, out := hreq(t, h, "POST", "/predict", PredictRequest{Features: X[:25]}); w.Code != 200 {
+		t.Errorf("predict at the limit: %d %v, want 200", w.Code, out)
+	}
+	w, out := hreq(t, h, "POST", "/predict", PredictRequest{Features: X[:26]})
+	if msg, _ := out["error"].(string); w.Code != 400 || !strings.Contains(msg, "26 rows x 4 trees x depth 1 = 104; at most 100") {
+		t.Errorf("predict over the limit: %d %v, want 400 naming the product", w.Code, out)
 	}
 }
