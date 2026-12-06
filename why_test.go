@@ -578,6 +578,14 @@ func TestTuneCutBruteForce(t *testing.T) {
 			y[i] = rng.Intn(2)
 			raw[i] = math.Round((rng.NormFloat64()+float64(y[i]))*4) / 4 // coarse, so ties are common
 		}
+		if ones := slices.Max(y) + slices.Min(y); ones == 0 || ones == 2 { // one class: nothing to tune
+			for _, mt := range metrics {
+				if _, err := TuneCut(raw, y, mt); err == nil {
+					t.Fatalf("trial %d %s: labels %v are one class, want an error", trial, mt.Kind, y)
+				}
+			}
+			continue
+		}
 		cands := slices.Clone(raw)
 		slices.Sort(cands)
 		cands = slices.Compact(cands)
@@ -802,5 +810,25 @@ func TestFitRejectsNonFinite(t *testing.T) {
 	}
 	if _, err := Fit(X, []float64{1, 2, 3, 4, 5, 6, 7, 8}, p); err != nil {
 		t.Errorf("ordinary labels: %v", err)
+	}
+}
+
+// With every label one class there is no cut to tune: every metric would pick
+// an extreme one (everything positive, or nothing) and look like an answer.
+func TestTuneCutRefusesOneClass(t *testing.T) {
+	raw := []float64{-2, -1, 0, 1, 2}
+	for _, y := range [][]int{{0, 0, 0, 0, 0}, {1, 1, 1, 1, 1}} {
+		for _, mt := range []Metric{
+			{Kind: "f1"}, {Kind: "accuracy"}, {Kind: "youden"},
+			{Kind: "cost", FPCost: 1, FNCost: 2}, {Kind: "precision", MinPrecision: 0.9},
+		} {
+			_, err := TuneCut(raw, y, mt)
+			if err == nil || !strings.Contains(err.Error(), "labels are all one class") {
+				t.Errorf("%s on labels %v: error %v", mt.Kind, y, err)
+			}
+		}
+	}
+	if _, err := TuneCut(raw, []int{0, 0, 0, 0, 1}, Metric{Kind: "f1"}); err != nil {
+		t.Errorf("one positive among five: %v", err)
 	}
 }

@@ -254,7 +254,9 @@ ties it takes the highest cut, which predicts the fewest positives.
 Metrics: `f1`, `youden` (recall minus false-positive rate), `accuracy`, `cost`
 (minimize `FPCost*FP + FNCost*FN`) and `precision` (maximize recall with
 precision at or above a floor, the usual choice for publishing). Costs so large
-that the total overflows are refused.
+that the total overflows are refused. If every label is 0, or every label is 1,
+there is no cut to tune: `TuneCut` returns an error, `tune` prints it and
+`/tune` answers 400.
 
 `Calibration(prob, y, bins)` compares the mean predicted probability with the
 observed rate in each probability band, and returns the Brier score. A boosted

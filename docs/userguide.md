@@ -193,7 +193,8 @@ grove coverage -model model.json -in test.csv -target type
 grove version
 ```
 
-`eval`, `tune` and `calibrate` print an in-sample warning when the rows they
+`tune` (and `/tune`, and `TuneCut`) refuses labels that are all one class: there
+is no cut to tune. `eval`, `tune` and `calibrate` print an in-sample warning when the rows they
 score are, or partly are, the training rows; `coverage` also warns when its
 rows are the calibration rows. `eval`, `tune`, `calibrate` and `coverage`
 refuse a label that is not one of the model's classes, and name the line. `predict -assess` adds a `status` column, and

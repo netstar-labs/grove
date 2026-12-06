@@ -101,7 +101,9 @@ type CutResult struct {
 // and a row is predicted positive when raw >= the cut's margin. The search is
 // exact: it tries every interval between adjacent distinct scores, which are
 // the only places the counts change. Among equally good intervals it returns
-// the one with the highest margin, which predicts the fewest positives.
+// the one with the highest margin, which predicts the fewest positives. It
+// returns an error when every label is 0 or every label is 1, for any metric:
+// the counts then give no cut worth choosing.
 func TuneCut(raw []float64, y []int, metric Metric) (CutResult, error) {
 	if len(raw) != len(y) || len(raw) == 0 {
 		return CutResult{}, errors.New("grove: TuneCut needs equal, non-empty raw and y")
@@ -123,6 +125,9 @@ func TuneCut(raw []float64, y []int, metric Metric) (CutResult, error) {
 		default:
 			return CutResult{}, fmt.Errorf("grove: label %d at row %d is not 0 or 1", y[i], i)
 		}
+	}
+	if pos == 0 || pos == len(raw) {
+		return CutResult{}, errors.New("grove: labels are all one class: there is no cut to tune")
 	}
 	sort.SliceStable(idx, func(a, b int) bool { return raw[idx[a]] > raw[idx[b]] })
 
