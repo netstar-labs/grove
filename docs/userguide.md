@@ -171,7 +171,7 @@ grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -mar
 # viz — one row as a single HTML page: a waterfall of what moved its score and the
 # exact sweep of the features that moved it most. -o is required (- for stdout)
 grove viz -model model.json -in rows.csv [-row N | -source S] -o row.html \
-    [-feature a,b | -sweeps 3] [-top 10] [-class name] [-cut 0.5 | -margin m]
+    [-feature a,b | -sweeps 3] [-top 10] [-splits 6] [-tree N] [-class name] [-cut 0.5 | -margin m]
 
 # counterfactual — the cheapest changes to one or two features that change a
 # row's class, inside the training range; rules say what may change and how
@@ -219,14 +219,40 @@ writes no file if anything fails. The page has:
   probability of the class the model predicts at each value and colours each
   stretch by that class.
 
+- **Where the model cuts**: for the `-splits` features with the most split gain
+  (default 6, 0 for none), a panel with a stem at each value the model splits on,
+  as tall as the gain those splits earned, and a line at this row's value. It
+  shows which side of the model's cuts the row falls on, and whether it sits in a
+  region the model barely cuts. Nearby thresholds share a stem (at most 120 per
+  panel); the stems of a panel sum to the feature's entry in `Importance()`.
+  Heights scale within a panel, and the percentage in each title, the feature's
+  share of all gain, compares features. A feature the model never split on has no
+  panel.
+- **Tree N of R: the path this row took**: one tree drawn as the row's route
+  through it. Each box is a test the row passed, with the row's value against the
+  threshold and the way it went (a missing value says it took the learned
+  default); beside it, the branch it did not take, as a leaf or as a subtree's
+  size and leaf range. The route ends at a leaf, which is what that tree adds to
+  the row's raw score. By default it is the tree whose leaf moved the score most;
+  `-tree N` picks round N (1-based) and `-tree -1` leaves the chart out. On a
+  multiclass model it is a tree of the class being explained. Only the path is
+  drawn, so the chart is the same size for a tree of any depth.
+
 Under each chart a **Table view** holds the same numbers as text, with every
 contribution and every regime, which is also the text alternative to the picture.
 The page honours light and dark mode. It has no script and no external file, and
 it carries a Content-Security-Policy that forbids both: a feature name comes from
 your CSV header and is escaped wherever it is drawn.
 
-The charts are drawn by `pkg/viz` (`viz.Waterfall`, `viz.Sweep`, `viz.Page`),
-which a program can call with an `Explanation` and a `SweepResult` of its own.
+The charts are drawn by `pkg/viz` (`viz.Waterfall`, `viz.Sweep`, `viz.SplitMap`,
+`viz.TreePath`, `viz.Page`), which a program can call with an `Explanation`, a
+`SweepResult`, a model, or the nodes of one tree of its own. The trees reach
+`pkg/viz` through two library methods that any program can use to audit a model:
+`Model.TreeNodes(round, class)` returns a copy of one tree as `[]grove.Node`
+(feature, threshold, children, leaf value, gain, cover, default direction), and
+`Model.TreePath(round, class, x)` returns the node indices a row passes through,
+routed exactly as `Predict` routes it. A row's raw score is `Base` plus the leaf
+value it reaches in every tree.
 `Waterfall` refuses an explanation whose bias and contributions do not add up to
 its score, because a chart whose bars do not chain to the total would be a wrong
 picture.
@@ -235,7 +261,9 @@ Limits: the horizontal axis of a sweep is linear, so a feature that spans
 several orders of magnitude, with the interesting threshold near zero, draws
 that threshold as a sliver; read the table. The page grows with the
 number of regimes, about 0.5 KB each: measured on the 100-tree `loan` example,
-a page with three sweeps is 46 KB.
+a page with three sweeps is 46 KB. The split map's bins are thresholds merged by
+position, so its stems sum to the right gain but one stem can stand for several
+nearby thresholds; the tooltip says how many and where.
 
 `eval`, `tune` and `calibrate` print an in-sample warning when the rows they
 score are, or partly are, the training rows; `coverage` also warns when its

@@ -64,7 +64,7 @@ grove predict -model model.json -in data.csv
 grove eval    -model model.json -in data.csv -target type
 grove why     -model model.json -in rows.csv -row 3      # why this verdict, and what flips it
 grove sweep   -model model.json -in rows.csv -row 3 -feature x
-grove viz     -model model.json -in rows.csv -row 3 -o row3.html   # the why and the sweeps, drawn
+grove viz     -model model.json -in rows.csv -row 3 -o row3.html   # the why, the sweeps, the model's cuts and a tree path, drawn
 grove counterfactual -model model.json -in rows.csv -row 3 -fixed age   # cheapest changes that flip it
 grove tune    -model model.json -in heldout.csv -target type
 grove info    -model model.json                          # hash, provenance, training ranges
@@ -90,7 +90,8 @@ grove coverage  -model model.json -in test.csv -target type
 | [`app/grove/`](app/grove) | CLI: `train`/`predict`/`eval`/`info`/`why`/`sweep`/`viz`/`counterfactual`/`tune`/`calibrate`/`coverage`/`serve`/`mcp` |
 | [`pkg/serve/`](pkg/serve) | HTTP + unix-socket connector: train/predict/why/sweep/counterfactual/tune/calibrate/coverage/save/load/model |
 | [`pkg/mcp/`](pkg/mcp) | MCP stdio connector (same core) for AI agents |
-| [`pkg/viz/`](pkg/viz) | `Waterfall` and `Sweep` charts as self-contained HTML/SVG, for `grove viz` ([userguide](docs/userguide.md#viz)) |
+| [`trees.go`](trees.go) | `TreeNodes` and `TreePath`: a read-only view of the trees, and a row's route through one |
+| [`pkg/viz/`](pkg/viz) | `Waterfall`, `Sweep`, `SplitMap` and `TreePath` charts as self-contained HTML/SVG, for `grove viz` ([userguide](docs/userguide.md#viz)) |
 | [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip) and [six example datasets](example/data/README.md) walked through end to end |
 | [`build/grove`](build/grove) | cross-compile + package the CLI |
 

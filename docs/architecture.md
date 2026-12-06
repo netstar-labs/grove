@@ -284,8 +284,9 @@ A set costs one `Predict`, so it is as cheap as a prediction.
 
 ## Charts (`pkg/viz`)
 
-`pkg/viz` draws two of the explanation outputs and nothing else: an `Explanation`
-as a waterfall and a `SweepResult` as a step chart. It reads only exported types
+`pkg/viz` draws four charts: an `Explanation` as a waterfall, a `SweepResult` as a
+step chart, a model's splits as a per-feature split map, and one row's route
+through one tree. It reads only exported types
 and recomputes nothing, so a chart cannot disagree with `why` or `sweep`, which
 call the same library functions; `grove viz` is a thin caller. `Waterfall`
 rechecks the identity the library promises (bias plus contributions equals the
@@ -300,10 +301,21 @@ polarities are the palette's blue and red, and a multiclass sweep uses its
 categorical slots in class order, so a class keeps its colour. A class past the
 eighth is drawn neutral, never a generated hue.
 
+The trees reach `pkg/viz` through `Model.TreeNodes` and `Model.TreePath`
+(`trees.go`): a copy of a tree's nodes and the indices a row passes through. The
+path is routed by separate code from `predict`, which stays untouched because it
+is the scoring hot path; a test pins them together on every tree of binary,
+multiclass and regression models, with missing values and with rows exactly on
+every threshold, where `<=` and `<` disagree. The tree chart draws only the
+row's path with the branch not taken summarised beside each step, so it stays
+the same size for any tree, and it refuses nodes that loop or point outside
+the tree. The split map's stems sum to `Importance()`, which a test checks.
+
 The tests check the drawing against the data it came from, not just that it
 renders: each bar's start is the previous bar's end, pixel position is linear in
 the value, a sweep's marker sits inside the regime that holds the row's value,
-and the SVG parses as XML.
+a split map's stems sum to the feature's importance, the leaves of a row's paths
+sum to its raw score, and the SVG parses as XML.
 
 ## Connectors (`pkg/serve`, `pkg/mcp`)
 
