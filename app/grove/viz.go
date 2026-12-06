@@ -19,12 +19,13 @@ import (
 // viz draws one row as a single HTML page: a waterfall of what moved its score
 // and, for the features that moved it most (or the ones named), the model's
 // exact output along that feature. The numbers come from the same calls why
-// and sweep make; viz only draws them. With no -in and no row it draws the
-// model itself instead (vizModel).
+// and sweep make; viz only draws them. With no row it draws the model itself
+// instead (vizModel), and with -in as well, how far each feature moved those
+// rows.
 func vizCmd(args []string) error {
 	fs := flagset("viz")
 	modelPath := fs.String("model", "model.json", "model path")
-	in := fs.String("in", "", "input CSV with header (required); an empty cell is a missing value")
+	in := fs.String("in", "", "input CSV with header; an empty cell is a missing value (with -row or -source: the row to draw; alone: the rows the model page averages Shapley values over)")
 	row := fs.Int("row", 0, "data row to draw (1 = first row after the header)")
 	source := fs.String("source", "", "draw the row whose source column equals this")
 	out := fs.String("o", "", "file to write the HTML page to, or - for stdout (required)")
@@ -33,7 +34,8 @@ func vizCmd(args []string) error {
 	top := fs.Int("top", 10, "bars before the rest fold into one (the waterfall, or the importance chart of a model page)")
 	splits := fs.Int("splits", 6, "split-map panels: the features with the most split gain, this row marked if there is one (0 for none)")
 	treeN := fs.Int("tree", 0, "draw this round's tree (1-based) as the row's path through it; 0 the tree that moved this score most, -1 none")
-	class := fs.String("class", "", "multiclass: the class whose score to explain, by name or index (default: the predicted class)")
+	class := fs.String("class", "", "multiclass: the class whose score to explain, by name or index (default: the predicted class; on a model page, every class)")
+	nrows := fs.Int("rows", 2000, "model page with -in: explain at most this many rows, evenly spaced (0 for all)")
 	tables := fs.Bool("tables", false, "write every table view open, so the page prints or saves as a PDF with its numbers")
 	cut := fs.Float64("cut", 0, "binary decision cut on P(class 1) (default 0.5)")
 	marginF := fs.String("margin", "", "binary decision cut as a log-odds margin, exact (overrides -cut; tune prints it)")
@@ -41,21 +43,24 @@ func vizCmd(args []string) error {
 	if *out == "" {
 		return fmt.Errorf("viz needs -o: a file to write, or - for stdout")
 	}
-	if *sweeps < 0 || *top < 1 || *splits < 0 || *treeN < -1 {
-		return fmt.Errorf("-sweeps and -splits must be 0 or more, -top 1 or more, and -tree -1 or more")
+	if *sweeps < 0 || *top < 1 || *splits < 0 || *treeN < -1 || *nrows < 0 {
+		return fmt.Errorf("-sweeps, -splits and -rows must be 0 or more, -top 1 or more, and -tree -1 or more")
 	}
-	if *in == "" && *row == 0 && *source == "" {
+	if *row == 0 && *source == "" {
 		var rowOnly []string
 		fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "feature", "sweeps", "tree", "class", "cut", "margin":
+			case "feature", "sweeps", "tree", "cut", "margin":
 				rowOnly = append(rowOnly, "-"+f.Name)
 			}
 		})
 		if len(rowOnly) > 0 {
-			return fmt.Errorf("%s describe one row: give -in and -row, or drop them to draw the model", strings.Join(rowOnly, ", "))
+			return fmt.Errorf("%s apply to one row: give -row or -source, or leave them out to draw the model", strings.Join(rowOnly, ", "))
 		}
-		return vizModel(*modelPath, *out, *top, *splits, *tables)
+		if *class != "" && *in == "" {
+			return fmt.Errorf("-class on a model page picks which class's Shapley chart to draw, and that needs -in")
+		}
+		return vizModel(vizModelArgs{model: *modelPath, in: *in, out: *out, class: *class, top: *top, splits: *splits, rows: *nrows, tables: *tables})
 	}
 	m, header, rows, cols, err := whyInput(*modelPath, *in)
 	if err != nil {
@@ -183,15 +188,62 @@ func writePage(doc viz.Doc, out, label string) error {
 	return nil
 }
 
-// vizModel draws the model on its own, from the model file alone: what it says
-// about itself, how much each feature earned, where it cuts, and what ranges it
-// trained on. Importance here is split gain: what the model used, not what
-// moved any one row (that needs a row, and is the other page).
-func vizModel(modelPath, out string, top, splits int, tables bool) error {
-	m, err := loadModel(modelPath)
-	if err != nil {
-		return err
+type vizModelArgs struct {
+	model, in, out, class string
+	top, splits, rows     int
+	tables                bool
+}
+
+// vizModel draws the model on its own: what it says about itself, how much each
+// feature earned in split gain, where it cuts, and what ranges it trained on.
+// Given rows (-in) it adds how far each feature moved their scores, as the mean
+// absolute Shapley value, which the gain chart cannot say: gain is what the
+// model used, this is what it did to these rows.
+func vizModel(a vizModelArgs) error {
+	var (
+		m    *grove.Model
+		x    [][]float64
+		nall int
+		err  error
+	)
+	if a.in == "" {
+		if m, err = loadModel(a.model); err != nil {
+			return err
+		}
+	} else {
+		var header []string
+		var rows [][]string
+		var cols []int
+		if m, header, rows, cols, err = whyInput(a.model, a.in); err != nil {
+			return err
+		}
+		if nall = len(rows); nall == 0 {
+			return fmt.Errorf("-in has no data rows")
+		}
+		for _, i := range sampleRows(nall, a.rows) {
+			xi, err := featuresMissing(header, rows[i], cols)
+			if err != nil {
+				return fmt.Errorf("row %d: %w", i+1, err)
+			}
+			x = append(x, xi)
+		}
 	}
+	var classes []int // the classes to draw a Shapley chart for
+	if x != nil {
+		switch {
+		case a.class != "":
+			c, err := classIndex(m, a.class)
+			if err != nil {
+				return err
+			}
+			classes = []int{c}
+		default:
+			for c := 0; c < m.NumClass; c++ {
+				classes = append(classes, c)
+			}
+		}
+	}
+	top, splits, out, tables := a.top, a.splits, a.out, a.tables
 	sum, err := m.Sum()
 	if err != nil {
 		return err
@@ -216,6 +268,29 @@ func vizModel(modelPath, out string, top, splits int, tables bool) error {
 				Body:    imp,
 			},
 		},
+	}
+	for _, c := range classes {
+		scale := "value"
+		switch {
+		case m.Objective == grove.Multiclass:
+			scale = "raw score of " + className(m, c)
+		case m.NumClass == 1 && m.Objective != grove.Regression:
+			scale = "log-odds of " + className(m, 1)
+		}
+		body, err := viz.ShapImportance(m, x, viz.ShapOptions{Class: c, Scale: scale, Top: top, Label: label, Of: nall})
+		if err != nil {
+			return fmt.Errorf("shapley importance: %w", err)
+		}
+		heading := "What moved the scores"
+		if m.NumClass > 1 {
+			heading += ": " + className(m, c)
+		}
+		doc.Sections = append(doc.Sections, viz.Section{
+			Heading: heading,
+			Note: "How far each feature moved a row's score (the " + scale + ") on average, in either direction: the mean absolute Shapley value, the figure why prints for one row. " +
+				"It describes these rows, not the model alone, so a feature the model uses a lot can have a small bar if the rows barely differ on it. The table's last column gives each feature's share of split gain, to compare with what the model used.",
+			Body: body,
+		})
 	}
 	if splits > 0 {
 		sm, err := viz.SplitMap(m, nil, viz.SplitMapOptions{Top: splits, Label: label})
@@ -340,6 +415,24 @@ func classIndex(m *grove.Model, s string) (int, error) {
 		return i, nil
 	}
 	return 0, fmt.Errorf("-class %q: want one of %s, or an index 0..%d", s, strings.Join(m.Classes, ", "), m.NumClass-1)
+}
+
+// sampleRows picks at most max of n row indices (0 for no limit), evenly
+// spaced and always including the first row, so the same file gives the same
+// page and a sorted file is not read from one end only.
+func sampleRows(n, max int) []int {
+	if max == 0 || n <= max {
+		out := make([]int, n)
+		for i := range out {
+			out[i] = i
+		}
+		return out
+	}
+	out := make([]int, max)
+	for i := range out {
+		out[i] = i * n / max
+	}
+	return out
 }
 
 func plural(n int, one, many string) string {
