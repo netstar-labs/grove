@@ -116,6 +116,9 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	if err := checkNames(req); err != nil {
 		return TrainResponse{}, err
 	}
+	if err := checkTrainSize(req); err != nil {
+		return TrainResponse{}, err
+	}
 	m, err := grove.FitWith(req.Features, req.Labels, grove.Options{Params: req.Params, Groups: req.Groups, Weights: req.Weights, Monotone: req.Monotone})
 	if err != nil {
 		return TrainResponse{}, err
@@ -183,6 +186,9 @@ func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
 	m := s.current()
 	if m == nil {
 		return PredictResponse{}, errNoModel
+	}
+	if err := checkPredictSize(m, len(req.Features)); err != nil {
+		return PredictResponse{}, err
 	}
 	var resp PredictResponse
 	if req.Assess {

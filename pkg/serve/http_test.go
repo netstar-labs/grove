@@ -3,8 +3,12 @@ package serve
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/netstar-labs/grove"
@@ -84,5 +88,186 @@ func TestBodyTooLarge(t *testing.T) {
 	}
 	if w := sendHdr(t, h, "POST", "/predict", "", nil, `{"features":[[1,2],`); w.Code != http.StatusBadRequest {
 		t.Errorf("truncated JSON: %d %s, want 400", w.Code, w.Body)
+	}
+}
+
+// shape is a model's total node count and its deepest tree (edges from the
+// root), counted here by walking the trees, apart from the server's own count.
+func shape(m *grove.Model) (nodes, depth int) {
+	for _, round := range m.Rounds {
+		for _, t := range round {
+			nodes += len(t.Nodes)
+			var walk func(i, d int)
+			walk = func(i, d int) {
+				depth = max(depth, d)
+				if n := t.Nodes[i]; !n.Leaf {
+					walk(n.Left, d+1)
+					walk(n.Right, d+1)
+				}
+			}
+			walk(0, 0)
+		}
+	}
+	return
+}
+
+// lower sets a limit to v for the test.
+func lower(t *testing.T, p *int, v int) {
+	t.Helper()
+	old := *p
+	*p = v
+	t.Cleanup(func() { *p = old })
+}
+
+// A /train past the tree or row limit is refused before any fit, with a 400
+// that names the limit and the value; one at the limit trains.
+func TestTrainWorkLimits(t *testing.T) {
+	lower(t, &maxTrainTrees, 12)
+	lower(t, &maxTrainRows, 100)
+	h := New(t.TempDir()).Handler()
+	X, y := trainData(33) // 99 row-classes, one under the limit
+	bin := make([]float64, len(y))
+	for i, v := range y {
+		if v > 0 {
+			bin[i] = 1
+		}
+	}
+	multi := func(rounds int) grove.Params {
+		return grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: rounds}
+	}
+	for _, c := range []struct {
+		name string
+		req  TrainRequest
+		want string // "" when it should train
+	}{
+		{"multiclass at the tree limit", TrainRequest{Params: multi(4), Features: X, Labels: y}, ""},
+		{"multiclass over the tree limit", TrainRequest{Params: multi(5), Features: X, Labels: y}, "Rounds 5 x 3 classes = 15 trees; at most 12"},
+		{"binary at the tree limit", TrainRequest{Params: grove.Params{Rounds: 12}, Features: X, Labels: bin}, ""},
+		{"binary over the tree limit", TrainRequest{Params: grove.Params{Rounds: 13}, Features: X, Labels: bin}, "Rounds 13 = 13 trees; at most 12"},
+		{"binary ignores NumClass", TrainRequest{Params: grove.Params{Rounds: 12, NumClass: 1000}, Features: X, Labels: bin}, ""},
+		{"huge rounds do not overflow", TrainRequest{Params: grove.Params{Rounds: math.MaxInt}, Features: X, Labels: bin}, "trees; at most 12"},
+		{"huge classes do not overflow", TrainRequest{Params: grove.Params{Objective: grove.Multiclass, NumClass: math.MaxInt, Rounds: 2}, Features: X, Labels: y}, "trees; at most 12"},
+		{"multiclass rows under the row limit", TrainRequest{Params: multi(1), Features: X, Labels: y}, ""},
+		{"multiclass rows over the row limit", TrainRequest{Params: multi(1), Features: append(X[:33:33], X[0]), Labels: append(y[:33:33], y[0])}, "34 rows x 3 classes = 102; at most 100"},
+	} {
+		w, out := hreq(t, h, "POST", "/train", c.req)
+		if c.want == "" {
+			if w.Code != http.StatusOK {
+				t.Errorf("%s: %d %s, want 200", c.name, w.Code, w.Body)
+			}
+			continue
+		}
+		if msg, _ := out["error"].(string); w.Code != http.StatusBadRequest || !strings.Contains(msg, c.want) {
+			t.Errorf("%s: %d %s, want 400 containing %q", c.name, w.Code, w.Body, c.want)
+		}
+	}
+	// a refused request changes nothing
+	_, before := getModel(t, h)
+	hreq(t, h, "POST", "/train", TrainRequest{Params: multi(5), Features: X, Labels: y})
+	if _, after := getModel(t, h); after.Hash != before.Hash {
+		t.Error("a refused /train replaced the current model")
+	}
+}
+
+func TestPredictWorkLimit(t *testing.T) {
+	lower(t, &maxPredictRows, 12)
+	X, y := trainData(200)
+	bin := make([]float64, len(y))
+	for i, v := range y {
+		if v > 0 {
+			bin[i] = 1
+		}
+	}
+	rows := func(n int) PredictRequest { return PredictRequest{Features: X[:n]} }
+	for _, c := range []struct {
+		name   string
+		params grove.Params
+		labels []float64
+		n      int
+		want   string
+	}{
+		{"binary at the limit", grove.Params{Rounds: 3}, bin, 12, ""},
+		{"binary over the limit", grove.Params{Rounds: 3}, bin, 13, "13 rows; at most 12"},
+		{"multiclass at the limit", grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 3}, y, 4, ""},
+		{"multiclass over the limit", grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 3}, y, 5, "5 rows x 3 classes = 15; at most 12"},
+		{"regression over the limit", grove.Params{Objective: grove.Regression, Rounds: 3}, y, 13, "13 rows; at most 12"},
+	} {
+		h := New(t.TempDir()).Handler()
+		if w, _ := hreq(t, h, "POST", "/train", TrainRequest{Params: c.params, Features: X, Labels: c.labels}); w.Code != 200 {
+			t.Fatalf("%s: train: %d %s", c.name, w.Code, w.Body)
+		}
+		w, out := hreq(t, h, "POST", "/predict", rows(c.n))
+		if c.want == "" {
+			if w.Code != http.StatusOK {
+				t.Errorf("%s: %d %s, want 200", c.name, w.Code, w.Body)
+			}
+			continue
+		}
+		if msg, _ := out["error"].(string); w.Code != http.StatusBadRequest || !strings.Contains(msg, c.want) {
+			t.Errorf("%s: %d %s, want 400 containing %q", c.name, w.Code, w.Body, c.want)
+		}
+	}
+}
+
+// /why is limited by rows x nodes x depth beside the older rows x features.
+func TestWhyWorkLimit(t *testing.T) {
+	dir := t.TempDir()
+	X, y := trainData(300)
+	s := New(dir)
+	h := s.Handler()
+	if w, _ := hreq(t, h, "POST", "/train", TrainRequest{Params: grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 8, MaxDepth: 3}, Features: X, Labels: y, Save: "m"}); w.Code != 200 {
+		t.Fatalf("train: %d %s", w.Code, w.Body)
+	}
+	m, err := grove.LoadFile(filepath.Join(dir, "m.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, depth := shape(m)
+	per := nodes * depth
+	lower(t, &maxWhyTreeWork, 5*per) // five rows
+	if w, out := hreq(t, h, "POST", "/why", WhyRequest{Features: X[:5]}); w.Code != 200 {
+		t.Errorf("at the limit: %d %v, want 200", w.Code, out)
+	}
+	w, out := hreq(t, h, "POST", "/why", WhyRequest{Features: X[:6]})
+	want := fmt.Sprintf("6 rows x %d nodes x depth %d = %d; at most %d", nodes, depth, 6*per, 5*per)
+	if msg, _ := out["error"].(string); w.Code != http.StatusBadRequest || !strings.Contains(msg, want) {
+		t.Errorf("over the limit: %d %v, want 400 containing %q", w.Code, out, want)
+	}
+	// the rows x features limit still holds when the model limit does not
+	lower(t, &maxWhyTreeWork, math.MaxInt)
+	tooMany := make([][]float64, 10000/3+1)
+	for i := range tooMany {
+		tooMany[i] = X[0]
+	}
+	if w, out := hreq(t, h, "POST", "/why", WhyRequest{Features: tooMany}); w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out), "at most 3333 per request") {
+		t.Errorf("rows x features: %d %v", w.Code, out)
+	}
+}
+
+// The limits stay at least 100 times the largest use in the docs (see limits.go
+// for where each figure comes from), and the documented requests pass them.
+func TestWorkLimitsHeadroom(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		limit, using int
+	}{
+		{"train trees", maxTrainTrees, 3000},
+		{"train rows x classes", maxTrainRows, 6160 * 3},
+		{"predict rows x classes", maxPredictRows, 5187},
+		{"why rows x nodes x depth", maxWhyTreeWork, 2 * 9706 * 4},
+	} {
+		if c.limit < 100*c.using {
+			t.Errorf("%s: limit %d is under 100 x the documented %d", c.name, c.limit, c.using)
+		}
+	}
+	// the docs' own requests, at the real limits: the howto /train body, and
+	// /why on a model near the largest example
+	X, y := trainData(300)
+	h := New(t.TempDir()).Handler()
+	if w, out := hreq(t, h, "POST", "/train", TrainRequest{Params: grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 120, MaxDepth: 4}, Features: X, Labels: y, Classes: []string{"low", "mid", "high"}, Save: "demo"}); w.Code != 200 {
+		t.Fatalf("howto /train: %d %v", w.Code, out)
+	}
+	if w, out := hreq(t, h, "POST", "/why", WhyRequest{Features: X[:2]}); w.Code != 200 {
+		t.Errorf("/why on 2 rows: %d %v", w.Code, out)
 	}
 }
