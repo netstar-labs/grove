@@ -329,6 +329,7 @@ open row1.html                       # macOS; any browser opens it
 # 3. tune it: pick the sweeps, fewer panels, a different tree, a different class
 grove viz -model model.json -in review.csv -source fastflux -o row1.html \
     -feature domain_age_days,ip_count -splits 3 -tree 5
+grove viz -model model.json -in review.csv -row 1 -tables -o row1.html   # tables open: print it or save a PDF
 grove viz -model m.json -in rows.csv -row 2 -class bearing_wear -o row2.html   # multiclass: whose score to explain
 ```
 
