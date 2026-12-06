@@ -309,6 +309,9 @@ request types. The wire types carry what JSON cannot:
   `[]float64` would read it as 0, silently. A body without `null` decodes on the
   fast path.
 - `Labels` refuse a `null`: a label cannot be missing.
+- `Weights`, `Groups` and `Constraints` refuse a `null` element too: every row
+  needs a weight and a group, and every feature a constraint. A `null` for the
+  whole array means it was not given.
 - `Num` writes NaN as `null` and ±Inf as `"+Inf"` / `"-Inf"`, for missing values
   and the open ends of regimes and cut intervals.
 
