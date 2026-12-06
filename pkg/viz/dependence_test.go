@@ -411,3 +411,22 @@ func a1(t *testing.T, s string) float64 {
 	}
 	return v
 }
+
+// A panel costs a fixed 8.3 KB (grid, deciles, hover columns, legend) and about
+// 0.1 to 0.2 KB per regime (path and table row). The docs quote these, so a
+// change that makes a panel much bigger must fail here and be a decision, not
+// a surprise on the page. Measured on the fixture: 8.3 KB at 1 regime, 8.9 KB at 6.
+func TestDependenceSize(t *testing.T) {
+	m, X := splitModel(t)
+	const fixed, perRegime = 9000, 150
+	for _, pd := range dependences(t, m, X) {
+		out, err := Dependence([]*grove.PartialDependence{pd}, DependenceOptions{Score: "P(yes)", Unit: true, Ranges: m.Ranges, X: X})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if budget := fixed + perRegime*len(pd.Regimes); len(out) > budget {
+			t.Errorf("%s: a panel of %d regimes is %d bytes, over the %d the guide promises (%d + %d per regime)",
+				pd.Name, len(pd.Regimes), len(out), budget, fixed, perRegime)
+		}
+	}
+}
