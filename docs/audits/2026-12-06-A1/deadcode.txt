@@ -1,0 +1,8 @@
+# deadcode on audit/2026-12-06-w1 tip, GOWORK=off
+$ deadcode -test ./...
+(no output)
+$ deadcode ./...
+boost.go:65:6: unreachable func: FitGrouped
+# FitGrouped: documented public API (README, userguide, howto), called only from tests: keep (A1-67).
+# Note: deadcode treats exported methods of types that reach encoding/json as live, so an empty -test run
+# does not prove there are no unused exported methods (PredictChecked has no in-repo caller; it is documented API).
