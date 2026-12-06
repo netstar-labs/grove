@@ -1,12 +1,25 @@
-// Package viz draws grove's per-row explanations as self-contained HTML and SVG.
+// Package viz draws grove's explanations and models as self-contained HTML and
+// SVG.
 //
-// Two charts are drawn, each from the library's own output and never from a
-// recomputation, so a picture cannot disagree with the numbers it came from:
+// Each piece is drawn from the library's own output and never from a
+// recomputation, so a picture cannot disagree with the numbers it came from.
+// For one row:
 //
-//   - Waterfall: one row's score as a bias plus one bar per feature, from
+//   - Waterfall: the row's score as a bias plus one bar per feature, from
 //     Model.SHAP (or Explain). The bars chain from the bias to the row's score.
-//   - Sweep: the model's exact output along one feature for one row, from
-//     Model.Sweep, as a step function with the row's own value marked.
+//   - Sweep: the model's exact output along one feature, from Model.Sweep, as a
+//     step function with the row's own value marked.
+//   - TreePath: the route the row takes through one tree, from Model.TreeNodes
+//     and Model.TreePath.
+//
+// For the model, with or without a row:
+//
+//   - SplitMap: where the model cuts each feature and what the cuts earned; a
+//     row's value is marked if one is given.
+//   - Importance: each feature's share of the total split gain, from
+//     Model.Importance, as ranked bars.
+//   - ModelCard and Ranges: what the model file says about itself, and the
+//     range of each feature in training.
 //
 // A chart is an inline SVG followed by the same numbers as a table, which is
 // the text alternative for the picture. Page wraps charts in one HTML document

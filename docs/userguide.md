@@ -174,6 +174,8 @@ grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -mar
 # exact sweep of the features that moved it most. -o is required (- for stdout)
 grove viz -model model.json -in rows.csv [-row N | -source S] -o row.html \
     [-feature a,b | -sweeps 3] [-top 10] [-splits 6] [-tree N] [-class name] [-tables] [-cut 0.5 | -margin m]
+# ...or, with no -in, -row or -source, the model itself: card, gain importance, cuts, ranges
+grove viz -model model.json -o model.html [-top 10] [-splits 6] [-tables]
 
 # counterfactual — the cheapest changes to one or two features that change a
 # row's class, inside the training range; rules say what may change and how
@@ -247,12 +249,26 @@ Under each chart a **Table view** holds the same numbers as text, with every
 contribution and every regime, which is also the text alternative to the picture.
 It is collapsed by default; `-tables` writes every table open, for a page that
 will be printed or saved as a PDF.
+
+With no `-in`, `-row` or `-source`, `grove viz` draws the model from the model
+file alone, with four sections: **The model** (a table of the content hash and
+whether the file stored it, the objective, classes, tree and feature counts,
+learning rate, training provenance and parameters, monotone constraints,
+calibration; a fact an older file lacks is said to be unrecorded), **What the
+model uses** (each feature's share of the total split gain as ranked bars, `-top`
+before the rest fold into one, features never split on named under the chart),
+**Where the model cuts** (the split map with no row line; `-splits`) and **What
+training saw** (each feature's training range and missing count; left out, with a
+note on stderr, for a model that records none). The flags that describe one row
+(`-feature`, `-sweeps`, `-tree`, `-class`, `-cut`, `-margin`) are refused on it.
+The importance is split gain, `Importance()` over its sum, not a Shapley importance.
+
 The page honours light and dark mode. It has no script and no external file, and
 it carries a Content-Security-Policy that forbids both: a feature name comes from
 your CSV header and is escaped wherever it is drawn.
 
 The charts are drawn by `pkg/viz` (`viz.Waterfall`, `viz.Sweep`, `viz.SplitMap`,
-`viz.TreePath`, `viz.Page`), which a program can call with an `Explanation`, a
+`viz.TreePath`, `viz.Importance`, `viz.ModelCard`, `viz.Ranges`, `viz.Page`), which a program can call with an `Explanation`, a
 `SweepResult`, a model, or the nodes of one tree of its own. The trees reach
 `pkg/viz` through two library methods that any program can use to audit a model:
 `Model.TreeNodes(round, class)` returns a copy of one tree as `[]grove.Node`

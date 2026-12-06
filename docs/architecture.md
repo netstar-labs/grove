@@ -284,9 +284,11 @@ A set costs one `Predict`, so it is as cheap as a prediction.
 
 ## Charts (`pkg/viz`)
 
-`pkg/viz` draws four charts: an `Explanation` as a waterfall, a `SweepResult` as a
+`pkg/viz` draws four row charts: an `Explanation` as a waterfall, a `SweepResult` as a
 step chart, a model's splits as a per-feature split map, and one row's route
-through one tree. It reads only exported types
+through one tree; and three model-wide pieces that need no row: a model card,
+the share of split gain per feature as ranked bars, and a table of training
+ranges (`SplitMap` with no row is the model's cuts). It reads only exported types
 and recomputes nothing, so a chart cannot disagree with `why` or `sweep`, which
 call the same library functions; `grove viz` is a thin caller. `Waterfall`
 rechecks the identity the library promises (bias plus contributions equals the
@@ -310,12 +312,16 @@ multiclass and regression models, with missing values and with rows exactly on
 every threshold, where `<=` and `<` disagree. The tree chart draws only the
 row's path with the branch not taken summarised beside each step, so it stays
 the same size for any tree, and it refuses nodes that loop or point outside
-the tree. The split map's stems sum to `Importance()`, which a test checks.
+the tree. The split map's stems sum to `Importance()`, which a test checks. The
+importance bars are `Importance()` over its sum, and the split counts in their table
+are counted from `TreeNodes`; nothing is recomputed from the data. `grove viz` draws
+the model-wide page when it is given no row, from the model file alone.
 
 The tests check the drawing against the data it came from, not just that it
 renders: each bar's start is the previous bar's end, pixel position is linear in
 the value, a sweep's marker sits inside the regime that holds the row's value,
-a split map's stems sum to the feature's importance, the leaves of a row's paths
+a split map's stems sum to the feature's importance, the importance bars are the
+model's importances in falling order, the leaves of a row's paths
 sum to its raw score, and the SVG parses as XML.
 
 ## Connectors (`pkg/serve`, `pkg/mcp`)
