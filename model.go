@@ -251,7 +251,10 @@ func (m *Model) PredictClass(x []float64) int {
 		return 0
 	}
 	if m.NumClass == 1 {
-		if m.rawBinary(x) >= 0 { // sigmoid(raw)>=0.5 ⟺ raw>=0
+		// raw >= 0 is the class rule. Just below 0 (by about 2e-16) sigmoid
+		// rounds to exactly 0.5, so PredictClassProba and ClassOf, which test
+		// P >= 0.5, say class 1 there.
+		if m.rawBinary(x) >= 0 {
 			return 1
 		}
 		return 0
