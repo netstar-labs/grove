@@ -346,3 +346,26 @@ func TestRowsTimesTreesLimits(t *testing.T) {
 		t.Errorf("predict over the limit: %d %v, want 400 naming the product", w.Code, out)
 	}
 }
+
+// TestLabelledWorkLimit: /tune, /calibrate and /coverage score every row they
+// are sent, as /predict does, so they take /predict's limits.
+func TestLabelledWorkLimit(t *testing.T) {
+	lower(t, &maxPredictRows, 12)
+	X, y := trainData(200)
+	for i := range y {
+		y[i] = min(y[i], 1)
+	}
+	h := New(t.TempDir()).Handler()
+	if w, _ := hreq(t, h, "POST", "/train", TrainRequest{Params: grove.Params{Rounds: 3}, Features: X, Labels: y}); w.Code != 200 {
+		t.Fatalf("train: %d %s", w.Code, w.Body)
+	}
+	if w, _ := hreq(t, h, "POST", "/calibrate", CalibrateRequest{Features: X[:12], Labels: y[:12]}); w.Code != 200 {
+		t.Fatalf("calibrate at the limit: %d %s", w.Code, w.Body)
+	}
+	for _, path := range []string{"/tune", "/calibrate", "/coverage"} {
+		w, _ := hreq(t, h, "POST", path, map[string]any{"features": X[:13], "labels": y[:13]})
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "13 rows; at most 12") {
+			t.Errorf("%s with 13 rows: %d %s, want 400 naming the limit", path, w.Code, w.Body)
+		}
+	}
+}

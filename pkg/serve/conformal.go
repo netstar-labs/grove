@@ -171,8 +171,11 @@ func (s *Server) Coverage(req CoverageRequest) (CoverageResponse, error) {
 	return resp, nil
 }
 
-// checkLabelled is checkRows plus a label for every row.
+// checkLabelled is /predict's size limits and checkRows, plus a label for every row.
 func checkLabelled(m *grove.Model, X [][]float64, y []float64) error {
+	if err := checkPredictSize(m, len(X)); err != nil { // each row is scored, as by /predict
+		return err
+	}
 	if err := checkRows(m, X); err != nil {
 		return err
 	}

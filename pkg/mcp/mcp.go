@@ -366,7 +366,7 @@ var tools = []map[string]any{
 	{
 		"name": "grove_tune",
 		"description": "Find the binary decision cut that maximizes a metric on labelled rows (labels 0/1, never null), exactly: metric f1 (default), youden, accuracy, cost (fp_cost, fn_cost) or precision (max recall with precision >= min_precision). " +
-			"Returns the cut and its exact margin, counts at it and at 0.5, a calibration table (bins, 1 to 1000, default 10) with the Brier score, and whether the rows are training rows. Use rows the model was not trained on.",
+			"Returns the cut and its exact margin, counts at it and at 0.5, a calibration table (bins, 1 to 1000, default 10) with the Brier score, and whether the rows are training rows. Use rows the model was not trained on. Row limits as for grove_predict.",
 		"inputSchema": obj(map[string]any{
 			"features": rows(), "labels": arr(num()), "metric": str(),
 			"fp_cost": num(), "fn_cost": num(), "min_precision": num(), "bins": integer(),
@@ -375,13 +375,13 @@ var tools = []map[string]any{
 	{
 		"name": "grove_calibrate",
 		"description": "Calibrate the current model for conformal prediction on labelled rows it was not trained on (labels as for grove_train, never null), and make the calibrated model current. Afterwards each prediction has a set of classes that holds the true class with probability at least 1-alpha (regression: an interval), on rows like the calibration rows. " +
-			"alpha default 0.1. mode \"class\" (default) keeps the promise for every class, which a rare class needs; \"marginal\" only on average, and can miss a rare class almost always. The model hash changes; its scores do not. Keep test rows apart from these.",
+			"alpha default 0.1. mode \"class\" (default) keeps the promise for every class, which a rare class needs; \"marginal\" only on average, and can miss a rare class almost always. The model hash changes; its scores do not. Keep test rows apart from these. Row limits as for grove_predict.",
 		"inputSchema": obj(map[string]any{"features": rows(), "labels": arr(num()), "alpha": num(), "mode": str(), "save": str()}, "features", "labels"),
 	},
 	{
 		"name": "grove_coverage",
 		"description": "Check the current model's conformal calibration on labelled rows used for neither training nor calibration: coverage overall and per true class against 1-alpha, set sizes, and per class how many rows had that class alone and how many of those were right. " +
-			"Coverage promises the true class is in the set, not that a one-class set is right.",
+			"Coverage promises the true class is in the set, not that a one-class set is right. Row limits as for grove_predict.",
 		"inputSchema": obj(map[string]any{"features": rows(), "labels": arr(num())}, "features", "labels"),
 	},
 	{
