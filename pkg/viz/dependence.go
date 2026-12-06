@@ -134,7 +134,7 @@ func Dependence(pds []*grove.PartialDependence, o DependenceOptions) (template.H
 		plotH          = 150.0
 		pitch          = plotH + 78
 		missX          = 724.0
-		ncol           = 60
+		ncol           = 40
 	)
 	var b strings.Builder
 	fmt.Fprintf(&b, `<figure><svg viewBox="0 0 %g %g" role="img" aria-label="%s">`, W, pitch*float64(len(ps))+4,
