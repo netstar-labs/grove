@@ -10,12 +10,16 @@ import (
 	"github.com/netstar-labs/grove"
 )
 
-// sendHdr sends body (JSON-encoded) with extra headers and no Content-Type, as
+// sendHdr sends body (JSON-encoded, or as is when a string) with extra headers and no Content-Type, as
 // curl -d does.
 func sendHdr(t *testing.T, h http.Handler, method, path, host string, hdr map[string]string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
-	if body != nil {
+	switch b := body.(type) {
+	case nil:
+	case string: // sent as is
+		buf.WriteString(b)
+	default:
 		_ = json.NewEncoder(&buf).Encode(body)
 	}
 	r := httptest.NewRequest(method, path, &buf)
@@ -55,5 +59,30 @@ func TestCrossOriginRefused(t *testing.T) {
 	}
 	if w := sendHdr(t, h, "GET", "/model", "localhost:8080", map[string]string{"Origin": "http://evil.example", "Sec-Fetch-Site": "cross-site"}, nil); w.Code != http.StatusOK {
 		t.Errorf("GET /model with a foreign Origin: %d, want 200 (a safe method)", w.Code)
+	}
+}
+
+// A body over the limit is a 413, not a 400: the request is well formed, only
+// too large. The limit is lowered here so the test need not send 256 MiB.
+func TestBodyTooLarge(t *testing.T) {
+	old := maxBody
+	maxBody = 200
+	defer func() { maxBody = old }()
+
+	h := New(t.TempDir()).Handler()
+	small := PredictRequest{Features: [][]float64{{1, 2}}}
+	if w := sendHdr(t, h, "POST", "/predict", "", nil, small); w.Code != http.StatusConflict { // no model: 409, past the decoder
+		t.Errorf("a body under the limit: %d %s, want 409", w.Code, w.Body)
+	}
+	big := PredictRequest{Features: make([][]float64, 100)}
+	for i := range big.Features {
+		big.Features[i] = []float64{1, 2}
+	}
+	w := sendHdr(t, h, "POST", "/predict", "", nil, big)
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("a body over the limit: %d %s, want 413", w.Code, w.Body)
+	}
+	if w := sendHdr(t, h, "POST", "/predict", "", nil, `{"features":[[1,2],`); w.Code != http.StatusBadRequest {
+		t.Errorf("truncated JSON: %d %s, want 400", w.Code, w.Body)
 	}
 }

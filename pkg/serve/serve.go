@@ -429,12 +429,16 @@ func (s *Server) hInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, mi)
 }
 
-const maxBody = 256 << 20 // 256 MiB training payload cap
+var maxBody int64 = 256 << 20 // 256 MiB training payload cap; a variable only so a test can lower it
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	if err := dec.Decode(v); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		code := http.StatusBadRequest
+		if errors.As(err, new(*http.MaxBytesError)) {
+			code = http.StatusRequestEntityTooLarge
+		}
+		writeErr(w, code, err)
 		return false
 	}
 	return true

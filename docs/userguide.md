@@ -313,11 +313,12 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 
 | Code | When |
 |---|---|
-| 400 | the request must change: bad JSON, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, `bins` outside 1 to 1000 for `/tune`, a body over 256 MiB, a fit that cannot be trained |
+| 400 | the request must change: bad JSON, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, `bins` outside 1 to 1000 for `/tune`, a fit that cannot be trained |
 | 403 | a browser request from another site that changes state (`Sec-Fetch-Site: cross-site`, or an `Origin` that is not the server's own host); `curl` sends neither header; on a loopback `-http` bind, a `Host` header that is not a loopback name |
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |
 | 409 | no model is loaded; `/predict` with `assess` or `/counterfactual` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |
+| 413 | a body over 256 MiB |
 | 500 | a reply that cannot be encoded; a bug, never a 200 with an empty body |
 
 A model saved before the why tools still works with `/why` (its `notes` say
