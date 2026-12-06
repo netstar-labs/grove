@@ -66,7 +66,7 @@ out of its own set almost always ([why.md](why.md#per-class-not-on-average)).
 | `NumClass` | — | number of classes (Multiclass only, 2 to 10,000) |
 | `Rounds` | 100 | boosting rounds, at most 1,000,000 (Binary: 1 tree/round; Multiclass: `NumClass`/round) |
 | `LearningRate` | 0.1 | shrinkage per tree |
-| `MaxDepth` | 6 | max tree depth |
+| `MaxDepth` | 6 | max tree depth, at most 64 (a deeper tree makes SHAP cost cubic in depth) |
 | `MaxBins` | 255 | regular histogram bins per feature (2..255); one additional bin (beyond `MaxBins`) always holds missing values — the 255 cap keeps regular+missing within a `uint8` index |
 | `Lambda` | 1 | L2 regularization on leaf weights (0 → the default 1; pass a negative value for none) |
 | `Gamma` | 0 | minimum gain to split |
@@ -217,7 +217,7 @@ with `-row N` it refuses.
 | `-target` | — | label column name (required) |
 | `-ignore` | `source,rule_score` | comma list of columns to drop before training |
 | `-out` | `model.json` | model output path |
-| `-rounds` / `-depth` / `-lr` | 100 / 6 / 0.1 | boosting rounds (1 or more) / max depth (1 or more) / learning rate (above 0) |
+| `-rounds` / `-depth` / `-lr` | 100 / 6 / 0.1 | boosting rounds (1 or more) / max depth (1 to 64) / learning rate (above 0) |
 | `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction (above 0, at most 1) / RNG seed |
 | `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off) / hold-out fraction (0 to 0.5) |
 | `-valgroup` | — | column naming each row's group: the `-earlystop` hold-out takes whole groups (`FitGrouped`; needs `-earlystop`). The column is not a feature; its values may be text, are trimmed, and may not be empty |

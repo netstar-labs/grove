@@ -556,3 +556,27 @@ func TestInfiniteFeatureValues(t *testing.T) {
 		}
 	}
 }
+
+// A tree over many distinct features can reach depth n-1, and the cost of
+// TreeSHAP is cubic in depth, so a depth with no cap is a way to make a model
+// that cannot be explained. Fit refuses a depth above 64.
+func TestFitRefusesDeepTrees(t *testing.T) {
+	const n = 200
+	X := make([][]float64, n)
+	y := make([]float64, n)
+	for i := range X {
+		X[i] = make([]float64, n)
+		X[i][i] = 1
+		y[i] = float64(i % 2)
+	}
+	_, err := Fit(X, y, Params{Objective: Binary, Rounds: 1, MaxDepth: 1 << 30, MinChildWeight: 1e-9, Lambda: -1})
+	if err == nil || !strings.Contains(err.Error(), "MaxDepth exceeds the maximum of 64") {
+		t.Errorf("MaxDepth 1<<30: error %v", err)
+	}
+	if _, err := Fit(X, y, Params{Objective: Binary, Rounds: 1, MaxDepth: 65}); err == nil {
+		t.Error("MaxDepth 65 accepted")
+	}
+	if _, err := Fit(X, y, Params{Objective: Binary, Rounds: 1, MaxDepth: 64}); err != nil {
+		t.Errorf("MaxDepth 64: %v", err)
+	}
+}

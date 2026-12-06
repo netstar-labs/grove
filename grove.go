@@ -25,15 +25,18 @@ const (
 	Regression = "regression" // squared-error loss over continuous targets
 )
 
-// maxNumClass and maxRounds cap two fields that size allocations and loop
+// maxNumClass, maxRounds and maxDepth cap fields that size allocations and loop
 // bounds directly (NumClass drives several O(NumClass) and O(Rounds*NumClass)
 // allocations in Fit; Rounds has no cancellation hook, so nothing else stops
-// an absurd value from running to completion). Both are generous ceilings for
+// an absurd value from running to completion). All are generous ceilings for
 // any real GBDT problem — chosen to guard the untrusted-input path (a served
 // model's Train/grove_train request) without constraining legitimate use.
+// MaxDepth is capped for another cost: trees over many distinct features can
+// reach depth n-1, and TreeSHAP takes time cubic in depth.
 const (
 	maxNumClass = 10_000
 	maxRounds   = 1_000_000
+	maxDepth    = 64
 )
 
 // Params configures a fit. The zero value is usable: Fit fills unset (zero)
@@ -45,7 +48,7 @@ type Params struct {
 	NumClass       int     // classes for Multiclass (ignored for Binary)
 	Rounds         int     // boosting rounds (trees for Binary, Rounds×NumClass total)
 	LearningRate   float64 // shrinkage applied to each tree's leaves
-	MaxDepth       int     // maximum tree depth
+	MaxDepth       int     // maximum tree depth, at most 64
 	MaxBins        int     // regular histogram bins per feature (2..255); one additional bin (beyond MaxBins) always holds missing values
 	Lambda         float64 // L2 regularization on leaf weights (0 uses the default; negative = none)
 	Gamma          float64 // minimum gain to make a split
@@ -110,6 +113,9 @@ func (p *Params) fill() error {
 	}
 	if p.MaxDepth <= 0 {
 		p.MaxDepth = d.MaxDepth
+	}
+	if p.MaxDepth > maxDepth {
+		return errors.New("grove: MaxDepth exceeds the maximum of 64")
 	}
 	if p.MaxBins < 2 {
 		p.MaxBins = d.MaxBins

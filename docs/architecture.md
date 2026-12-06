@@ -57,7 +57,7 @@ feature's histogram is a linear, cache-friendly pass.
 
 ## Tree growth (`tree.go`)
 
-Each tree is grown depth-first to `MaxDepth`. A node's histogram — per-feature,
+Each tree is grown depth-first to `MaxDepth` (at most 64: SHAP cost is cubic in depth). A node's histogram — per-feature,
 per-bin sums of gradients and hessians, packed into one flat array by per-feature
 offset (so a high-cardinality feature doesn't inflate the stride for the rest) —
 is built once; the best split is found by scanning it left→right tracking the
