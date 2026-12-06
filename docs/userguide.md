@@ -168,6 +168,11 @@ grove why -model model.json -in rows.csv [-row N | -source S] [-cut 0.5 | -margi
 # sweep — the exact output along one feature for one row, every regime listed
 grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -margin m]
 
+# viz — one row as a single HTML page: a waterfall of what moved its score and the
+# exact sweep of the features that moved it most. -o is required (- for stdout)
+grove viz -model model.json -in rows.csv [-row N | -source S] -o row.html \
+    [-feature a,b | -sweeps 3] [-top 10] [-class name] [-cut 0.5 | -margin m]
+
 # counterfactual — the cheapest changes to one or two features that change a
 # row's class, inside the training range; rules say what may change and how
 grove counterfactual -model model.json -in rows.csv [-row N | -source S] [-cut 0.5 | -margin m] \
@@ -190,6 +195,47 @@ grove coverage -model model.json -in test.csv -target type
 
 grove version
 ```
+
+### viz
+
+`grove viz` draws one row. It needs exactly one row (`-row` or a unique `-source`)
+and writes one self-contained HTML page to `-o`, or to stdout for `-o -`; it
+writes no file if anything fails. The page has:
+
+- **What moved this score**: a waterfall from the bias, through one bar per
+  feature (largest first, `-top` bars before the rest fold into one), to the
+  row's score. Red bars raise the score and blue bars lower it; the direction is
+  also the sign on the number and which way the bar runs. The values are the
+  Shapley values `why` prints, so each line of `why` appears on the chart. On a
+  multiclass model it explains the predicted class's score; `-class` picks
+  another, by name or index.
+- **Sweep: feature**: for each feature named in `-feature`, or else the `-sweeps`
+  features that moved the score most (default 3, 0 for none), the model's exact
+  output as that feature varies and the others stay at the row's values. It is
+  a step function drawn from `sweep`'s regimes, not sampled. The row's own value
+  is marked, the span the model trained on is shaded (outside it the output is a
+  flat extrapolation), a binary model's decision cut is a line, and a missing
+  value is a point set apart on the right. A multiclass sweep plots the
+  probability of the class the model predicts at each value and colours each
+  stretch by that class.
+
+Under each chart a **Table view** holds the same numbers as text, with every
+contribution and every regime, which is also the text alternative to the picture.
+The page honours light and dark mode. It has no script and no external file, and
+it carries a Content-Security-Policy that forbids both: a feature name comes from
+your CSV header and is escaped wherever it is drawn.
+
+The charts are drawn by `pkg/viz` (`viz.Waterfall`, `viz.Sweep`, `viz.Page`),
+which a program can call with an `Explanation` and a `SweepResult` of its own.
+`Waterfall` refuses an explanation whose bias and contributions do not add up to
+its score, because a chart whose bars do not chain to the total would be a wrong
+picture.
+
+Limits: the horizontal axis of a sweep is linear, so a feature that spans
+several orders of magnitude, with the interesting threshold near zero, draws
+that threshold as a sliver; read the table. The page grows with the
+number of regimes, about 0.5 KB each: measured on the 100-tree `loan` example,
+a page with three sweeps is 46 KB.
 
 `eval`, `tune` and `calibrate` print an in-sample warning when the rows they
 score are, or partly are, the training rows; `coverage` also warns when its
