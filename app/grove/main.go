@@ -494,6 +494,9 @@ func eval(args []string) error {
 	if err != nil {
 		return err
 	}
+	if m.Objective == grove.Regression {
+		return fmt.Errorf("eval reads class labels; evaluate a regression model through the library or the connectors")
+	}
 	if len(rows) == 0 {
 		return fmt.Errorf("no data rows in %s", *in)
 	}

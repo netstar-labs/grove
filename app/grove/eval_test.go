@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/netstar-labs/grove"
@@ -54,5 +55,33 @@ func TestEvalHandlesShortClassesList(t *testing.T) {
 
 	if err := eval([]string{"-model", modelPath, "-in", csvPath, "-target", "label"}); err != nil {
 		t.Fatalf("eval returned an error (want a clean report, not a panic or error): %v", err)
+	}
+}
+
+// eval scores class labels; on a regression model it used to print an
+// accuracy of 0 and a table row per distinct value, and exit 0.
+func TestEvalRefusesRegressionModel(t *testing.T) {
+	dir, model := whyFixture(t)
+	X, y := make([][]float64, 200), make([]float64, 200)
+	for i := range X {
+		X[i], y[i] = []float64{float64(i), float64(i % 7)}, float64(i)
+	}
+	rm, err := grove.Fit(X, y, grove.Params{Objective: grove.Regression, Rounds: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rm.FeatureNames = []string{"age", "ips"}
+	rmodel := filepath.Join(filepath.Dir(model), "reg.json")
+	if err := rm.SaveFile(rmodel); err != nil {
+		t.Fatal(err)
+	}
+	out, err := capture(t, func() error {
+		return eval([]string{"-model", rmodel, "-in", filepath.Join(dir, "held.csv"), "-target", "label"})
+	})
+	if err == nil || !strings.Contains(err.Error(), "regression") {
+		t.Errorf("eval on a regression model: err %v, want it to name regression", err)
+	}
+	if out != "" {
+		t.Errorf("eval on a regression model printed\n%s", out)
 	}
 }
