@@ -226,3 +226,27 @@ func TestCounterfactualCommandMulticlass(t *testing.T) {
 		t.Error("fixture: no multiclass answers")
 	}
 }
+
+// With -target over several rows, a row that is already in the target class
+// gets a one-line note and the later rows still get their answers; it used to
+// stop the whole run with "must be another class". A single selected row still
+// refuses (TestCounterfactualCommandErrors).
+func TestCounterfactualTargetSkipsRowsAlreadyThere(t *testing.T) {
+	dir, model := whyFixture(t)
+	rows := filepath.Join(dir, "mixed.csv")
+	data := "source,age,ips,noise,label\nfar,5000,40,0.5,benign\nfast,10,40,0.5,bad\nfar2,4000,35,0.5,benign\n"
+	if err := os.WriteFile(rows, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := capture(t, func() error {
+		return counterfactual([]string{"-model", model, "-in", rows, "-target", "bad", "-any-status"})
+	})
+	if err != nil {
+		t.Fatalf("a row already in the target class stopped the run: %v\n%s", err, out)
+	}
+	for _, want := range []string{"row 1 (far): predicted benign", "\n\nrow 2 (fast): already bad\n\n", "row 3 (far2): predicted benign"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}

@@ -205,7 +205,9 @@ Regression model. On a Regression model (saved by the library or a connector),
 `[lo, hi]`. `predict` and `eval` take no cut: they decide at 0.5, and `predict`
 prints the probability of the class it chose. To apply a cut from `tune`, flag
 the positive class when its probability (one minus the printed one for the
-other class) is at least the cut.
+other class) is at least the cut. `counterfactual -target` over several rows
+prints `row N: already <class>` for a row already in that class and goes on;
+with `-row N` it refuses.
 
 ### train flags
 

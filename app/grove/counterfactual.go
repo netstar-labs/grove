@@ -77,6 +77,10 @@ func counterfactual(args []string) error {
 		}
 		res, err := m.Counterfactuals(x, o)
 		if err != nil {
+			if len(sel) > 1 && o.Target != nil && alreadyClass(m, x, o) {
+				fmt.Printf("%s: already %s\n", rowLabel(header, rows[ri], ri), className(m, *o.Target))
+				continue
+			}
 			return fmt.Errorf("row %d: %w", ri+1, err)
 		}
 		printCounterfactuals(m, header, rows[ri], ri, x, res, o, cutLabel)
@@ -84,11 +88,25 @@ func counterfactual(args []string) error {
 	return nil
 }
 
-func printCounterfactuals(m *grove.Model, header, r []string, ri int, x []float64, res *grove.CounterfactualResult, o grove.CounterfactualOptions, cutLabel string) {
+// rowLabel names a row as "row N", with its source in brackets when it has one.
+func rowLabel(header, r []string, ri int) string {
 	label := fmt.Sprintf("row %d", ri+1)
 	if sc := slices.Index(header, "source"); sc >= 0 && r[sc] != "" {
 		label += " (" + r[sc] + ")"
 	}
+	return label
+}
+
+// alreadyClass says whether the row is already decided as o.Target, the one
+// reason a valid target is refused. A search of a single changed row reads the
+// decided class without the cost of a full search.
+func alreadyClass(m *grove.Model, x []float64, o grove.CounterfactualOptions) bool {
+	res, err := m.Counterfactuals(x, grove.CounterfactualOptions{Margin: o.Margin, MaxEval: 1})
+	return err == nil && res.Class == *o.Target
+}
+
+func printCounterfactuals(m *grove.Model, header, r []string, ri int, x []float64, res *grove.CounterfactualResult, o grove.CounterfactualOptions, cutLabel string) {
+	label := rowLabel(header, r, ri)
 	scoreOf := func(cls int, score float64) string {
 		if m.NumClass == 1 {
 			return fmt.Sprintf("P(%s) = %.4f", className(m, 1), score)
