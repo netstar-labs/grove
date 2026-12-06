@@ -297,8 +297,11 @@ use only letters, digits, `.`, `_` and `-`, and are not `.` or `..`. A request t
 400 (with the reason); `/load` of a missing name is a 404; no model loaded is a
 409, as are `/predict` with `assess` and `/counterfactual` on a model saved
 before grove recorded ranges, and `/predict` with `set` or `/coverage` before `/calibrate`. A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)
-leaves the current model in place; if only the save to disk fails, the new
-model is current and the error says so. A model saved
+leaves the current model in place; if only the save to disk fails, the reply is a
+500, the new model is current, and the error body has `"current": true` beside
+`error`. A failed save or load on disk is a 500 and names the model, not the
+models directory; a stored model that will not load (corrupt, or its hash does
+not match) is a 500 too. A model saved
 before the why tools still answers `/why` (listing what it cannot do in
 `notes`), `/sweep` and `/tune` (with `overlap_note` instead of `overlap`).
 

@@ -319,13 +319,14 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 | 405 | the wrong method for the path |
 | 409 | no model is loaded; `/predict` with `assess` or `/counterfactual` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |
 | 413 | a body over 256 MiB |
-| 500 | a reply that cannot be encoded; a bug, never a 200 with an empty body |
+| 500 | the disk fails on a save (`/save`, or the `save` of `/train` or `/calibrate`, which then also says `"current": true`: the new model is current but not saved), or on `/load`, or a stored model will not load (corrupt, or its hash does not match); a reply that cannot be encoded; a bug, never a 200 with an empty body |
 
 A model saved before the why tools still works with `/why` (its `notes` say
 what it cannot do), `/sweep` and `/tune` (an `overlap_note` instead of
 `overlap`). A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)
-leaves the current model in place; if only the save to disk fails, the new
-model is current and the error says so. See
+leaves the current model in place; if only the save to disk fails, the reply is a
+500, the new model is current, and the error body says `"current": true` beside
+`error`. An error names the model, never the models directory. See
 [why.md](why.md) for what each why tool answers. MCP exposes the same operations
 as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
 `grove_model_info` / `grove_why` / `grove_sweep` / `grove_counterfactual` /

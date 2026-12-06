@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -137,7 +138,7 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	}
 	if req.Save != "" {
 		if err := s.persist(req.Save, m); err != nil {
-			return resp, fmt.Errorf("serve: the new model is current but was not saved: %w", err)
+			return resp, &notSaved{fmt.Errorf("serve: the new model is current but was not saved: %w", err)}
 		}
 		resp.Saved = req.Save
 	}
@@ -263,7 +264,7 @@ func (s *Server) Load(name string) (ModelInfo, error) {
 	}
 	m, err := grove.LoadFile(path)
 	if err != nil {
-		return ModelInfo{}, err
+		return ModelInfo{}, diskErr(name, err)
 	}
 	hash := m.Hash  // LoadFile verified it
 	if hash == "" { // saved before models carried a hash
@@ -330,20 +331,51 @@ func (s *Server) persist(name string, m *grove.Model) error {
 		return err
 	}
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return err
+		return diskErr(name, err)
 	}
-	return m.SaveFile(path)
+	if err := m.SaveFile(path); err != nil {
+		return diskErr(name, err)
+	}
+	return nil
 }
+
+// diskErr describes a failed read or write of a saved model by the model's
+// name and the cause ("permission denied"), not the path: an error reply must
+// not tell a client where the models directory is. It still matches
+// os.ErrNotExist and the like.
+func diskErr(name string, err error) error {
+	var pe *fs.PathError
+	var le *os.LinkError
+	switch {
+	case errors.As(err, &pe):
+		err = pe.Err
+	case errors.As(err, &le):
+		err = le.Err
+	}
+	return fmt.Errorf("model %q: %w", name, err)
+}
+
+// badName is a model name path refuses: the caller's mistake, a 400.
+type badName struct{ name string }
+
+func (e badName) Error() string { return fmt.Sprintf("serve: invalid model name %q", e.name) }
+
+// notSaved marks the error of a /train or /calibrate whose new model is
+// current but could not be written: a 500 whose body says "current": true.
+type notSaved struct{ err error }
+
+func (e *notSaved) Error() string { return e.err.Error() }
+func (e *notSaved) Unwrap() error { return e.err }
 
 // path resolves a model name to a file under dir, rejecting anything that isn't
 // a plain base name (no separators, no traversal).
 func (s *Server) path(name string) (string, error) {
 	if name != filepath.Base(name) || name == "." || name == ".." {
-		return "", fmt.Errorf("serve: invalid model name %q", name)
+		return "", badName{name}
 	}
 	for _, r := range name {
 		if !(r == '-' || r == '_' || r == '.' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
-			return "", fmt.Errorf("serve: invalid model name %q", name)
+			return "", badName{name}
 		}
 	}
 	return filepath.Join(s.dir, name+".json"), nil
@@ -396,8 +428,10 @@ func statusOf(err error, def int) int {
 	case errors.Is(err, errNoModel), errors.Is(err, grove.ErrNoSchema), // the others become notes
 		errors.Is(err, grove.ErrNoConformal), errors.Is(err, errModelChanged):
 		return http.StatusConflict
-	case errors.Is(err, errBadInput):
+	case errors.Is(err, errBadInput), errors.As(err, new(badName)):
 		return http.StatusBadRequest
+	case errors.As(err, new(*notSaved)):
+		return http.StatusInternalServerError
 	}
 	return def
 }
@@ -405,7 +439,7 @@ func statusOf(err error, def int) int {
 func (s *Server) hSave(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	if err := s.Save(name); err != nil {
-		writeErr(w, statusOf(err, http.StatusBadRequest), err)
+		writeErr(w, statusOf(err, http.StatusInternalServerError), err) // no model, a bad name: 409, 400; the disk is the server's side
 		return
 	}
 	writeJSON(w, map[string]string{"saved": name})
@@ -415,8 +449,11 @@ func (s *Server) hLoad(w http.ResponseWriter, r *http.Request) {
 	mi, err := s.Load(r.URL.Query().Get("name"))
 	if err != nil {
 		// A malformed name (path() rejects it before ever touching disk) is a
-		// bad request; only a genuinely missing file is "not found."
-		code := http.StatusBadRequest
+		// bad request; a missing file is "not found". Any other failure, an I/O
+		// error or a stored model that will not load (corrupt, or its hash does
+		// not match), is the server's side and a 500: nothing in the request
+		// can change it.
+		code := statusOf(err, http.StatusInternalServerError)
 		if errors.Is(err, os.ErrNotExist) {
 			code = http.StatusNotFound
 		}
@@ -462,8 +499,14 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_, _ = w.Write(append(b, '\n'))
 }
 
+// writeErr writes {"error": ...}, with "current": true beside it when the
+// model was made current but could not be saved.
 func writeErr(w http.ResponseWriter, code int, err error) {
+	body := map[string]any{"error": err.Error()}
+	if errors.As(err, new(*notSaved)) {
+		body["current"] = true
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	_ = json.NewEncoder(w).Encode(body)
 }

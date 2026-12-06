@@ -95,7 +95,7 @@ func (s *Server) Calibrate(req CalibrateRequest) (CalibrateResponse, error) {
 	resp.Overlap, resp.OverlapNote = overlapOut(m, req.Features, req.Labels)
 	if req.Save != "" {
 		if err := s.persist(req.Save, &cp); err != nil {
-			return resp, fmt.Errorf("serve: the calibrated model is current but was not saved: %w", err)
+			return resp, &notSaved{fmt.Errorf("serve: the calibrated model is current but was not saved: %w", err)}
 		}
 		resp.Saved = req.Save
 	}
