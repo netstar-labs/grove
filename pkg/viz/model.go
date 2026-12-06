@@ -110,9 +110,52 @@ type ImportanceOptions struct {
 	Label string
 }
 
-type impRow struct {
-	gain, share  float64
-	label, title string
+// barRow is one bar of a ranked-bars chart: its length v (in the chart's own
+// units), its label, the text to its right, its tooltip, and any data-*
+// attributes that carry the exact values.
+type barRow struct {
+	v                         float64
+	label, text, title, attrs string
+}
+
+// rankedBars draws horizontal bars, one per row, in the order given. Bar
+// length is linear in v from zero. disp is how many display units one unit of v
+// is (100 to show a share as a percent, 1 otherwise), suffix follows each tick
+// label, and axis titles the axis.
+func rankedBars(rows []barRow, aria, axis, suffix string, disp float64) string {
+	const (
+		W, left, right = 760.0, 250.0, 660.0
+		top0, rowH     = 8.0, 28.0
+		barH           = 16.0
+	)
+	maxV := 0.0
+	for _, r := range rows {
+		maxV = math.Max(maxV, r.v)
+	}
+	hi := maxV * 1.05
+	sc := linear{0, hi, left, right}
+	plotTop, plotBot := top0, top0+rowH*float64(len(rows))
+	H := plotBot + 44
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg viewBox="0 0 %g %g" role="img" aria-label="%s">`, W, H, esc(aria))
+	for _, t := range ticks(0, hi*disp, 5) {
+		x := sc.at(t / disp)
+		fmt.Fprintf(&b, `<line class="grid" x1="%s" x2="%s" y1="%s" y2="%s"/>`, px(x), px(x), px(plotTop), px(plotBot))
+		fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s" text-anchor="middle">%s%s</text>`, px(x), px(plotBot+16), esc(tickLabel(t)), esc(suffix))
+	}
+	fmt.Fprintf(&b, `<line class="axis" x1="%s" x2="%s" y1="%s" y2="%s"/>`, px(left), px(left), px(plotTop), px(plotBot))
+	fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s" text-anchor="middle">%s</text>`, px((left+right)/2), px(plotBot+36), esc(axis))
+	for i, r := range rows {
+		y := plotTop + rowH*float64(i)
+		cy := y + rowH/2
+		w := math.Max(sc.at(r.v)-left, 1.5)
+		fmt.Fprintf(&b, `<g><title>%s</title><rect class="hit" x="0" y="%s" width="%g" height="%g"/>`, esc(r.title), px(y), W, rowH)
+		fmt.Fprintf(&b, `<text x="%s" y="%s" text-anchor="end" dominant-baseline="central">%s</text>`, px(left-10), px(cy), esc(trunc(r.label, 34)))
+		fmt.Fprintf(&b, `<rect class="bar one" x="%s" y="%s" width="%s" height="%g" rx="3"%s/>`, px(left), px(cy-barH/2), px(w), barH, r.attrs)
+		fmt.Fprintf(&b, `<text x="%s" y="%s" dominant-baseline="central">%s</text></g>`, px(right+12), px(cy), esc(r.text))
+	}
+	b.WriteString(`</svg>`)
+	return b.String()
 }
 
 // Importance draws each feature's share of the model's total split gain as a
@@ -170,14 +213,18 @@ func Importance(m *grove.Model, o ImportanceOptions) (template.HTML, error) {
 	if top <= 0 {
 		top = 10
 	}
-	var rows []impRow
+	bar := func(g float64, label, title string) barRow {
+		return barRow{v: g / total, label: label, text: fmt.Sprintf("%.1f%%", 100*g/total), title: title,
+			attrs: fmt.Sprintf(` data-gain="%s" data-share="%s"`, esc(exact(g)), esc(exact(g/total)))}
+	}
+	var rows []barRow
 	for i, f := range used {
 		if i == top {
 			break
 		}
 		n := featureName(m, f)
-		rows = append(rows, impRow{gain: gain[f], share: gain[f] / total, label: n,
-			title: fmt.Sprintf("%s: %.2f%% of the gain (%s, %s)", n, 100*gain[f]/total, num(gain[f]), plural(splits[f], "split", "splits"))})
+		rows = append(rows, bar(gain[f], n,
+			fmt.Sprintf("%s: %.2f%% of the gain (%s, %s)", n, 100*gain[f]/total, num(gain[f]), plural(splits[f], "split", "splits"))))
 	}
 	if rest := len(used) - top; rest > 0 {
 		var g float64
@@ -185,44 +232,12 @@ func Importance(m *grove.Model, o ImportanceOptions) (template.HTML, error) {
 			g += gain[f]
 		}
 		lab := plural(rest, "other feature", "other features")
-		rows = append(rows, impRow{gain: g, share: g / total, label: lab,
-			title: fmt.Sprintf("%s together: %.2f%% of the gain", lab, 100*g/total)})
+		rows = append(rows, bar(g, lab, fmt.Sprintf("%s together: %.2f%% of the gain", lab, 100*g/total)))
 	}
 
-	const (
-		W, left, right = 760.0, 250.0, 660.0
-		top0, rowH     = 8.0, 28.0
-		barH           = 16.0
-	)
-	maxShare := 0.0
-	for _, r := range rows {
-		maxShare = math.Max(maxShare, r.share)
-	}
-	hi := maxShare * 1.05
-	sc := linear{0, hi, left, right}
-	plotTop, plotBot := top0, top0+rowH*float64(len(rows))
-	H := plotBot + 44
 	var b strings.Builder
-	fmt.Fprintf(&b, `<figure><svg viewBox="0 0 %g %g" role="img" aria-label="%s">`, W, H,
-		esc("Each feature's share of the split gain of "+orModel(o.Label)))
-	for _, t := range ticks(0, hi*100, 5) {
-		x := sc.at(t / 100)
-		fmt.Fprintf(&b, `<line class="grid" x1="%s" x2="%s" y1="%s" y2="%s"/>`, px(x), px(x), px(plotTop), px(plotBot))
-		fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s" text-anchor="middle">%s%%</text>`, px(x), px(plotBot+16), esc(tickLabel(t)))
-	}
-	fmt.Fprintf(&b, `<line class="axis" x1="%s" x2="%s" y1="%s" y2="%s"/>`, px(left), px(left), px(plotTop), px(plotBot))
-	fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s" text-anchor="middle">share of the model's total split gain</text>`, px((left+right)/2), px(plotBot+36))
-	for i, r := range rows {
-		y := plotTop + rowH*float64(i)
-		cy := y + rowH/2
-		w := math.Max(sc.at(r.share)-left, 1.5)
-		fmt.Fprintf(&b, `<g><title>%s</title><rect class="hit" x="0" y="%s" width="%g" height="%g"/>`, esc(r.title), px(y), W, rowH)
-		fmt.Fprintf(&b, `<text x="%s" y="%s" text-anchor="end" dominant-baseline="central">%s</text>`, px(left-10), px(cy), esc(trunc(r.label, 34)))
-		fmt.Fprintf(&b, `<rect class="bar one" x="%s" y="%s" width="%s" height="%g" rx="3" data-gain="%s" data-share="%s"/>`,
-			px(left), px(cy-barH/2), px(w), barH, esc(exact(r.gain)), esc(exact(r.share)))
-		fmt.Fprintf(&b, `<text x="%s" y="%s" dominant-baseline="central">%.1f%%</text></g>`, px(right+12), px(cy), 100*r.share)
-	}
-	b.WriteString(`</svg>`)
+	b.WriteString(`<figure>`)
+	b.WriteString(rankedBars(rows, "Each feature's share of the split gain of "+orModel(o.Label), "share of the model's total split gain", "%", 100))
 	if len(unused) > 0 {
 		names := make([]string, 0, 8)
 		for i, f := range unused {
