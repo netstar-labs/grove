@@ -42,6 +42,8 @@ res, _ := grove.TuneCut(raw, yi, grove.Metric{Kind: "f1"}) // exact best Binary 
 bins, brier, _ := grove.Calibration(prob, yi, 10)
 o, _   := m.Overlap(X, y)           // is this labelled set the training data, or how much of it is?
 sum, _ := m.Sum()                   // content hash
+nodes, _ := m.TreeNodes(round, class)   // a read-only copy of one tree: feature, threshold, children, leaf value, gain, cover
+path, _  := m.TreePath(round, class, x) // the node indices x passes through, routed as Predict routes it
 
 // conformal sets: calibrate on held-out labelled rows, then sets hold the true class >= 1-alpha of the time
 m.Conformal, _ = m.Calibrate(Xcal, ycal, 0.1, grove.ConformalByClass) // ConformalMarginal: only on average
@@ -53,7 +55,7 @@ cov, _ := m.Coverage(Xtest, ytest)  // coverage overall and per class, set sizes
 `margin` is the Binary decision threshold on the raw score (class 1 when
 raw >= margin); 0 is P(class 1) >= 0.5, what `PredictClass` uses, and
 `grove.Margin(cut)` converts a probability cut. The CLI (`why`, `sweep`,
-`counterfactual`, `tune`, `info`, `calibrate`, `coverage`) and the connectors
+`counterfactual`, `tune`, `info`, `calibrate`, `coverage`, plus `viz`, which draws them) and the connectors
 (`/why`, `/sweep`, `/counterfactual`, `/tune`, `/calibrate`, `/coverage`,
 `/model`, and the MCP tools) expose the same tools. Use class mode for imbalanced data: marginal can leave a rare class
 out of its own set almost always ([why.md](why.md#per-class-not-on-average)).
@@ -197,6 +199,9 @@ grove version
 ```
 
 ### viz
+
+[viz/README.md](viz/README.md) shows each chart, how to read it and example pages
+to open; this section is the reference.
 
 `grove viz` draws one row. It needs exactly one row (`-row` or a unique `-source`)
 and writes one self-contained HTML page to `-o`, or to stdout for `-o -`; it
