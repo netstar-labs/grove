@@ -347,7 +347,9 @@ func (s *Server) path(name string) (string, error) {
 
 // Handler returns the HTTP mux. Mount it on a TCP or unix listener. It has no
 // authentication — bind it to loopback or a unix socket, or front it with a
-// proxy that authenticates.
+// proxy that authenticates. A browser request that changes state (not GET,
+// HEAD or OPTIONS) and comes from another site is refused with a 403; a
+// request with no Sec-Fetch-Site or Origin header, as curl sends, is not.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /train", post(s.Train))
@@ -361,7 +363,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /save", s.hSave)
 	mux.HandleFunc("POST /load", s.hLoad)
 	mux.HandleFunc("GET /model", s.hInfo)
-	return mux
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 // post decodes a JSON body of type Req, calls a core method, and writes its

@@ -277,6 +277,9 @@ grove mcp   -dir models                                              # MCP stdio
 The server has no authentication: anyone who can reach it can train, load and
 save models. Keep it on loopback (the default) or a unix socket, or put it
 behind an authenticating proxy. `-http :8080` listens on every interface.
+A browser request from another site that is not GET, HEAD or OPTIONS gets a 403,
+so a web page cannot drive the server; `curl` and other tools that send no
+`Origin` or `Sec-Fetch-Site` header are not affected.
 `serve -unix PATH` replaces a stale socket at PATH. It refuses a path that is
 another kind of file, or a socket another server is listening on, and leaves it.
 
@@ -308,6 +311,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 | Code | When |
 |---|---|
 | 400 | the request must change: bad JSON, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, `bins` outside 1 to 1000 for `/tune`, a body over 256 MiB, a fit that cannot be trained |
+| 403 | a browser request from another site that changes state (`Sec-Fetch-Site: cross-site`, or an `Origin` that is not the server's own host); `curl` sends neither header |
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |
 | 409 | no model is loaded; `/predict` with `assess` or `/counterfactual` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |
