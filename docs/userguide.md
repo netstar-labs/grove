@@ -198,7 +198,10 @@ calibrated model. `why` and `info` show the set and the calibration. The CLI
 calibrates classifiers; calibrate a Regression model through the library or the
 connectors. On a Regression model (saved by the library or a connector),
 `predict` prints the value with an empty probability, and `-set` the interval
-`[lo, hi]`.
+`[lo, hi]`. `predict` and `eval` take no cut: they decide at 0.5, and `predict`
+prints the probability of the class it chose. To apply a cut from `tune`, flag
+the positive class when its probability (one minus the printed one for the
+other class) is at least the cut.
 
 ### train flags
 
