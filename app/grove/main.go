@@ -161,6 +161,20 @@ func train(args []string) error {
 	if *in == "" || *target == "" {
 		return fmt.Errorf("train needs -in and -target")
 	}
+	// grove.Params swaps an out-of-range value for its default without an
+	// error, so refuse them here. A NaN passes and is rejected by the library.
+	switch {
+	case *rounds < 1:
+		return fmt.Errorf("-rounds must be >= 1")
+	case *depth < 1:
+		return fmt.Errorf("-depth must be >= 1")
+	case *lr <= 0:
+		return fmt.Errorf("-lr must be > 0")
+	case *subsample <= 0 || *subsample > 1:
+		return fmt.Errorf("-subsample must be > 0 and <= 1")
+	case *valFrac < 0 || *valFrac > 0.5:
+		return fmt.Errorf("-valfrac must be from 0 to 0.5")
+	}
 
 	header, rows, err := readCSV(*in)
 	if err != nil {
