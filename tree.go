@@ -353,6 +353,11 @@ func subInto(dst, a, b []float64) {
 // clean dataset yields the same split as if the feature had no missing bin.
 func (b *builder) bestSplit(hg, hh []float64, G, H float64) (bestF, bestBin int, bestGain float64, defaultLeft bool) {
 	bestF, bestBin, bestGain, defaultLeft = -1, 0, b.p.gamma, true
+	try := func(f, bin int, GL, HL float64, left bool) {
+		if g, ok := b.gainOf(GL, HL, G, H); ok && g > bestGain {
+			bestF, bestBin, bestGain, defaultLeft = f, bin, g, left
+		}
+	}
 	for f := 0; f < b.ar.d; f++ {
 		nbReg := len(b.edges[f]) + 1 // regular bins 0..nbReg-1
 		if nbReg < 2 {
@@ -366,19 +371,11 @@ func (b *builder) bestSplit(hg, hh []float64, G, H float64) (bestF, bestBin int,
 			GL += hg[off+bin]
 			HL += hh[off+bin]
 			if !hasMissing {
-				if g, ok := b.gainOf(GL, HL, G, H); ok && g > bestGain {
-					bestF, bestBin, bestGain, defaultLeft = f, bin, g, true
-				}
+				try(f, bin, GL, HL, true)
 				continue
 			}
-			// missing left: regular-left plus the missing mass
-			if g, ok := b.gainOf(GL+Gm, HL+Hm, G, H); ok && g > bestGain {
-				bestF, bestBin, bestGain, defaultLeft = f, bin, g, true
-			}
-			// missing right: regular-left only (missing falls to the right)
-			if g, ok := b.gainOf(GL, HL, G, H); ok && g > bestGain {
-				bestF, bestBin, bestGain, defaultLeft = f, bin, g, false
-			}
+			try(f, bin, GL+Gm, HL+Hm, true) // missing left: regular-left plus the missing mass
+			try(f, bin, GL, HL, false)      // missing right: regular-left only
 		}
 	}
 	return
