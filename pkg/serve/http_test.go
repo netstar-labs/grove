@@ -69,7 +69,7 @@ func TestCrossOriginRefused(t *testing.T) {
 }
 
 // A body over the limit is a 413, not a 400: the request is well formed, only
-// too large. The limit is lowered here so the test need not send 256 MiB.
+// too large. The limit is lowered here so the test need not send 32 MiB.
 func TestBodyTooLarge(t *testing.T) {
 	old := maxBody
 	maxBody = 200
@@ -374,5 +374,23 @@ func TestLabelledWorkLimit(t *testing.T) {
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "13 rows; at most 12") {
 			t.Errorf("%s with 13 rows: %d %s, want 400 naming the limit", path, w.Code, w.Body)
 		}
+	}
+}
+
+// TestBodyCapSize: the real cap is 32 MiB. Decoding takes up to about 31 times
+// a hostile body's size in memory (8M one-number rows), so the cap is what
+// bounds one request's memory: a body just over 32 MiB is a 413, one just
+// under it is decoded.
+func TestBodyCapSize(t *testing.T) {
+	h := New(t.TempDir()).Handler()
+	body := func(n int) string { // a valid /predict body of exactly n bytes, padded with spaces
+		const a, b = `{"features":`, `[[1,2]]}`
+		return a + strings.Repeat(" ", n-len(a)-len(b)) + b
+	}
+	if w := sendHdr(t, h, "POST", "/predict", "", nil, body(32<<20)); w.Code != http.StatusConflict { // no model: 409, past the decoder
+		t.Errorf("a body of 32 MiB: %d, want 409", w.Code)
+	}
+	if w := sendHdr(t, h, "POST", "/predict", "", nil, body(32<<20+1)); w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("a body of 32 MiB + 1: %d, want 413", w.Code)
 	}
 }

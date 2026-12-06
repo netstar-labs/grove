@@ -434,7 +434,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |
 | 409 | no model is loaded; `/predict` with `assess` or `/counterfactual` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |
-| 413 | a body over 256 MiB |
+| 413 | a body over 32 MiB (about 150000 rows of 20 features; split a larger batch, or score it with `grove predict`) |
 | 500 | the disk fails on a save (`/save`, or the `save` of `/train` or `/calibrate`, which then also says `"current": true`: the new model is current but not saved), or on `/load`, or a stored model will not load (corrupt, or its hash does not match); a reply that cannot be encoded; a bug, never a 200 with an empty body |
 
 A model saved before the why tools still works with `/why` (its `notes` say
@@ -451,7 +451,7 @@ as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
 MCP reads one JSON-RPC message per line. A bad line does not end the session or
 lose the model: invalid JSON gets error -32700, and a batch (an array) or any
 line that is not a request object gets -32600, each with `"id": null` (or the
-request's id, for a non-string `method`). A line over 256 MiB gets -32700 and is
+request's id, for a non-string `method`). A line over 32 MiB gets -32700 and is
 dropped. Blank lines are skipped, and a message with no `id` still gets no reply.
 
 MCP is stricter than HTTP about arguments. A tool call with an argument the tool

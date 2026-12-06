@@ -836,3 +836,24 @@ func TestServeOverlongLine(t *testing.T) {
 	}
 	errReply(t, rs[3], -32700, nil)
 }
+
+// TestServeLineCapSize: the real cap is 32 MiB, the same as the HTTP body.
+func TestServeLineCapSize(t *testing.T) {
+	pad := func(id, n int) string { // a valid ping of exactly n bytes
+		p := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"ping","x":"`, id)
+		return p + strings.Repeat("a", n-len(p)-2) + `"}`
+	}
+	in := pad(1, 32<<20) + "\n" + pad(2, 32<<20+1) + "\n"
+	var out bytes.Buffer
+	if err := New(t.TempDir()).Serve(strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	rs := replies(t, out.Bytes())
+	if len(rs) != 2 {
+		t.Fatalf("%d replies, want 2", len(rs))
+	}
+	if rs[0]["error"] != nil || rs[0]["id"] != float64(1) {
+		t.Errorf("a line of 32 MiB: %v, want served", rs[0])
+	}
+	errReply(t, rs[1], -32700, nil)
+}

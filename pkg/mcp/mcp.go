@@ -20,7 +20,7 @@ import (
 
 // maxLine caps one input line, like the HTTP body cap in pkg/serve. A variable so
 // a test can lower it.
-var maxLine = 256 << 20
+var maxLine = 32 << 20
 
 // Server wraps the shared serve core.
 type Server struct{ core *serve.Server }

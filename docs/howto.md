@@ -294,7 +294,9 @@ too: `/train` at 4000000000 rows × features × trees × depth (about a minute i
 the slowest shape measured, a few hundred rows of many features; most fits take
 far less), `/predict` at 800000000 rows × trees × depth (about five seconds).
 `/tune`, `/calibrate` and `/coverage` score every row, so they take `/predict`'s
-limits. A request over a limit is a 400 that names it.
+limits. A request over a limit is a 400 that names it. A body is at most 32 MiB
+(a 413 over it), which binds before the row limits once rows are more than a few
+numbers wide: about 150000 rows of 20 features fit.
 
 Endpoints: `POST /train`, `POST /predict`, `POST /why`, `POST /sweep`,
 `POST /counterfactual`, `POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /save?name=`,
@@ -329,7 +331,7 @@ or lose the model: you get an error reply and the next line is served. Invalid
 JSON is -32700 (`parse error`). A batch array is -32600 (`batch requests are not
 supported`), and so is a line that is not a request object or has a `method`
 that is not a string (`invalid request`); the reply carries the request's `id`
-if it has one, else `null`. A line over 256 MiB is -32700 and is dropped. End
+if it has one, else `null`. A line over 32 MiB is -32700 and is dropped. End
 the session by closing stdin.
 
 Like HTTP, MCP refuses an argument it does not know, and says which. That

@@ -402,7 +402,7 @@ rows × trees × depth for `/predict` and for `/tune`, `/calibrate` and
 has no authentication: keep it on loopback or a unix socket, or behind a proxy.
 It gives a client 10 seconds to send its request headers, then no deadline: a
 request that is sent can run as long as it needs (`/train` and `/tune` take
-minutes). A kept-alive connection with no next request is closed after 2 minutes. The MCP loop reads one message per line, capped at 256 MiB like the
+minutes). A kept-alive connection with no next request is closed after 2 minutes. The MCP loop reads one message per line, capped at 32 MiB like the
 HTTP body. A bad line (invalid JSON, a batch, not a request, or over the cap)
 gets a JSON-RPC error and the loop goes on, so it never ends the session or
 drops the model; only a failed read or write ends it. The loop also recovers a

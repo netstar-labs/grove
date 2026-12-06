@@ -484,7 +484,11 @@ func (s *Server) hInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, mi)
 }
 
-var maxBody int64 = 256 << 20 // 256 MiB training payload cap; a variable only so a test can lower it
+// maxBody caps a request body. It is what bounds one request's memory:
+// decoding takes about 1.5 to 3 times a realistic body's size, but up to about
+// 31 times a hostile one's (millions of one-number rows), so 32 MiB is about
+// 1 GB at worst. A variable only so a test can lower it.
+var maxBody int64 = 32 << 20
 
 // decode reads the one JSON value in the body into v. A field v does not
 // have is an error that names it (a misspelt "Rounds" must not train with the
