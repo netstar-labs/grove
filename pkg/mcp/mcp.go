@@ -55,8 +55,11 @@ func (s *Server) Serve(in io.Reader, out io.Writer) error {
 			return err
 		}
 		resp, notification := withRecover(req.ID, func() (rpcResp, bool) { return s.handle(&req) })
-		if notification {
-			continue // notifications carry no id and get no response
+		if notification || len(req.ID) == 0 {
+			// A message with no id member is a notification, whatever its method,
+			// and gets no response (not even an error for a method not found).
+			// "id": null is a request: the raw message is then the four bytes null.
+			continue
 		}
 		if err := enc.Encode(resp); err != nil {
 			return err

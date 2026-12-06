@@ -164,6 +164,40 @@ func TestWithRecoverContainsAPanic(t *testing.T) {
 	}
 }
 
+// A message with no id is a notification and gets no reply, whatever its
+// method; "id": null is a request, and does.
+func TestNotificationsGetNoReply(t *testing.T) {
+	in := strings.Join([]string{
+		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}`,
+		`{"jsonrpc":"2.0","method":"tools/list"}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		req(1, "ping", nil),
+	}, "\n")
+	var out bytes.Buffer
+	if err := New(t.TempDir()).Serve(strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	var replies []map[string]any
+	for dec := json.NewDecoder(&out); dec.More(); {
+		var r map[string]any
+		if err := dec.Decode(&r); err != nil {
+			t.Fatal(err)
+		}
+		replies = append(replies, r)
+	}
+	if len(replies) != 1 || replies[0]["id"] != float64(1) || replies[0]["error"] != nil {
+		t.Fatalf("%d replies (%.300v), want only the ping reply", len(replies), replies)
+	}
+
+	out.Reset()
+	if err := New(t.TempDir()).Serve(strings.NewReader(`{"jsonrpc":"2.0","id":null,"method":"ping"}`), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"id":null`) {
+		t.Errorf(`"id": null request got %q, want a reply carrying a null id`, out.String())
+	}
+}
+
 func toolResultText(t *testing.T, r rpcResp) string {
 	t.Helper()
 	m, ok := r.Result.(map[string]any)
