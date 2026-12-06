@@ -48,7 +48,8 @@ lot can fill most of one bin); a column with at most `MaxBins` distinct values
 simply gets one bin per value. A constant
 column collapses to one bin. An edge lies midway between the two values it
 separates; next to -Inf or +Inf it is the largest finite value on that side,
-so an infinite value gets its own bin and every threshold saves. Bins
+so +Inf gets its own bin, and so does -Inf, except that -Inf and -MaxFloat64
+share one (no finite edge lies between them). Every threshold still saves. Bins
 exist only during training: each tree node stores the real edge value as its
 threshold, so `Predict` compares raw features and never needs the binner. The
 binned matrix is stored **feature-major** (`bt[feature][sample]`) so building a
