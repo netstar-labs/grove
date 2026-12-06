@@ -42,6 +42,13 @@ func readCSV(path string) (header []string, rows [][]string, err error) {
 	// Excel's "CSV UTF-8" starts the file with a byte-order mark; it is not
 	// part of the first column's name.
 	recs[0][0] = strings.TrimPrefix(recs[0][0], "\uFEFF")
+	seen := map[string]bool{}
+	for _, h := range recs[0] {
+		if seen[h] {
+			return nil, nil, fmt.Errorf("duplicate column %q in header", h)
+		}
+		seen[h] = true
+	}
 	return recs[0], recs[1:], nil
 }
 

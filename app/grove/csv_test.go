@@ -52,3 +52,39 @@ func TestReadCSVStripsBOM(t *testing.T) {
 		t.Errorf("BOM on the target column: %v", err)
 	}
 }
+
+// Two columns with one name cannot be told apart by name, so every command
+// that reads a CSV refuses the file instead of using the first one.
+func TestReadCSVRejectsDuplicateColumn(t *testing.T) {
+	dir := t.TempDir()
+	var sb strings.Builder
+	sb.WriteString("a,a,label\n")
+	for i := range 40 {
+		label := "no"
+		if i%2 == 0 {
+			label = "yes"
+		}
+		fmt.Fprintf(&sb, "%d,%d,%s\n", i%5, i%2, label)
+	}
+	data := writeCSV(t, dir, "dup.csv", sb.String())
+	model := filepath.Join(dir, "m.json")
+	good := writeCSV(t, dir, "good.csv", "a,b,label\n1,0,no\n2,1,yes\n3,0,no\n4,1,yes\n5,0,no\n6,1,yes\n")
+	run(t, train, "-in", good, "-target", "label", "-rounds", "3", "-out", model)
+
+	want := `duplicate column "a" in header`
+	for name, call := range map[string]func() error{
+		"train": func() error {
+			return train([]string{"-in", data, "-target", "label", "-out", model})
+		},
+		"eval": func() error {
+			return eval([]string{"-model", model, "-in", data, "-target", "label"})
+		},
+		"predict": func() error {
+			return predict([]string{"-model", model, "-in", data})
+		},
+	} {
+		if _, err := capture(t, call); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error %v, want %q", name, err, want)
+		}
+	}
+}
