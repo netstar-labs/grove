@@ -36,8 +36,10 @@ const (
 	maxRounds   = 1_000_000
 )
 
-// Params configures a fit. The zero value is not valid; use Default and adjust,
-// or rely on Fit filling unset (zero) fields with the defaults below.
+// Params configures a fit. The zero value is usable: Fit fills unset (zero)
+// fields with the defaults below, and an empty Objective means Binary.
+// Multiclass needs NumClass of 2 or more. Default gives the same values
+// explicitly.
 type Params struct {
 	Objective      string  // Binary, Multiclass, or Regression
 	NumClass       int     // classes for Multiclass (ignored for Binary)
