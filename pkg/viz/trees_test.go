@@ -319,3 +319,68 @@ func TestTreePathRealModel(t *testing.T) {
 		}
 	}
 }
+
+// TestPageOpenTables: OpenTables opens every table view and changes nothing
+// else, and a feature name that spells the tag cannot forge one.
+func TestPageOpenTables(t *testing.T) {
+	m, X := splitModel(t)
+	forged := "<details>" + hostile
+	m.FeatureNames = []string{forged, "ips", "noise"}
+	e, err := m.SHAP(X[0], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf, err := Waterfall(e, WaterfallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sw, err := m.Sweep(X[0], 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv, err := Sweep(sw, SweepOptions{Unit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sm, err := SplitMap(m, X[0], SplitMapOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, _ := m.TreeNodes(0, 0)
+	path, _ := m.TreePath(0, 0, X[0])
+	tp, err := TreePath(nodes, path, TreeOptions{Names: m.FeatureNames, X: X[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secs := []Section{{Heading: forged, Body: wf}, {Heading: "b", Body: sv}, {Heading: "c", Body: sm}, {Heading: "d", Body: tp}}
+
+	render := func(open bool) string {
+		var b strings.Builder
+		if err := Page(&b, Doc{Title: forged, Sections: secs, OpenTables: open}); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	closed, open := render(false), render(true)
+	if n := strings.Count(closed, "<details>"); n != 4 || strings.Contains(closed, "<details open>") {
+		t.Errorf("closed page: %d <details>, want 4 and none open", n)
+	}
+	if n := strings.Count(open, "<details open>"); n != 4 || strings.Contains(open, "<details>") {
+		t.Errorf("open page: %d <details open>, want 4 and no closed one", n)
+	}
+	// Open and closed differ only by the word "open" on those four tags.
+	if strings.ReplaceAll(open, "<details open>", "<details>") != closed {
+		t.Error("OpenTables changed more than the <details> tags")
+	}
+	// The feature name that spells the tag is escaped everywhere it is drawn.
+	if strings.Count(open, "<details") != 4 {
+		t.Errorf("%d <details tags on the page, want exactly the 4 tables", strings.Count(open, "<details"))
+	}
+	if !strings.Contains(open, "&lt;details&gt;") {
+		t.Error("the feature name is not on the page, escaped")
+	}
+	// The caller's sections are not changed.
+	if strings.Contains(string(secs[0].Body), "<details open>") {
+		t.Error("Page rewrote the caller's Body")
+	}
+}

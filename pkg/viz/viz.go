@@ -24,6 +24,7 @@ import (
 	"io"
 	"math"
 	"strconv"
+	"strings"
 )
 
 // Section is one titled block of a page: a heading, an optional line of
@@ -39,10 +40,26 @@ type Doc struct {
 	Title    string // the page title and its heading
 	Subtitle string // one line under the heading, e.g. the verdict
 	Sections []Section
+	// OpenTables writes every chart's table view already open. A collapsed
+	// table is hidden when a page is printed or saved as a PDF; open, the
+	// numbers go with the picture.
+	OpenTables bool
 }
 
 // Page writes d as a complete HTML document.
-func Page(w io.Writer, d Doc) error { return pageTmpl.Execute(w, d) }
+func Page(w io.Writer, d Doc) error {
+	if d.OpenTables {
+		// Every table view is a <details> this package wrote. Text from a model
+		// or a CSV is escaped, so it can never contain that tag: only ours match.
+		secs := make([]Section, len(d.Sections))
+		for i, s := range d.Sections {
+			s.Body = template.HTML(strings.ReplaceAll(string(s.Body), "<details>", "<details open>"))
+			secs[i] = s
+		}
+		d.Sections = secs
+	}
+	return pageTmpl.Execute(w, d)
+}
 
 var pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
 <html lang="en">
