@@ -372,6 +372,48 @@ func TestVizTreeMulticlass(t *testing.T) {
 // a section fails here until the pages are regenerated. Bytes are not compared:
 // float rounding differs across architectures, which can change the last digits
 // and, rarely, which tree is the most influential.
+// exampleSections lists a page's section headings with the numbers and the
+// per-feature sweep names normalised, so a regenerated page compares equal.
+func exampleSections(page string) []string {
+	var out []string
+	for _, m := range regexp.MustCompile(`<h2>([^<]*)</h2>`).FindAllStringSubmatch(page, -1) {
+		h := regexp.MustCompile(`^Sweep: .*`).ReplaceAllString(m[1], "Sweep")
+		h = regexp.MustCompile(`\d+`).ReplaceAllString(h, "N")
+		out = append(out, h)
+	}
+	return out
+}
+
+// readExample reads a committed example page and checks it is sound: no script,
+// its Content-Security-Policy, and wantSVGs charts that are well-formed XML.
+func readExample(t *testing.T, file string, wantSVGs int) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "viz", "examples", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	if strings.Contains(strings.ToLower(page), "<script") || !strings.Contains(page, "default-src 'none'") {
+		t.Errorf("%s: has a script or lacks its Content-Security-Policy", file)
+	}
+	svgs := regexp.MustCompile(`(?s)<svg.*?</svg>`).FindAllString(page, -1)
+	if len(svgs) != wantSVGs {
+		t.Errorf("%s: %d charts, want %d", file, len(svgs), wantSVGs)
+	}
+	for _, s := range svgs {
+		dec := xml.NewDecoder(strings.NewReader(s))
+		for {
+			if _, err := dec.Token(); err != nil {
+				if err != io.EOF {
+					t.Errorf("%s: an svg is not well-formed: %v", file, err)
+				}
+				break
+			}
+		}
+	}
+	return page
+}
+
 func TestVizExamples(t *testing.T) {
 	cases := []struct {
 		file, data, target, ignore string
@@ -382,39 +424,8 @@ func TestVizExamples(t *testing.T) {
 		{"loan-row1.html", "loan", "repaid", "", 100, 3, 1, "predicted no"},
 		{"sensors-row3.html", "sensors", "state", "", 150, 4, 3, "predicted bearing_wear"},
 	}
-	headings := func(page string) []string {
-		var out []string
-		for _, m := range regexp.MustCompile(`<h2>([^<]*)</h2>`).FindAllStringSubmatch(page, -1) {
-			h := regexp.MustCompile(`^Sweep: .*`).ReplaceAllString(m[1], "Sweep")
-			h = regexp.MustCompile(`\d+`).ReplaceAllString(h, "N")
-			out = append(out, h)
-		}
-		return out
-	}
 	for _, c := range cases {
-		b, err := os.ReadFile(filepath.Join("..", "..", "docs", "viz", "examples", c.file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		committed := string(b)
-		if strings.Contains(strings.ToLower(committed), "<script") || !strings.Contains(committed, "default-src 'none'") {
-			t.Errorf("%s: has a script or lacks its Content-Security-Policy", c.file)
-		}
-		svgs := regexp.MustCompile(`(?s)<svg.*?</svg>`).FindAllString(committed, -1)
-		if len(svgs) != 5 { // waterfall, two sweeps, split map, tree
-			t.Errorf("%s: %d charts, want 5", c.file, len(svgs))
-		}
-		for _, s := range svgs {
-			dec := xml.NewDecoder(strings.NewReader(s))
-			for {
-				if _, err := dec.Token(); err != nil {
-					if err != io.EOF {
-						t.Errorf("%s: an svg is not well-formed: %v", c.file, err)
-					}
-					break
-				}
-			}
-		}
+		committed := readExample(t, c.file, 5) // waterfall, two sweeps, split map, tree
 		if !strings.Contains(committed, c.headline) {
 			t.Errorf("%s: headline lacks %q", c.file, c.headline)
 		}
@@ -428,7 +439,7 @@ func TestVizExamples(t *testing.T) {
 		}
 		run(t, train, targs...)
 		fresh := vizPage(t, "-model", model, "-in", filepath.Join(dir, "review.csv"), "-row", fmt.Sprint(c.row), "-sweeps", "2", "-splits", "4")
-		if got, want := headings(fresh), headings(committed); !slices.Equal(got, want) {
+		if got, want := exampleSections(fresh), exampleSections(committed); !slices.Equal(got, want) {
 			t.Errorf("%s is stale: the command now draws sections %v, the committed page has %v; run docs/viz/examples/generate.sh", c.file, got, want)
 		}
 	}
@@ -616,5 +627,23 @@ func TestVizModelPageUnusedFeature(t *testing.T) {
 	}
 	if !strings.Contains(page, `<tr><td>flat</td><td class="n">0</td><td class="n">0.00%</td><td class="n">0</td></tr>`) {
 		t.Error("the table lacks the unused feature at zero")
+	}
+}
+
+// TestVizModelExample: the committed model page is sound, and a fresh run of
+// the command in generate.sh draws the same sections.
+func TestVizModelExample(t *testing.T) {
+	committed := readExample(t, "phishing-model.html", 2) // importance, split map
+	dir := datasetDir("phishing")
+	model := filepath.Join(t.TempDir(), "m.json")
+	run(t, train, "-in", filepath.Join(dir, "train.csv"), "-target", "label", "-ignore", "source,url", "-rounds", "200", "-depth", "4", "-out", model)
+	fresh := vizPage(t, "-model", model, "-splits", "4")
+	if got, want := exampleSections(fresh), exampleSections(committed); !slices.Equal(got, want) {
+		t.Errorf("phishing-model.html is stale: the command now draws sections %v, the committed page has %v; run docs/viz/examples/generate.sh", got, want)
+	}
+	for _, want := range []string{"200 (200 rounds × 1 class)", "(verified)", "domain_age_days"} {
+		if !strings.Contains(committed, want) {
+			t.Errorf("phishing-model.html lacks %q", want)
+		}
 	}
 }

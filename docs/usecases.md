@@ -107,7 +107,9 @@ A reviewer handling "this verdict is wrong" sees, for one row:
    draws items 2 and 3's inputs as one page (bars that chain to the score, the
    exact sweep of the features that mattered with the row marked) that can be
    attached to the case (add `-tables` so the numbers print with the picture). See
-   [viz/](viz/README.md).
+   [viz/](viz/README.md). The same command with no row, `grove viz -model m.json
+   -o model.html`, draws the model for the file that pins it: its hash, how it was
+   trained, which features it leans on and what ranges it saw.
 
 Two-feature counterfactuals matter here because of the shape of the rules a
 model learns:
@@ -198,6 +200,9 @@ Two cheap signals, no separate drift system:
   whose value lies beyond the model's cuts, or in a stretch it never cut, is in a
   region where the model has made no distinctions, which is worth knowing before
   trusting its verdict ([viz/](viz/README.md#3-where-the-model-cuts-split-map)).
+  Drawn with no row, the same split map and a gain-importance chart show which
+  features the model uses at all ([viz/](viz/README.md#the-model-page)); gain
+  favours features with many split points, so read it as what the model used.
 - Run `counterfactual` over a labelled set and look at the distribution of the
   cheapest flip. Many verdicts that flip on a tiny change, especially to a
   feature that should not matter, mark where the model is fragile. Pairs catch

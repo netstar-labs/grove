@@ -30,6 +30,9 @@ grove="$tmp/grove"
 "$grove" viz -model "$tmp/phishing.json" -in "$data/phishing/review.csv" -row 1 \
     $opts -o "$here/phishing-row1.html"
 
+# The same model, drawn on its own: no row, so no waterfall, sweeps or tree.
+"$grove" viz -model "$tmp/phishing.json" -splits 4 -o "$here/phishing-model.html"
+
 # Binary: a loan applicant close to the cut, so the bars pull both ways.
 "$grove" train -in "$data/loan/train.csv" -target repaid \
     -rounds 100 -depth 3 -out "$tmp/loan.json" >/dev/null

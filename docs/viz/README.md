@@ -1,4 +1,4 @@
-# grove viz: one row, drawn
+# grove viz: one row, or the model, drawn
 
 `grove viz` turns one row's explanation into a single HTML page you can open, keep or
 send: what moved its score, how the model's output changes along the features that
@@ -10,6 +10,8 @@ page only draws it, so a chart cannot disagree with the text output.
 grove viz -model model.json -in rows.csv -row 3 -o row3.html
 open row3.html          # macOS; any browser opens it
 ```
+
+Give it no row and it draws the model instead: [the model page](#the-model-page).
 
 The page is one file: no script, no external font or image, and a
 Content-Security-Policy that forbids both. It follows the browser's light or dark
@@ -92,6 +94,46 @@ Only the path is drawn, so the chart is the same size for a tree of any depth.
 Hover a box for the node's gain and cover. On a multiclass model it is a tree of
 the class being explained (`-class`).
 
+## The model page
+
+```sh
+grove viz -model model.json -o model.html
+```
+
+With no `-in`, `-row` or `-source`, `grove viz` needs only the model file and draws
+the model itself, with no row marked:
+
+- **The model**: a table of what the file says about itself: its content hash (and
+  whether the file stored it or it was computed), what it predicts, classes,
+  feature and tree counts, learning rate, how it was trained (rows, the data hash,
+  the parameters), monotone constraints and calibration. A fact an older model file
+  does not record is said to be unrecorded; it is never guessed.
+- **What the model uses**: each feature's share of the model's total split gain,
+  as ranked bars.
+
+  ![Ranked bars of each feature's share of the model's split gain](img/importance.png)
+
+  Split gain is what a feature's splits bought on the training rows, summed over
+  every tree. It says what the model *used*, not what is true of the world, and
+  it favours features with many possible split points; a feature the model never
+  split on has no bar and is named under the chart. `-top N` draws N bars and folds
+  the rest into one, so the bars still add up to 100%. The table view lists every
+  feature with its total gain, its share and how many splits it has. The shares
+  are `Model.Importance()` divided by its sum (a test checks the bars against it).
+- **Where the model cuts**: the split map of [chart 3](#3-where-the-model-cuts-split-map),
+  without a row's line (`-splits N` panels, 0 for none).
+- **What training saw**: each feature's lowest and highest training value and how
+  many values were present or missing. A row outside a range is one the model has
+  no evidence for. A model saved by an older version records none, so this section
+  is left out and `viz` says so on stderr.
+
+The page answers "what does this model use?", not "why this row?". It is not a
+Shapley importance: that would need rows to average over, and a feature a model
+splits on often can still matter little to the rows you care about. For one
+row's why, draw the row. `-tables` and `-top` apply to this page; the options that
+describe one row (`-feature`, `-sweeps`, `-tree`, `-class`, `-cut`, `-margin`) are
+refused by name, not ignored.
+
 ## The table under every chart
 
 ![The waterfall with its table view open: feature, value, effect and running total](img/table-view.png)
@@ -114,26 +156,29 @@ grove viz -model model.json -in rows.csv -row 3 -tables -o row3.html
 
 ## Examples
 
-Three pages, made by [`examples/generate.sh`](examples/generate.sh) from the shipped
+Four pages, made by [`examples/generate.sh`](examples/generate.sh) from the shipped
 [example datasets](../../example/data/README.md) with the commands their
 walkthroughs use. Open them in a browser:
 
 | Page | Model | What it shows |
 |---|---|---|
 | [`phishing-row1.html`](examples/phishing-row1.html) | binary, 200 trees | A verdict the model is sure of: P(phish) = 0.99. A young domain (+4.2) and many IPs (+2.3) dominate; the sweep of `domain_age_days` shows the verdict flipping at about 60 days (P falls from 0.96 to 0.06 between 58.5 and 64.5). |
+| [`phishing-model.html`](examples/phishing-model.html) | binary, 200 trees | The same model with no row: its card, the share of gain per feature (the URL length, the IP count, the subdomain count and the domain age take 93% between them; `has_https` takes 0.2%), the split map and the training ranges. |
 | [`loan-row1.html`](examples/loan-row1.html) | binary, 100 trees | An applicant just under the cut (P(yes) = 0.41). Red and blue bars pull both ways, which is the shape of a borderline verdict. |
 | [`sensors-row3.html`](examples/sensors-row3.html) | multiclass, 150 trees | A worn bearing (P = 0.98). Sweeps coloured by predicted class; the split map shows `vibration_rms` = 5.8 past every cut the model makes on it. |
 
-They use `-sweeps 2 -splits 4` (the defaults are 3 and 6) to keep each file small:
-77, 60 and 177 KB. With the defaults the same pages are 123, 74 and 266 KB. The
+The row pages use `-sweeps 2 -splits 4` (the defaults are 3 and 6) to keep each file
+small: 77, 60 and 177 KB. With the defaults the same pages are 123, 74 and 266 KB.
+The model page uses `-splits 4` and is 41 KB. The
 numbers quoted above are from the committed pages; floating-point rounding differs
 a little between machines (see [the datasets README](../../example/data/README.md)),
 so a regenerated page can differ in the last digits and, rarely, in which tree is
-the most influential. A test (`TestVizExamples`) checks the committed pages are
-sound and have the sections `grove viz` draws today, and fails if they go stale.
+the most influential. Tests (`TestVizExamples`,
+`TestVizModelExample`) check the committed pages are sound and have the sections
+`grove viz` draws today, and fail if they go stale.
 
-The images in this guide are the light-scheme render of these pages' charts; the
-table image is the same loan waterfall rendered from a page made with
+The images in this guide are the light-scheme render of these pages' charts (the
+importance image is from `phishing-model.html`); the table image is the same loan waterfall rendered from a page made with
 `-sweeps 0 -splits 0 -tree -1 -tables`.
 
 A regression model cannot be trained from the CLI, so
@@ -147,18 +192,21 @@ GOWORK=off go run ./example/viz -o /tmp/grove-viz && open /tmp/grove-viz/regress
 ## Flags
 
 ```
-grove viz -model m.json -in rows.csv (-row N | -source S) -o page.html
+grove viz -model m.json -in rows.csv (-row N | -source S) -o page.html      one row
+grove viz -model m.json -o page.html                                        the model, no row
     [-feature a,b | -sweeps 3]   sweeps: named features, or the N that moved the score most (0 for none)
     [-splits 6]                  split-map panels (0 for none)
     [-tree N]                    draw round N (1-based); 0 the most influential, -1 none
-    [-top 10]                    waterfall bars before the rest fold into one
+    [-top 10]                    bars before the rest fold into one (waterfall, or importance)
     [-tables]                    write every table view open (for printing or a PDF)
     [-class name|index]          multiclass: which class's score to explain
     [-cut 0.5 | -margin m]       binary decision cut, as for why and sweep
 ```
 
-`-o` is required: a file, or `-` for stdout. It needs exactly one row. Nothing is
-written if anything fails.
+`-o` is required: a file, or `-` for stdout. A row page needs exactly one row; with
+`-in` but no row, `viz` refuses rather than guess. The model page is drawn only when
+`-in`, `-row` and `-source` are all absent, and refuses the row-only flags. Nothing
+is written if anything fails.
 
 ## From Go
 
@@ -169,10 +217,13 @@ e, _ := m.SHAP(x, 0)
 wf, _ := viz.Waterfall(e, viz.WaterfallOptions{Scale: "log-odds of bad", Label: "row 3"})
 s, _ := m.Sweep(x, f, 0)
 sw, _ := viz.Sweep(s, viz.SweepOptions{Score: "P(bad)", Unit: true, Cut: &cut, Range: &m.Ranges[f]})
-sm, _ := viz.SplitMap(m, x, viz.SplitMapOptions{Top: 6})
+sm, _ := viz.SplitMap(m, x, viz.SplitMapOptions{Top: 6}) // x nil: no row marked
 nodes, _ := m.TreeNodes(round, 0)
 path, _ := m.TreePath(round, 0, x)
 tp, _ := viz.TreePath(nodes, path, viz.TreeOptions{Names: m.FeatureNames, X: x})
+card, _ := viz.ModelCard(m)                              // the model page's pieces: no row needed
+imp, _ := viz.Importance(m, viz.ImportanceOptions{Top: 10})
+rg, _ := viz.Ranges(m)
 viz.Page(w, viz.Doc{Title: "row 3", Sections: []viz.Section{{Heading: "Why", Body: wf}, ...}})
 ```
 
@@ -194,8 +245,11 @@ header through the package and the CLI.
   that spans orders of magnitude, with its interesting threshold near zero, draws
   that threshold as a sliver (the `domain_age_days` cliff in the phishing example
   is one). The table view has the exact values.
-- **One row, one page.** There is no model-wide page yet (importance and split maps
-  without a row).
+- **Gain, not Shapley, on the model page.** The importance bars are split gain, which
+  favours features with many split points and says nothing about any one row. A
+  mean-|Shapley| importance over a set of rows is not drawn yet.
+- **One row, or no row.** A page is one row's or the model's; there is no page that
+  compares rows.
 - **Size.** A page grows with the number of regimes, about 0.5 KB each.
 - **Browsers.** The charts were checked in WebKit, in light and dark. Chrome and
   Firefox were not tried. Hover text is the browser's native SVG tooltip; there is
@@ -215,6 +269,6 @@ sh docs/viz/examples/generate.sh
 ```
 
 builds the CLI into a temporary directory, retrains each model, and rewrites the
-three pages (with their tables collapsed, as a user gets them). The PNGs in `img/`
+four pages (with their tables collapsed, as a user gets them). The PNGs in `img/`
 are cropped renders of those pages' charts (macOS QuickLook, light scheme, resized
 to 1000 px wide) and are not regenerated by the script.
