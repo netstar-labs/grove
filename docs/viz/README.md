@@ -141,6 +141,35 @@ the model did to them:
   per class, each for that class's score; `-class` draws one. `-rows N` explains at
   most N rows (default 2000, evenly spaced from the first; 0 for all) and the page
   says when it sampled. Every row's explanation is checked to add up to its score.
+- **How the output depends on each feature** (only with `-in`): the average output
+  of the model over the file's rows as one feature takes each value in turn, drawn
+  for the four features with the most split gain.
+
+  ![Partial dependence of P(phish) on url_length, ip_count and others, as steps with decile ticks and the trained range shaded](img/dependence.png)
+
+  This is partial dependence. For each value of the feature, every row has that
+  feature set to the value and the model's output is averaged over the rows. A
+  tree compares a feature only with its own split thresholds, so the average is
+  *exactly* a step function that changes only at those thresholds, which is what
+  the chart draws (one step per regime between thresholds, one line per class on a
+  multiclass model, all panels on one vertical scale so the heights compare). The
+  small ticks under each curve mark the deciles of the file's values, the shaded
+  band is the range the model trained on, and a dot at the right is what the
+  feature being missing gives (drawn only if some tree splits on it). Hover a
+  column for the exact mean over the span of values it covers; the table view
+  lists every regime of every feature. In the phishing example the average
+  P(phish) rises from 0.096 to 0.429 across `url_length` (0.43 of swing, the
+  largest of the four; `ip_count` has 0.11). `-dependence N` draws N panels
+  (default 4, 0 for none), taking the features with the most split gain.
+
+  Read it for what it is. It describes the model on *these* rows, not the world.
+  Where the file has few rows (the ticks thin out) the curve is built from values
+  of the feature paired with other features' values the data never shows together,
+  and correlated features make that worse. A flat curve says the average did not
+  move, not that no row's output did: the model's effect on one row can be large
+  and cancel in the mean, which is what the row's sweep shows. The values are
+  computed in one pass of each tree per row, and a test checks them against a
+  plain loop over `Predict`.
 - **Where the model cuts**: the split map of [chart 3](#3-where-the-model-cuts-split-map),
   without a row's line (`-splits N` panels, 0 for none).
 - **What training saw**: each feature's lowest and highest training value and how
@@ -157,7 +186,8 @@ model used and the Shapley chart as what it did to the rows you gave. Neither sa
 why one row got its verdict; for that, draw the row. `-tables`, `-top` and `-splits`
 apply to this page; the options that describe one row (`-feature`, `-sweeps`,
 `-tree`, `-cut`, `-margin`) are refused by name, not ignored, and so is `-class`
-when there is no `-in`.
+when there is no `-in`. `-dependence` given on purpose without `-in` is an error
+too, since there are no rows to average over.
 
 ## The table under every chart
 
@@ -188,13 +218,14 @@ walkthroughs use. Open them in a browser:
 | Page | Model | What it shows |
 |---|---|---|
 | [`phishing-row1.html`](examples/phishing-row1.html) | binary, 200 trees | A verdict the model is sure of: P(phish) = 0.99. A young domain (+4.2) and many IPs (+2.3) dominate; the sweep of `domain_age_days` shows the verdict flipping at about 60 days (P falls from 0.96 to 0.06 between 58.5 and 64.5). |
-| [`phishing-model.html`](examples/phishing-model.html) | binary, 200 trees | The same model with no row: its card, the share of gain per feature (the URL length, the IP count, the subdomain count and the domain age take 93% between them; `has_https` takes 0.2%), the mean Shapley value of each feature over the 1,500 test rows, the split map and the training ranges. |
+| [`phishing-model.html`](examples/phishing-model.html) | binary, 200 trees | The same model with no row: its card, the share of gain per feature (the URL length, the IP count, the subdomain count and the domain age take 93% between them; `has_https` takes 0.2%), the mean Shapley value of each feature over the 1,500 test rows, partial dependence for those four features (P(phish) rises from 0.096 to 0.429 across `url_length`), the split map and the training ranges. |
 | [`loan-row1.html`](examples/loan-row1.html) | binary, 100 trees | An applicant just under the cut (P(yes) = 0.41). Red and blue bars pull both ways, which is the shape of a borderline verdict. |
 | [`sensors-row3.html`](examples/sensors-row3.html) | multiclass, 150 trees | A worn bearing (P = 0.98). Sweeps coloured by predicted class; the split map shows `vibration_rms` = 5.8 past every cut the model makes on it. |
 
 The row pages use `-sweeps 2 -splits 4` (the defaults are 3 and 6) to keep each file
 small: 77, 60 and 177 KB. With the defaults the same pages are 123, 74 and 266 KB.
-The model page uses `-splits 4` and is 47 KB. The
+The model page uses `-splits 4` and is 97 KB, about half of it the four
+dependence panels (`-dependence 0` leaves them out). The
 numbers quoted above are from the committed pages; floating-point rounding differs
 a little between machines (see [the datasets README](../../example/data/README.md)),
 so a regenerated page can differ in the last digits and, rarely, in which tree is
@@ -203,7 +234,7 @@ the most influential. Tests (`TestVizExamples`,
 `grove viz` draws today, and fail if they go stale.
 
 The images in this guide are the light-scheme render of these pages' charts (the
-importance image is from `phishing-model.html`); the table image is the same loan waterfall rendered from a page made with
+importance, Shapley and dependence images are from `phishing-model.html`); the table image is the same loan waterfall rendered from a page made with
 `-sweeps 0 -splits 0 -tree -1 -tables`.
 
 A regression model cannot be trained from the CLI, so
@@ -226,6 +257,7 @@ grove viz -model m.json [-in rows.csv] -o page.html                         the 
     [-tables]                    write every table view open (for printing or a PDF)
     [-class name|index]          multiclass: which class's score to explain (model page: which Shapley chart)
     [-rows 2000]                 model page with -in: explain at most N rows, evenly spaced (0 for all)
+    [-dependence 4]              model page with -in: partial-dependence panels for the N features with the most gain (0 for none)
     [-cut 0.5 | -margin m]       binary decision cut, as for why and sweep
 ```
 
@@ -250,6 +282,8 @@ tp, _ := viz.TreePath(nodes, path, viz.TreeOptions{Names: m.FeatureNames, X: x})
 card, _ := viz.ModelCard(m)                              // the model page's pieces: no row needed
 imp, _ := viz.Importance(m, viz.ImportanceOptions{Top: 10})
 shap, _ := viz.ShapImportance(m, rows, viz.ShapOptions{Class: 0, Scale: "log-odds of bad"}) // rows: [][]float64
+pd, _ := m.PartialDependence(rows, f)                    // the average output as feature f varies over rows
+dep, _ := viz.Dependence([]*grove.PartialDependence{pd}, viz.DependenceOptions{Score: "P(bad)", Unit: true, Ranges: m.Ranges, X: rows})
 rg, _ := viz.Ranges(m)
 viz.Page(w, viz.Doc{Title: "row 3", Sections: []viz.Section{{Heading: "Why", Body: wf}, ...}})
 ```

@@ -16,6 +16,7 @@ tests check that their quoted output still matches.
 | Can the model speak to this input at all? | `Assess`, `PredictChecked` | `why` (status line), `predict -assess` | yes, by construction |
 | Which features moved this score? | `SHAP`, `Explain` | `why` (`-method saabas` for `Explain`) | additive (to float rounding); `SHAP` gives exact Shapley values, `Explain` a faster path attribution |
 | How does the output change along one feature? | `Sweep` | `sweep` | yes |
+| How does the average output over a set of rows change along one feature? | `PartialDependence` | `viz` (model page, with `-in`) | yes for those rows, to float rounding (about 1e-13) |
 | What is the smallest change that flips the class? | `Flips` | `why` | yes, one feature at a time |
 | What is the cheapest change, to one or two features, that flips the class? | `Counterfactuals` | `counterfactual` | yes, inside the training range and the rules given |
 | What cut should we use, and how good is it? | `TuneCut`, `ConfusionAt`, `Calibration` | `tune` | yes, on the rows given |
@@ -23,7 +24,7 @@ tests check that their quoted output still matches.
 | Are these evaluation rows the training rows? | `Overlap` | `eval`, `tune` (warning line) | exact for every row it samples |
 | Which model is this, and what was it trained on? | `Sum`, `Provenance`, `Ranges` | `info` | yes |
 | How do I show one row's why, sweeps, the model's cuts and its path through a tree to a person? ([guide](viz/README.md)) | `viz.Waterfall`, `viz.Sweep`, `viz.SplitMap`, `viz.TreePath` (`pkg/viz`) | `viz` | draws `SHAP`, `Sweep`, `Importance` and `TreePath` as they are, so as exact as they are |
-| How do I show what the model uses, and what it did to a set of rows? ([guide](viz/README.md#the-model-page)) | `viz.Importance`, `viz.ShapImportance`, `viz.ModelCard`, `viz.Ranges` (`pkg/viz`) | `viz` (no row) | `Importance()` as shares (split gain: what the model used; favours features with many split points) and the mean \|`SHAP`\| over the rows given (what it did to those rows, in score units); neither is about any one row or says what a change would do |
+| How do I show what the model uses, and what it did to a set of rows? ([guide](viz/README.md#the-model-page)) | `viz.Importance`, `viz.ShapImportance`, `viz.Dependence`, `viz.ModelCard`, `viz.Ranges` (`pkg/viz`) | `viz` (no row) | `Importance()` as shares (split gain: what the model used; favours features with many split points) and the mean \|`SHAP`\| over the rows given (what it did to those rows, in score units); neither is about any one row or says what a change would do |
 
 Over the network, `grove serve` answers the same questions at `POST /why`
 (assess, explain and flips per row, and the conformal set), `POST /sweep`,
@@ -134,6 +135,25 @@ thresholds, so between two adjacent thresholds every tree routes the input the
 same way. Each regime is scored once at a point inside it, and neighbours with
 identical scores are merged. The CLI marks the input's own regime and every
 place the class changes.
+
+## PartialDependence: the average output along one feature
+
+`PartialDependence(X, f)` is a `Sweep` averaged over many rows: for every regime of
+feature `f` it gives the mean output of the model over the rows `X` with `f` set,
+on every row, to a value in the regime. The output layout is `Predict`'s.
+
+It is exact for the rows given, for the same reason `Sweep` is, and it is cheap: each
+row is walked once through each tree carrying the range of regimes that reach the
+node, so the cost is rows times trees however many regimes there are. The sums are
+taken in a different order from `Predict`'s, so a mean agrees with a loop over
+`Predict` to about 1e-13, and regimes whose means differ by less than 1e-12 are
+merged.
+
+What it is not: a claim about the world or about cause. Setting `f` pairs each
+value with every row's other features, including combinations the data never has
+when features are correlated, and where no row has values of `f` near a regime
+the mean is an extrapolation. A flat average does not mean no row moved; effects
+of opposite sign cancel in a mean, and one row's `Sweep` shows them.
 
 ## Flips: the smallest change that changes the class
 
@@ -415,6 +435,10 @@ without ranges. Retrain to get everything.
   at (its upper end, just above its lower end, a random interior point, far
   out on open ends), through the production scoring path; about 12,000 probes
   per run, on Binary, Multiclass and Regression models.
+- `PartialDependence`: every regime's mean against a plain loop over `Predict`
+  with the feature set to probe points (every threshold, just either side of
+  it, gap midpoints, random values and missing), on all objectives with rows
+  placed exactly on thresholds; and a one-row dependence against `Sweep`.
 - `Flips`: compared with a brute-force search that scores every split threshold
   directly with `Predict`, at three cuts, including inputs with a feature
   missing (checking `Fills` and the class each one reaches).

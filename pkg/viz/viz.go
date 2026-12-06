@@ -20,6 +20,8 @@
 //     Model.Importance, as ranked bars.
 //   - ShapImportance: how far each feature moved the scores of a set of rows, as
 //     the mean absolute Shapley value from Model.SHAP.
+//   - Dependence: the average output of the model over a set of rows as each of
+//     some features varies, from Model.PartialDependence, as exact steps.
 //   - ModelCard and Ranges: what the model file says about itself, and the
 //     range of each feature in training.
 //

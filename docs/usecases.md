@@ -206,7 +206,11 @@ Two cheap signals, no separate drift system:
   favours features with many split points, so read it as what the model used. Give
   it rows and it adds the mean |Shapley| of each feature over them, what the model
   did to those rows; a feature with a big share of gain and a small Shapley bar is
-  one the model splits on a lot but these rows barely differ on.
+  one the model splits on a lot but these rows barely differ on. It also draws the
+  average output as each of the top features varies over those rows (partial
+  dependence), which shows the shape of an effect, such as a threshold or a
+  plateau, that one number per feature hides; it is the model on those rows, not
+  a claim about cause.
 - Run `counterfactual` over a labelled set and look at the distribution of the
   cheapest flip. Many verdicts that flip on a tiny change, especially to a
   feature that should not matter, mark where the model is fragile. Pairs catch

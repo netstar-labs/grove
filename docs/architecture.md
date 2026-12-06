@@ -196,6 +196,17 @@ exactly; `Margin(cut)` converts a probability.
   adjacent thresholds every tree routes the input the same way, so scoring one
   point per interval `(lo, hi]`, plus the missing case, gives the output along
   that feature exactly. Neighbouring intervals with identical raw scores merge.
+- **PartialDependence** is the same argument averaged over a set of rows. It does
+  not predict once per regime and row. Each row is walked once through each tree
+  carrying the stretch of the feature's thresholds that reaches the node: at a
+  split on another feature it follows the row, at a split on the feature it
+  narrows the stretch to the thresholds on each side, and at a leaf it adds the
+  value to every regime in the stretch through a difference array. The cost is
+  rows times trees whatever the number of regimes; a version that predicted once
+  per regime took up to 2.4 s per feature on the sensors example model, where
+  this takes 0.05 to 0.25 s for every feature (measured once, on a laptop). The
+  leaf values are added in a different order from `predict`, so the means agree
+  with it to about 1e-13, not bit for bit; the tests allow 1e-12.
 - **Flips** sweeps each feature and reports the nearest interval each way whose
   class differs, whether making the feature missing changes it, and (for a
   missing value) every interval that would. It ranks by distance as a share of
@@ -286,10 +297,11 @@ A set costs one `Predict`, so it is as cheap as a prediction.
 
 `pkg/viz` draws four row charts: an `Explanation` as a waterfall, a `SweepResult` as a
 step chart, a model's splits as a per-feature split map, and one row's route
-through one tree; and four model-wide pieces: a model card, the share of split
-gain per feature as ranked bars, a table of training ranges, and the mean
-absolute Shapley value of each feature over a set of rows (`SplitMap` with no row
-is the model's cuts). Only the last needs rows. It reads only exported types
+through one tree; and five model-wide pieces: a model card, the share of split
+gain per feature as ranked bars, a table of training ranges, the mean
+absolute Shapley value of each feature over a set of rows, and the average
+output as a feature varies over those rows (`SplitMap` with no row is the
+model's cuts). Only the last two need rows. It reads only exported types
 and recomputes nothing, so a chart cannot disagree with `why` or `sweep`, which
 call the same library functions; `grove viz` is a thin caller. `Waterfall`
 rechecks the identity the library promises (bias plus contributions equals the
@@ -314,9 +326,11 @@ every threshold, where `<=` and `<` disagree. The tree chart draws only the
 row's path with the branch not taken summarised beside each step, so it stays
 the same size for any tree, and it refuses nodes that loop or point outside
 the tree. The split map's stems sum to `Importance()`, which a test checks. The
-importance bars are `Importance()` over its sum, and the Shapley bars average
+importance bars are `Importance()` over its sum, the Shapley bars average
 `SHAP` over the rows after checking each row's bias and contributions add up to
-its score, and the split counts in their table
+its score, the dependence steps are `Model.PartialDependence` (the chart's tests
+fit the drawn pixels back to the library's means and thresholds, and a test
+checks each mean against a loop over `Predict`), and the split counts in their table
 are counted from `TreeNodes`; nothing is recomputed from the data. `grove viz` draws
 the model-wide page when it is given no row, from the model file alone.
 

@@ -67,7 +67,7 @@ accuracy, use the C++ giants. For a few dozen features scored inline with no
 dependencies, grove is the right-sized tool. Its explanations are exact Shapley values
 (TreeSHAP) by default, with a faster path attribution on request, and
 its "what would flip it" changes at most two features at once, and its charts draw
-one row, or the model itself: its gain importance and the mean Shapley value of each
-feature over the rows you give it. The conformal promise holds only for data
+one row, or the model itself: its gain importance, the mean Shapley value of each
+feature over the rows you give it, and the average output as the main features vary. The conformal promise holds only for data
 like the calibration rows; when the feed drifts, recalibrate. See
 [why.md](why.md) for each tool's exactness and limits.
