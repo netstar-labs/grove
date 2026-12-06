@@ -293,7 +293,8 @@ grove predict   -model model.json -in rows.csv -set                       # a se
 
 ### Per class, not on average
 
-`Mode` is `class` (the default everywhere) or `marginal`. Marginal uses one
+`Mode` is `class` (the default in the CLI and the connectors; the library's
+`Calibrate` takes it as an argument) or `marginal`. Marginal uses one
 threshold over all calibration rows, and its promise holds only on average over
 all rows. On imbalanced data the average is the common class: the rare class can
 be left out of its own set almost every time. Class mode (Mondrian conformal)
