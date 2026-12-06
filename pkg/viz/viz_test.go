@@ -280,7 +280,7 @@ func TestSweepStepsAndMarker(t *testing.T) {
 	if f(t, dot[0]["cy"]) != y(1) {
 		t.Errorf("dot at y=%s, its regime is at y=%g", dot[0]["cy"], y(1))
 	}
-	for _, want := range []string{"this row: 60", "cut 0.5", "training range", "(50, 100]", "(100, +inf)", "-inf", "this row"} {
+	for _, want := range []string{"this row: 60", "cut 0.5", "range the model trained on", "(50, 100]", "(100, +inf)", "-inf", "this row"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("output lacks %q", want)
 		}

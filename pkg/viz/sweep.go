@@ -106,9 +106,9 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 	}
 
 	const (
-		W, H             = 760.0, 316.0
+		W, H             = 760.0, 332.0
 		left, right      = 64.0, 676.0
-		plotTop, plotBot = 14.0, 250.0
+		plotTop, plotBot = 30.0, 266.0
 		missX            = 724.0
 	)
 	sx := linear{d0, d1, left, right}
@@ -151,8 +151,9 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 	}
 	fmt.Fprintf(&b, `<line class="axis" x1="%s" x2="%s" y1="%s" y2="%s"/>`, px(left), px(right), px(plotBot), px(plotBot))
 	fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s" text-anchor="middle">%s</text>`, px((left+right)/2), px(plotBot+36), esc(s.Name))
-	if o.Score != "" {
-		fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s">%s</text>`, px(left), px(plotTop-3), esc(o.Score))
+	if o.Score != "" { // rotated, in the left margin, clear of the ticks and the marker label
+		cy := px((plotTop + plotBot) / 2)
+		fmt.Fprintf(&b, `<text class="t2" x="14" y="%s" text-anchor="middle" transform="rotate(-90 14 %s)">%s</text>`, cy, cy, esc(o.Score))
 	}
 
 	// The span the model trained on.
@@ -161,7 +162,6 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 		if a < z {
 			fmt.Fprintf(&b, `<rect class="band k1" x="%s" y="%s" width="%s" height="%s" stroke="none"/>`,
 				px(sx.at(a)), px(plotTop), px(sx.at(z)-sx.at(a)), px(plotBot-plotTop))
-			fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s">training range</text>`, px(sx.at(a)+4), px(plotBot-6))
 		}
 	}
 	if o.Cut != nil {
@@ -190,11 +190,9 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 		x := sx.at(s.Value)
 		r := s.Regimes[cur]
 		fmt.Fprintf(&b, `<line class="here" x1="%s" x2="%s" y1="%s" y2="%s"/>`, px(x), px(x), px(plotTop), px(plotBot))
-		anchor, dx := "start", 6.0
-		if x > (left+right)/2 {
-			anchor, dx = "end", -6
-		}
-		fmt.Fprintf(&b, `<text x="%s" y="%s" text-anchor="%s">this row: %s</text>`, px(x+dx), px(plotTop+12), anchor, esc(num(s.Value)))
+		// The label sits above the plot, centred on the marker but kept inside it.
+		lx := math.Min(math.Max(x, left+50), right-50)
+		fmt.Fprintf(&b, `<text x="%s" y="%s" text-anchor="middle">this row: %s</text>`, px(lx), px(plotTop-8), esc(num(s.Value)))
 		fmt.Fprintf(&b, `<circle class="dot k%d" cx="%s" cy="%s" r="5"/>`, slot(r.Class), px(x), px(sy.at(r.Score)))
 	}
 
@@ -204,7 +202,7 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 		fmt.Fprintf(&b, `<circle class="dot k%d" cx="%s" cy="%s" r="%d"/>`, slot(miss.Class), px(missX), px(sy.at(miss.Score)), map[bool]int{true: 5, false: 4}[cur == missIdx])
 		fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s" text-anchor="middle">missing</text>`, px(missX), px(plotBot+16))
 		if cur == missIdx {
-			fmt.Fprintf(&b, `<text x="%s" y="%s" text-anchor="middle">this row</text>`, px(missX), px(plotTop+12))
+			fmt.Fprintf(&b, `<text x="%s" y="%s" text-anchor="middle">this row</text>`, px(missX), px(plotTop-8))
 		}
 	}
 
@@ -227,8 +225,10 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 	}
 	b.WriteString(`</svg>`)
 
-	// A legend only where colour carries identity: the classes that appear, in
-	// class order, so a class keeps its colour whatever else is on the chart.
+	// The legend names what colour and shading mean: the classes that appear,
+	// in class order so a class keeps its colour whatever else is on the chart,
+	// and the shaded span the model trained on.
+	var items []string
 	if multi {
 		seen := map[int]bool{}
 		maxc := 0
@@ -236,13 +236,17 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 			seen[r.Class] = true
 			maxc = max(maxc, r.Class)
 		}
-		b.WriteString(`<ul class="legend">`)
 		for c := 0; c <= maxc; c++ {
 			if seen[c] {
-				fmt.Fprintf(&b, `<li><i class="sw k%d"></i>%s</li>`, slot(c), esc(className(o.Classes, c)))
+				items = append(items, fmt.Sprintf(`<li><i class="sw k%d"></i>%s</li>`, slot(c), esc(className(o.Classes, c))))
 			}
 		}
-		b.WriteString(`</ul>`)
+	}
+	if useRange {
+		items = append(items, `<li><i class="sw band"></i>range the model trained on</li>`)
+	}
+	if len(items) > 0 {
+		b.WriteString(`<ul class="legend">` + strings.Join(items, "") + `</ul>`)
 	}
 
 	// The table: every regime.
