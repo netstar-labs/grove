@@ -113,6 +113,9 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	if err := s.checkName(req.Save); err != nil { // before the swap: a refused request changes nothing
 		return TrainResponse{}, err
 	}
+	if err := checkNames(req); err != nil {
+		return TrainResponse{}, err
+	}
 	m, err := grove.FitWith(req.Features, req.Labels, grove.Options{Params: req.Params, Groups: req.Groups, Weights: req.Weights, Monotone: req.Monotone})
 	if err != nil {
 		return TrainResponse{}, err
@@ -136,6 +139,43 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 		resp.Saved = req.Save
 	}
 	return resp, nil
+}
+
+// checkNames refuses feature_names that are not one distinct name per feature
+// column, and classes that are not one name per class (Binary has two; a
+// Regression has none), before a fit is spent on them. Rows or labels Fit
+// would refuse are left to it.
+func checkNames(req TrainRequest) error {
+	if names := req.FeatureNames; len(names) > 0 {
+		if len(req.Features) > 0 && len(names) != len(req.Features[0]) {
+			return badInput("feature_names has %d names for %d features", len(names), len(req.Features[0]))
+		}
+		seen := make(map[string]bool, len(names))
+		for _, n := range names {
+			if seen[n] {
+				return badInput("feature_names has a duplicate name %q", n)
+			}
+			seen[n] = true
+		}
+	}
+	if len(req.Classes) == 0 {
+		return nil
+	}
+	var want int
+	switch req.Params.Objective {
+	case grove.Binary, "": // "" is the default, Binary
+		want = 2
+	case grove.Multiclass:
+		want = req.Params.NumClass
+	case grove.Regression:
+		return badInput("classes given for a regression model")
+	default:
+		return nil // Fit refuses the objective
+	}
+	if len(req.Classes) != want {
+		return badInput("classes has %d names for %d classes", len(req.Classes), want)
+	}
+	return nil
 }
 
 // Predict scores rows with the current model.

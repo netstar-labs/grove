@@ -117,6 +117,59 @@ func TestConnectorErrors(t *testing.T) {
 	}
 }
 
+// /train refuses feature_names or classes that do not fit the model, before
+// fitting: a wrong count would be accepted, and name lookups would fail later.
+func TestTrainNamesMustFit(t *testing.T) {
+	X, y := trainData(300) // 3 features, classes 0..2
+	bin := make([]float64, len(y))
+	for i, v := range y {
+		if v > 0 {
+			bin[i] = 1
+		}
+	}
+	multi := grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 3}
+	binary := grove.Params{Objective: grove.Binary, Rounds: 3}
+	regr := grove.Params{Objective: grove.Regression, Rounds: 3}
+	abc := []string{"a", "b", "c"}
+	for _, c := range []struct {
+		name string
+		req  TrainRequest
+		want string // "" when it should train
+	}{
+		{"names fit", TrainRequest{Params: multi, Features: X, Labels: y, FeatureNames: abc, Classes: abc}, ""},
+		{"binary classes fit", TrainRequest{Params: binary, Features: X, Labels: bin, Classes: []string{"no", "yes"}}, ""},
+		{"default objective is binary", TrainRequest{Params: grove.Params{Rounds: 3}, Features: X, Labels: bin, Classes: []string{"no", "yes"}}, ""},
+		{"too few names", TrainRequest{Params: multi, Features: X, Labels: y, FeatureNames: []string{"a"}}, "feature_names"},
+		{"too many names", TrainRequest{Params: multi, Features: X, Labels: y, FeatureNames: []string{"a", "b", "c", "d"}}, "feature_names"},
+		{"duplicate names", TrainRequest{Params: multi, Features: X, Labels: y, FeatureNames: []string{"a", "b", "a"}}, "duplicate"},
+		{"too few classes", TrainRequest{Params: multi, Features: X, Labels: y, Classes: []string{"x", "y"}}, "classes"},
+		{"binary, one class", TrainRequest{Params: binary, Features: X, Labels: bin, Classes: []string{"no"}}, "classes"},
+		{"binary, three classes", TrainRequest{Params: binary, Features: X, Labels: bin, Classes: abc}, "classes"},
+		{"regression with classes", TrainRequest{Params: regr, Features: X, Labels: y, Classes: []string{"a"}}, "classes"},
+	} {
+		w, out := hreq(t, New(t.TempDir()).Handler(), "POST", "/train", c.req)
+		if c.want == "" {
+			if w.Code != http.StatusOK {
+				t.Errorf("%s: %d %s, want 200", c.name, w.Code, w.Body)
+			}
+			continue
+		}
+		if msg, _ := out["error"].(string); w.Code != http.StatusBadRequest || !strings.Contains(msg, c.want) {
+			t.Errorf("%s: %d %s, want 400 mentioning %q", c.name, w.Code, w.Body, c.want)
+		}
+	}
+	// a refused request changes nothing: the current model stays
+	h := New(t.TempDir()).Handler()
+	if w, _ := hreq(t, h, "POST", "/train", TrainRequest{Params: multi, Features: X, Labels: y}); w.Code != http.StatusOK {
+		t.Fatalf("train: %d %s", w.Code, w.Body)
+	}
+	_, before := getModel(t, h)
+	hreq(t, h, "POST", "/train", TrainRequest{Params: multi, Features: X, Labels: y, FeatureNames: []string{"a"}})
+	if _, after := getModel(t, h); after.Hash != before.Hash {
+		t.Error("a refused /train replaced the current model")
+	}
+}
+
 // /train takes groups beside params (grove.FitGrouped): the saved model
 // records how many groups were held out, and a bad list is a 400.
 func TestTrainValGroups(t *testing.T) {
