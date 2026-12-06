@@ -318,7 +318,7 @@ func fail(id json.RawMessage, code int, msg string) rpcResp {
 var tools = []map[string]any{
 	{
 		"name":        "grove_train",
-		"description": "Train a grove model from raw feature rows (null for a missing value) and labels (never null); makes it current and optionally saves it. With params.EarlyStop, groups (one integer id per row, such as a customer) makes the early-stopping hold-out take whole groups. weights (one number per row, finite and not negative) says how much each row counts in the loss; 0 leaves a row out. monotone (one integer per feature: 1, -1 or 0; Binary and Regression) makes the prediction only rise (1) or only fall (-1) with a feature, all else held.",
+		"description": "Train a grove model from raw feature rows (null for a missing value) and labels (never null); makes it current and optionally saves it. With params.EarlyStop, groups (one integer id per row, such as a customer) makes the early-stopping hold-out take whole groups. weights (one number per row, finite and not negative) says how much each row counts in the loss; 0 leaves a row out. monotone (one integer per feature: 1, -1 or 0; Binary and Regression) makes the prediction only rise (1) or only fall (-1) with a feature, all else held. Limits per call: 300000 trees (Rounds x classes), 2000000 rows x classes, and 30000000000 rows x features x trees x MaxDepth; over a limit the call fails and names it.",
 		"inputSchema": obj(map[string]any{
 			"params":        paramsSchema(),
 			"features":      rows(),
@@ -334,7 +334,7 @@ var tools = []map[string]any{
 	{
 		"name": "grove_predict",
 		"description": "Score feature rows with the current model; returns class labels/probabilities or regression values. With assess, also each row's status: determined, unresolved (a feature the model reads is missing where training never saw it missing) or outsideScope (a value past the training range); a model saved before grove recorded ranges cannot be assessed, and the call fails (retry without assess). " +
-			"With set, also each row's conformal prediction set (class indices, [] when none is plausible; regression: an interval [lo, hi]); the model must be calibrated with grove_calibrate.",
+			"With set, also each row's conformal prediction set (class indices, [] when none is plausible; regression: an interval [lo, hi]); the model must be calibrated with grove_calibrate. Limits per call: 600000 rows x classes, and 800000000 rows x trees x depth (the deepest tree).",
 		"inputSchema": obj(map[string]any{"features": rows(), "assess": boolean(), "set": boolean()}, "features"),
 	},
 	{
@@ -355,7 +355,7 @@ var tools = []map[string]any{
 	{
 		"name": "grove_why",
 		"description": "Explain the current model's verdict on each row, for a dispute or review: the prediction; status (determined, unresolved, outsideScope) with the reasons; which features moved the score (contributions that add up to the raw score, up to float rounding: method shap, the default, gives Shapley values, a fair division; method saabas is a faster path attribution that favours features split near the roots); and the nearest single-feature changes that change the class; with a calibrated model, the conformal set (or regression interval). " +
-			"Binary decides class 1 when log-odds >= margin; give margin (exact, from grove_tune) or cut (a probability in (0,1)), default 0.5. At most 10000/num_feature rows per call; a model too old for a part says so in notes.",
+			"Binary decides class 1 when log-odds >= margin; give margin (exact, from grove_tune) or cut (a probability in (0,1)), default 0.5. At most 10000/num_feature rows per call, and at most 10000000 rows x nodes x depth (the model's total tree nodes and its deepest tree); a model too old for a part says so in notes.",
 		"inputSchema": obj(map[string]any{"features": rows(), "method": str(), "margin": num(), "cut": num()}, "features"),
 	},
 	{
