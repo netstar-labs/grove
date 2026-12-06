@@ -289,7 +289,7 @@ take seconds a row; set `max_eval` lower to bound a request
 Endpoints: `POST /train`, `POST /predict`, `POST /why`, `POST /sweep`,
 `POST /counterfactual`, `POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /save?name=`,
 `POST /load?name=`, `GET /model`. Model names
-must be plain base names (no path separators). A request that must change is a
+use only letters, digits, `.`, `_` and `-`, and are not `.` or `..`. A request that must change is a
 400 (with the reason); `/load` of a missing name is a 404; no model loaded is a
 409, as are `/predict` with `assess` and `/counterfactual` on a model saved
 before grove recorded ranges, and `/predict` with `set` or `/coverage` before `/calibrate`. A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)

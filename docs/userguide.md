@@ -281,8 +281,9 @@ HTTP endpoints (the unix socket serves the same mux):
 | `GET /model` | — | current model metadata: also `hash`, `ranges`, `provenance`, `monotone`, `conformal` |
 
 `params` mirrors the `Params` struct (fields by name, e.g. `MaxDepth`; an
-unknown field is ignored). Model names must be plain base names — no path
-separators. A missing feature value is sent as `null` in any `features` or
+unknown field is ignored). Model names use only letters, digits, `.`, `_` and
+`-`, and are not `.` or `..`; anything else, a path separator or a space
+included, is a 400. A missing feature value is sent as `null` in any `features` or
 `row`; a label can never be missing, and a `null` label is a 400. Replies write
 a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 `margin` / `cut` is the Binary decision threshold (`cut` in (0,1), or 0 for the
