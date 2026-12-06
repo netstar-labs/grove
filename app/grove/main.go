@@ -7,6 +7,7 @@
 //	grove info    -model model.json
 //	grove why     -model model.json -in rows.csv [-row N | -source S] [-cut 0.5]
 //	grove sweep   -model model.json -in rows.csv -row N -feature name [-cut 0.5]
+//	grove viz     -model model.json -in rows.csv -row N -o row.html [-feature a,b] [-cut 0.5]
 //	grove tune    -model model.json -in heldout.csv -target type [-metric f1] [-bins 10]
 //	grove calibrate -model model.json -in calib.csv -target type [-alpha 0.1] [-mode class]
 //	grove coverage  -model model.json -in test.csv -target type
@@ -64,6 +65,8 @@ func main() {
 		err = why(os.Args[2:])
 	case "sweep":
 		err = sweep(os.Args[2:])
+	case "viz":
+		err = vizCmd(os.Args[2:])
 	case "tune":
 		err = tune(os.Args[2:])
 	case "calibrate":
@@ -88,7 +91,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: grove <train|predict|eval|info|why|sweep|counterfactual|tune|calibrate|coverage|serve|mcp|version> [flags]  (see -h on each)")
+	fmt.Fprintln(os.Stderr, "usage: grove <train|predict|eval|info|why|sweep|viz|counterfactual|tune|calibrate|coverage|serve|mcp|version> [flags]  (see -h on each)")
 	os.Exit(2)
 }
 
