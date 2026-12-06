@@ -36,6 +36,7 @@ func vizCmd(args []string) error {
 	treeN := fs.Int("tree", 0, "draw this round's tree (1-based) as the row's path through it; 0 the tree that moved this score most, -1 none")
 	class := fs.String("class", "", "multiclass: the class whose score to explain, by name or index (default: the predicted class; on a model page, every class)")
 	nrows := fs.Int("rows", 2000, "model page with -in: explain at most this many rows, evenly spaced (0 for all)")
+	dependence := fs.Int("dependence", 4, "model page with -in: partial-dependence panels, for the features with the most split gain (0 for none)")
 	tables := fs.Bool("tables", false, "write every table view open, so the page prints or saves as a PDF with its numbers")
 	cut := fs.Float64("cut", 0, "binary decision cut on P(class 1) (default 0.5)")
 	marginF := fs.String("margin", "", "binary decision cut as a log-odds margin, exact (overrides -cut; tune prints it)")
@@ -43,15 +44,19 @@ func vizCmd(args []string) error {
 	if *out == "" {
 		return fmt.Errorf("viz needs -o: a file to write, or - for stdout")
 	}
-	if *sweeps < 0 || *top < 1 || *splits < 0 || *treeN < -1 || *nrows < 0 {
-		return fmt.Errorf("-sweeps, -splits and -rows must be 0 or more, -top 1 or more, and -tree -1 or more")
+	if *sweeps < 0 || *top < 1 || *splits < 0 || *treeN < -1 || *nrows < 0 || *dependence < 0 {
+		return fmt.Errorf("-sweeps, -splits, -rows and -dependence must be 0 or more, -top 1 or more, and -tree -1 or more")
 	}
 	if *row == 0 && *source == "" {
-		var rowOnly []string
+		var rowOnly, needsIn []string
 		fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
 			case "feature", "sweeps", "tree", "cut", "margin":
 				rowOnly = append(rowOnly, "-"+f.Name)
+			case "dependence":
+				if *in == "" {
+					needsIn = append(needsIn, "-dependence")
+				}
 			}
 		})
 		if len(rowOnly) > 0 {
@@ -60,7 +65,10 @@ func vizCmd(args []string) error {
 		if *class != "" && *in == "" {
 			return fmt.Errorf("-class on a model page picks which class's Shapley chart to draw, and that needs -in")
 		}
-		return vizModel(vizModelArgs{model: *modelPath, in: *in, out: *out, class: *class, top: *top, splits: *splits, rows: *nrows, tables: *tables})
+		if len(needsIn) > 0 {
+			return fmt.Errorf("%s draws from the rows in -in, and none was given", strings.Join(needsIn, ", "))
+		}
+		return vizModel(vizModelArgs{model: *modelPath, in: *in, out: *out, class: *class, top: *top, splits: *splits, rows: *nrows, dependence: *dependence, tables: *tables})
 	}
 	m, header, rows, cols, err := whyInput(*modelPath, *in)
 	if err != nil {
@@ -191,6 +199,7 @@ func writePage(doc viz.Doc, out, label string) error {
 type vizModelArgs struct {
 	model, in, out, class string
 	top, splits, rows     int
+	dependence            int
 	tables                bool
 }
 
@@ -291,6 +300,15 @@ func vizModel(a vizModelArgs) error {
 				"It describes these rows, not the model alone, so a feature the model uses a lot can have a small bar if the rows barely differ on it. The table's last column gives each feature's share of split gain, to compare with what the model used.",
 			Body: body,
 		})
+	}
+	if x != nil && a.dependence > 0 {
+		sec, err := dependenceSection(m, x, a.dependence, label)
+		if err != nil {
+			return err
+		}
+		if sec != nil {
+			doc.Sections = append(doc.Sections, *sec)
+		}
 	}
 	if splits > 0 {
 		sm, err := viz.SplitMap(m, nil, viz.SplitMapOptions{Top: splits, Label: label})
@@ -415,6 +433,65 @@ func classIndex(m *grove.Model, s string) (int, error) {
 		return i, nil
 	}
 	return 0, fmt.Errorf("-class %q: want one of %s, or an index 0..%d", s, strings.Join(m.Classes, ", "), m.NumClass-1)
+}
+
+// dependenceSection draws the average output of the model as each of its n most
+// used features (by split gain) varies over the rows x. It is nil for a model
+// with no feature that earned any gain.
+func dependenceSection(m *grove.Model, x [][]float64, n int, label string) (*viz.Section, error) {
+	gain := m.Importance()
+	var order []int
+	for f, g := range gain {
+		if g > 0 {
+			order = append(order, f)
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		switch {
+		case gain[a] > gain[b]:
+			return -1
+		case gain[a] < gain[b]:
+			return 1
+		}
+		return a - b
+	})
+	if len(order) > n {
+		order = order[:n]
+	}
+	if len(order) == 0 {
+		return nil, nil
+	}
+	var pds []*grove.PartialDependence
+	for _, f := range order {
+		pd, err := m.PartialDependence(x, f)
+		if err != nil {
+			return nil, fmt.Errorf("dependence on %s: %w", featName(m, f), err)
+		}
+		pds = append(pds, pd)
+	}
+	o := viz.DependenceOptions{Ranges: m.Ranges, X: x, Label: label, Unit: true, Score: "probability"}
+	switch {
+	case m.Objective == grove.Regression:
+		o.Unit, o.Score = false, "value"
+	case m.NumClass == 1:
+		o.Score = "P(" + className(m, 1) + ")"
+	default:
+		o.Classes = make([]string, m.NumClass)
+		for i := range o.Classes {
+			o.Classes[i] = className(m, i)
+		}
+	}
+	body, err := viz.Dependence(pds, o)
+	if err != nil {
+		return nil, fmt.Errorf("dependence: %w", err)
+	}
+	return &viz.Section{
+		Heading: "How the output depends on each feature",
+		Note: "For the " + plural(len(order), "feature", "features") + " with the most split gain: set the feature to each value in turn on all " +
+			plural(len(x), "row", "rows") + " and average the model's output (partial dependence). It is exact for these rows: the output changes only at the model's split thresholds. " +
+			"The panels share one vertical scale, so a flat panel is a feature that hardly moves the average. It describes the model on these rows, not the world: where the ticks, the deciles of the rows' values, are sparse the curve is extrapolation, and for correlated features it pairs values the data never has.",
+		Body: body,
+	}, nil
 }
 
 // sampleRows picks at most max of n row indices (0 for no limit), evenly
