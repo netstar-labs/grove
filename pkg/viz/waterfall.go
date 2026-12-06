@@ -67,7 +67,7 @@ func Waterfall(e *grove.Explanation, o WaterfallOptions) (template.HTML, error) 
 	if top <= 0 {
 		top = 10
 	}
-	rows := []wfRow{{kind: kindBias, label: "bias", title: "bias: the model's average score, " + signed(e.Bias), start: 0, end: e.Bias, value: signed(e.Bias)}}
+	rows := []wfRow{{kind: kindBias, label: "bias", title: "bias: the score of a typical input (the training rows, weighted by node cover), " + signed(e.Bias), start: 0, end: e.Bias, value: signed(e.Bias)}}
 	cum := e.Bias
 	for i, c := range e.Contribs {
 		if i == top {

@@ -23,8 +23,11 @@ setting. Under every chart a **Table view** holds the same numbers as text.
 
 ![A waterfall: a bias bar, then one bar per feature, ending at the row's score](img/waterfall.png)
 
-Read it top to bottom. The first bar is the **bias**, the model's average score.
-Each feature then moves the running total: a **red** bar raises the score and a
+Read it top to bottom. The first bar is the **bias**, the score of a typical
+input: the base score plus each tree's average over its training rows, weighted by
+node cover (a hessian sum, not a row count), so it is not the plain mean of the
+rows' scores (on the training rows of the phishing example the mean score is -3.50 and
+the bias is -1.94). Each feature then moves the running total: a **red** bar raises the score and a
 **blue** bar lowers it, and the next bar starts where this one ended. The last
 bar is the row's own score. The numbers on the right are the Shapley values
 `why` prints; the direction is also the sign on the number, so colour is never the
