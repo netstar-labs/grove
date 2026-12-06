@@ -106,7 +106,8 @@ A reviewer handling "this verdict is wrong" sees, for one row:
 6. **The picture**, for a reviewer who reads charts faster than tables: `grove viz`
    draws items 2 and 3's inputs as one page (bars that chain to the score, the
    exact sweep of the features that mattered with the row marked) that can be
-   attached to the case. See [viz/](viz/README.md).
+   attached to the case (add `-tables` so the numbers print with the picture). See
+   [viz/](viz/README.md).
 
 Two-feature counterfactuals matter here because of the shape of the rules a
 model learns:

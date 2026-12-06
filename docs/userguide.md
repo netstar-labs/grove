@@ -173,7 +173,7 @@ grove sweep -model model.json -in rows.csv -row N -feature name [-cut 0.5 | -mar
 # viz — one row as a single HTML page: a waterfall of what moved its score and the
 # exact sweep of the features that moved it most. -o is required (- for stdout)
 grove viz -model model.json -in rows.csv [-row N | -source S] -o row.html \
-    [-feature a,b | -sweeps 3] [-top 10] [-splits 6] [-tree N] [-class name] [-cut 0.5 | -margin m]
+    [-feature a,b | -sweeps 3] [-top 10] [-splits 6] [-tree N] [-class name] [-tables] [-cut 0.5 | -margin m]
 
 # counterfactual — the cheapest changes to one or two features that change a
 # row's class, inside the training range; rules say what may change and how
@@ -245,6 +245,8 @@ writes no file if anything fails. The page has:
 
 Under each chart a **Table view** holds the same numbers as text, with every
 contribution and every regime, which is also the text alternative to the picture.
+It is collapsed by default; `-tables` writes every table open, for a page that
+will be printed or saved as a PDF.
 The page honours light and dark mode. It has no script and no external file, and
 it carries a Content-Security-Policy that forbids both: a feature name comes from
 your CSV header and is escaped wherever it is drawn.
