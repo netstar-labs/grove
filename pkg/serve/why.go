@@ -377,7 +377,7 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 	default:
 		return WhyResponse{}, badInput("method %q: want shap or saabas", req.Method)
 	}
-	if limit := max(1, maxWhyWork/m.NumFeature); len(req.Features) > limit {
+	if limit := max(1, maxWhyWork/max(1, m.NumFeature)); len(req.Features) > limit {
 		return WhyResponse{}, badInput("%d rows; at most %d per request for a %d-feature model (use /predict with assess for many rows)", len(req.Features), limit, m.NumFeature)
 	}
 	resp := WhyResponse{Rows: make([]WhyRow, len(req.Features))}

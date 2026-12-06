@@ -715,6 +715,24 @@ func TestWhyErrors(t *testing.T) {
 	}
 }
 
+// Load accepts a model with no features, and /why used to divide its row
+// limit by that count, panicking (net/http then drops the connection).
+func TestWhyZeroFeatureModel(t *testing.T) {
+	dir := t.TempDir()
+	const model = `{"version":1,"objective":"binary","num_class":1,"num_feature":0,"base":[0],"learning_rate":0.1,"rounds":[]}`
+	if err := os.WriteFile(filepath.Join(dir, "empty.json"), []byte(model), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := New(dir).Handler()
+	if w, _ := hreq(t, h, "POST", "/load?name=empty", nil); w.Code != http.StatusOK {
+		t.Fatalf("load: %d %s", w.Code, w.Body)
+	}
+	// any status will do, as long as the handler answers instead of panicking
+	if code, body := send(t, h, "/why", map[string]any{"features": [][]float64{{}}}); code >= 500 {
+		t.Errorf("/why on a zero-feature model: %d %s", code, body)
+	}
+}
+
 // A /train that fails leaves the current model in place; that includes a
 // null label and labels so large the fit overflows.
 func TestFailedTrainKeepsModel(t *testing.T) {
