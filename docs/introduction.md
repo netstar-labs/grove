@@ -35,7 +35,10 @@ score into what each feature pushed, and the pushes add up to the score, and
 the split is a fair one: each feature's Shapley value. It lays out, exactly,
 how the verdict moves as one feature slides, and names the nearest change that
 would have flipped it, and the cheapest pair of changes when one is not enough,
-keeping to what you say can move. Ask it where to draw the line, and it finds the best cut
+keeping to what you say can move. It will draw the verdict too: one
+self-contained page with the bars that add up to the score, the exact curve along
+each feature that mattered, where the trees cut that feature, and the single path
+the record took through one tree. Ask it where to draw the line, and it finds the best cut
 on your held-out rows exactly — and calls you out if those rows were training
 data all along. Ask how often it will be wrong, and it answers with a promise
 rather than a probability: calibrate it once, and every verdict comes with a

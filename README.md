@@ -34,6 +34,9 @@ host, no Python, no native library.
 - **Why this prediction** — [docs/why.md](docs/why.md) (assess, explain, sweep,
   flips, counterfactuals, tune, conformal sets: what each answers, how exact it is, and its
   limits).
+- **See a row** — [docs/viz/](docs/viz/README.md) (`grove viz`: the waterfall, the
+  exact sweeps, where the model cuts and a row's path through a tree, drawn as one
+  self-contained page; with example pages you can open).
 - **Use cases** — [docs/usecases.md](docs/usecases.md) (patterns, a worked
   pipeline, a tour by domain, comparison with other tools, and where grove is
   not enough).
@@ -91,8 +94,8 @@ grove coverage  -model model.json -in test.csv -target type
 | [`pkg/serve/`](pkg/serve) | HTTP + unix-socket connector: train/predict/why/sweep/counterfactual/tune/calibrate/coverage/save/load/model |
 | [`pkg/mcp/`](pkg/mcp) | MCP stdio connector (same core) for AI agents |
 | [`trees.go`](trees.go) | `TreeNodes` and `TreePath`: a read-only view of the trees, and a row's route through one |
-| [`pkg/viz/`](pkg/viz) | `Waterfall`, `Sweep`, `SplitMap` and `TreePath` charts as self-contained HTML/SVG, for `grove viz` ([userguide](docs/userguide.md#viz)) |
-| [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip) and [six example datasets](example/data/README.md) walked through end to end |
+| [`pkg/viz/`](pkg/viz) | `Waterfall`, `Sweep`, `SplitMap` and `TreePath` charts as self-contained HTML/SVG, for `grove viz` ([guide and examples](docs/viz/README.md)) |
+| [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip, drawing a row with `pkg/viz`) and [six example datasets](example/data/README.md) walked through end to end |
 | [`build/grove`](build/grove) | cross-compile + package the CLI |
 
 ## Notes

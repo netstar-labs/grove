@@ -301,7 +301,8 @@ polarities are the palette's blue and red, and a multiclass sweep uses its
 categorical slots in class order, so a class keeps its colour. A class past the
 eighth is drawn neutral, never a generated hue.
 
-The trees reach `pkg/viz` through `Model.TreeNodes` and `Model.TreePath`
+[docs/viz/](viz/README.md) is the reader's guide to the four charts, with example
+pages. The trees reach `pkg/viz` through `Model.TreeNodes` and `Model.TreePath`
 (`trees.go`): a copy of a tree's nodes and the indices a row passes through. The
 path is routed by separate code from `predict`, which stays untouched because it
 is the scoring hot path; a test pins them together on every tree of binary,

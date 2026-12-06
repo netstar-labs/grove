@@ -42,6 +42,11 @@ changed it.
   flip the class; and the cheapest change to one or two features together,
   within what the subject can change (some features fixed, some only up or
   down).
+- **A page you can hand over.** `grove viz` draws one verdict as a single HTML
+  file, no script and no outside files: the bars that add up to its score, the
+  exact output along the features that mattered, where the model cuts them, and
+  the row's route through a tree. Each chart carries its numbers as a table, and
+  the numbers are the ones `why` and `sweep` print.
 - **Threshold setting you can defend.** The exact best cut for f1, cost or a
   precision floor on held-out rows, the counts at it, a calibration table, and
   a warning when the "held-out" rows are training rows.
@@ -50,7 +55,7 @@ changed it.
   99%), for each class separately, with no assumption about the model. For
   triage, this means: clear the rows whose set is "legit" alone, and review the
   rest, knowing at least the promised share of phish lands in review.
-- All of it from the CLI (`why`, `sweep`, `counterfactual`, `tune`,
+- All of it from the CLI (`why`, `sweep`, `viz`, `counterfactual`, `tune`,
   `calibrate`, `coverage`, `info`), over HTTP, and to AI agents over MCP.
 - Reproducibility — a seeded fit is bit-for-bit repeatable on the same platform.
 
@@ -59,6 +64,7 @@ sink of objectives and callbacks. For billions of rows or leaderboard-chasing
 accuracy, use the C++ giants. For a few dozen features scored inline with no
 dependencies, grove is the right-sized tool. Its explanations are exact Shapley values
 (TreeSHAP) by default, with a faster path attribution on request, and
-its "what would flip it" changes at most two features at once. The conformal promise holds only for data
+its "what would flip it" changes at most two features at once, and its charts draw
+one row at a time (no model-wide dashboard yet). The conformal promise holds only for data
 like the calibration rows; when the feed drifts, recalibrate. See
 [why.md](why.md) for each tool's exactness and limits.

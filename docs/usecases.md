@@ -17,6 +17,7 @@ domain, then how grove compares with other tools and where it is not enough.
 | Can the model speak to this row at all? | `Assess` | `why`, `predict -assess` | `/why`, `/predict` / `grove_why`, `grove_predict` |
 | Which features moved this score? | `SHAP` (default), `Explain` | `why` | `/why` / `grove_why` |
 | How does the score move along one feature? | `Sweep` | `sweep` | `/sweep` / `grove_sweep` |
+| How do I show this verdict to a person? | `viz.Waterfall`, `viz.Sweep`, `viz.SplitMap`, `viz.TreePath` | `viz` | (a file, not a call) |
 | What is the nearest one-feature change that flips it? | `Flips` | `why` | `/why` / `grove_why` |
 | What is the cheapest change to one or two features, within rules? | `Counterfactuals` | `counterfactual` | `/counterfactual` / `grove_counterfactual` |
 | Which classes are plausible, at a promised rate? | `Calibrate`, `PredictSet`, `PredictInterval` | `calibrate`, `predict -set` | `/calibrate`, `/predict` / `grove_calibrate`, `grove_predict` |
@@ -102,6 +103,10 @@ A reviewer handling "this verdict is wrong" sees, for one row:
    the cheapest change to two features.
 4. **Which classes were plausible**, if the model is calibrated.
 5. **Which model decided**: the hash, pinned next to the cut used at the time.
+6. **The picture**, for a reviewer who reads charts faster than tables: `grove viz`
+   draws items 2 and 3's inputs as one page (bars that chain to the score, the
+   exact sweep of the features that mattered with the row marked) that can be
+   attached to the case. See [viz/](viz/README.md).
 
 Two-feature counterfactuals matter here because of the shape of the rules a
 model learns:
@@ -187,6 +192,11 @@ Two cheap signals, no separate drift system:
   thresholds the trees use, plus the missing case. It is exact, not a sampled
   partial-dependence curve, so it cannot miss a narrow step, and it shows when a
   rule you expected was barely learned.
+- `grove viz` adds a **split map**: for each of the most used features, where the
+  model cuts it and how much each cut earned, with the row's value marked. A row
+  whose value lies beyond the model's cuts, or in a stretch it never cut, is in a
+  region where the model has made no distinctions, which is worth knowing before
+  trusting its verdict ([viz/](viz/README.md#3-where-the-model-cuts-split-map)).
 - Run `counterfactual` over a labelled set and look at the distribution of the
   cheapest flip. Many verdicts that flip on a tiny change, especially to a
   feature that should not matter, mark where the model is fragile. Pairs catch
@@ -263,6 +273,7 @@ tools below are the closest we know of; the list is not exhaustive.
 | Per-prediction attribution | XGBoost and LightGBM `pred_contrib`, the `shap` package, `treeinterpreter` | The same path-dependent TreeSHAP, plus Saabas; no interventional variant or interaction values |
 | Counterfactuals | DiCE, Alibi, OCEAN and other MILP methods, FACET | Those can change more features; grove is exact for one or two features, with rules, and needs no solver |
 | Conformal prediction | MAPIE, crepes | Those offer more methods (cross-conformal, conformalized quantile regression); grove has split conformal, per class or marginal, stored in the model and checked by `coverage` |
+| Plots | `shap` plots, XGBoost `plot_tree`, dtreeviz | grove draws a waterfall, an exact sweep, a split map and one tree path as a single HTML file with no script, no notebook and no plotting dependency; one row per page, not interactive ([viz/](viz/README.md)) |
 | Feature response | Partial dependence and ICE plots | Those sample a grid; `sweep` enumerates the thresholds, so it is exact for one row |
 | Out-of-distribution flags | Alibi Detect | Those are statistical and global; `Assess` is per row, follows the row's tree paths and uses learned-missing flags |
 | Threshold choice | scikit-learn `TunedThresholdClassifierCV` | grove searches every distinct score on the rows given, exactly, and reports the interval of equally good cuts |
