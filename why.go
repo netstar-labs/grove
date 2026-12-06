@@ -277,17 +277,16 @@ func (m *Model) Sweep(x []float64, f int, margin float64) (*SweepResult, error) 
 		return nil, errors.New("grove: margin is NaN")
 	}
 	var ts []float64
-	usesF := false
 	for _, round := range m.Rounds {
 		for c := range round {
 			for _, n := range round[c].Nodes {
 				if !n.Leaf && n.Feature == f {
 					ts = append(ts, n.Threshold)
-					usesF = true
 				}
 			}
 		}
 	}
+	usesF := len(ts) > 0
 	slices.Sort(ts)
 	ts = slices.Compact(ts)
 
@@ -301,13 +300,14 @@ func (m *Model) Sweep(x []float64, f int, margin float64) (*SweepResult, error) 
 	res := &SweepResult{Feature: f, Name: m.featureName(f), Value: x[f]}
 	lo := math.Inf(-1)
 	for i := 0; i <= len(ts); i++ {
-		hi, probe := math.Inf(1), math.Inf(1)
-		if i < len(ts) {
+		var hi, probe float64
+		switch {
+		case i < len(ts):
 			hi, probe = ts[i], ts[i] // Hi itself is inside (lo, hi]
-		} else if len(ts) > 0 {
-			probe = math.Nextafter(ts[len(ts)-1], math.Inf(1))
-		} else {
-			probe = 0
+		case len(ts) > 0:
+			hi, probe = math.Inf(1), math.Nextafter(ts[len(ts)-1], math.Inf(1))
+		default:
+			hi = math.Inf(1)
 		}
 		r := at(probe)
 		r.Lo, r.Hi = lo, hi
@@ -318,24 +318,12 @@ func (m *Model) Sweep(x []float64, f int, margin float64) (*SweepResult, error) 
 		}
 		lo = hi
 	}
-	if usesF {
+	if usesF || x[f] != x[f] { // a missing value gets its regime even if no tree splits on f
 		r := at(math.NaN())
 		r.Missing, r.Lo, r.Hi = true, math.NaN(), math.NaN()
 		res.Regimes = append(res.Regimes, r)
 	}
-	res.Current = -1
-	for i, r := range res.Regimes {
-		if r.Contains(x[f]) {
-			res.Current = i
-			break
-		}
-	}
-	if res.Current < 0 { // only a missing value for a feature no tree splits on gets here
-		r := at(math.NaN())
-		r.Missing, r.Lo, r.Hi = true, math.NaN(), math.NaN()
-		res.Regimes = append(res.Regimes, r)
-		res.Current = len(res.Regimes) - 1
-	}
+	res.Current = slices.IndexFunc(res.Regimes, func(r Regime) bool { return r.Contains(x[f]) })
 	return res, nil
 }
 
