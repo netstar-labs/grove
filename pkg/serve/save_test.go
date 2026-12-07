@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -152,5 +153,85 @@ func TestLoadFailureReplies(t *testing.T) {
 	}
 	if code, _ := getModel(t, h); code != http.StatusConflict {
 		t.Errorf("a refused /load made a model current: GET /model %d", code)
+	}
+}
+
+// On Windows a file named CON.json, or any name that starts with CON, PRN,
+// AUX, NUL, COM1-9 or LPT1-9 before its first dot, is a device. Those names
+// are refused in any case; a name that only starts with the same letters is
+// not.
+func TestModelNameRefusesWindowsDeviceNames(t *testing.T) {
+	s := New(t.TempDir())
+	for _, name := range []string{"CON", "con", "Prn", "AUX", "nul", "COM1", "com9", "LPT1", "lpt9", "Lpt5", "con.v2", "NUL.backup"} {
+		if _, err := s.path(name); !errors.As(err, new(badName)) {
+			t.Errorf("path(%q): error %v, want an invalid model name", name, err)
+		}
+	}
+	for _, name := range []string{"console", "com10", "com0", "lpt0", "auxiliary", "nulls", "my.con", "a-con", "model"} {
+		if _, err := s.path(name); err != nil {
+			t.Errorf("path(%q): %v, want it accepted", name, err)
+		}
+	}
+	h := s.Handler()
+	if w, _ := hreq(t, h, "POST", "/load?name=CON", nil); w.Code != http.StatusBadRequest {
+		t.Errorf("/load CON: %d %s, want 400", w.Code, w.Body)
+	}
+	X, y := trainData(300)
+	p := grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 3}
+	if w, _ := hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y, Save: "aux"}); w.Code != http.StatusBadRequest {
+		t.Errorf("/train save aux: %d %s, want 400", w.Code, w.Body)
+	}
+}
+
+// On a case-insensitive filesystem (macOS by default, Windows) Model.json and
+// model.json are one file, so saving "Model" overwrote "model". A save whose
+// name differs only in case from a model file in the directory is refused and
+// names the file. The test lists directory entries, so it holds on a
+// case-sensitive filesystem too.
+func TestSaveRefusesNameDifferingOnlyInCase(t *testing.T) {
+	dir := t.TempDir()
+	const old = "existing model file, not to be touched"
+	if err := os.WriteFile(filepath.Join(dir, "model.json"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := New(dir).Handler()
+	X, y := trainData(300)
+	p := grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 3}
+	if w, _ := hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y}); w.Code != 200 {
+		t.Fatalf("/train: %d %s", w.Code, w.Body)
+	}
+	_, before := getModel(t, h)
+
+	for _, name := range []string{"Model", "MODEL", "mOdEl"} {
+		w, out := hreq(t, h, "POST", "/save?name="+name, nil)
+		msg, _ := out["error"].(string)
+		if w.Code != http.StatusBadRequest || !strings.Contains(msg, `"model"`) || !strings.Contains(msg, "case") {
+			t.Errorf("/save %s: %d %s, want 400 naming the saved model \"model\"", name, w.Code, w.Body)
+		}
+		w, _ = hreq(t, h, "POST", "/train", TrainRequest{Params: p, Features: X, Labels: y, Save: name})
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("/train save %s: %d %s, want 400", name, w.Code, w.Body)
+		}
+		w, _ = hreq(t, h, "POST", "/calibrate", CalibrateRequest{Features: X, Labels: y, Save: name})
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("/calibrate save %s: %d %s, want 400", name, w.Code, w.Body)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "model.json")); err != nil || string(b) != old {
+		t.Errorf("model.json after refused saves: %d bytes, %v; want it untouched", len(b), err)
+	}
+	if _, after := getModel(t, h); after.Hash != before.Hash {
+		t.Error("a refused save changed the current model")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("directory after refused saves: %v, %v; want only model.json", entries, err)
+	}
+
+	// the exact name and a new name are fine
+	for _, name := range []string{"model", "other"} {
+		if w, _ := hreq(t, h, "POST", "/save?name="+name, nil); w.Code != 200 {
+			t.Errorf("/save %s: %d %s, want 200", name, w.Code, w.Body)
+		}
 	}
 }

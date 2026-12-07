@@ -302,7 +302,10 @@ numbers wide: about 150000 rows of 20 features fit.
 Endpoints: `POST /train`, `POST /predict`, `POST /why`, `POST /sweep`,
 `POST /counterfactual`, `POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /save?name=`,
 `POST /load?name=`, `GET /model`. Model names
-use only letters, digits, `.`, `_` and `-`, and are not `.` or `..`. A request that must change is a
+use only letters, digits, `.`, `_` and `-`, and are not `.` or `..`. A Windows
+device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`) is refused. So is a
+save whose name differs only in case from a saved model, since that is one file
+on macOS and Windows. A request that must change is a
 400 (with the reason); `/load` of a missing name is a 404; no model loaded is a
 409, as are `/predict` with `assess` and `/counterfactual` on a model saved
 before grove recorded ranges, and `/predict` with `set` or `/coverage` before `/calibrate`. A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)

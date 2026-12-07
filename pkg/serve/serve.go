@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -334,6 +335,34 @@ func (s *Server) checkName(name string) error {
 	if _, err := s.path(name); err != nil {
 		return badInput("%v", err)
 	}
+	return s.checkCase(name)
+}
+
+// checkCase refuses a save name that differs only in case from a model file
+// already in the models directory. On a case-insensitive filesystem (the macOS
+// and Windows default) the two are one file, so the save would overwrite the
+// other model. The same name is no clash. A directory that cannot be listed
+// (it does not exist yet, or is not readable) is no clash either: the write
+// that follows reports what is wrong with it.
+func (s *Server) checkCase(name string) error {
+	file := name + ".json"
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil
+	}
+	clash := ""
+	for _, e := range entries {
+		switch {
+		case e.IsDir():
+		case e.Name() == file:
+			return nil // saving over the model of this name
+		case clash == "" && strings.EqualFold(e.Name(), file):
+			clash = strings.TrimSuffix(e.Name(), ".json")
+		}
+	}
+	if clash != "" {
+		return badInput("model name %q differs only in case from the saved model %q; they are one file on a case-insensitive filesystem. Save under %q or choose another name", name, clash, clash)
+	}
 	return nil
 }
 
@@ -341,6 +370,9 @@ func (s *Server) checkName(name string) error {
 func (s *Server) persist(name string, m *grove.Model) error {
 	path, err := s.path(name)
 	if err != nil {
+		return err
+	}
+	if err := s.checkCase(name); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
@@ -369,9 +401,30 @@ func diskErr(name string, err error) error {
 }
 
 // badName is a model name path refuses: the caller's mistake, a 400.
-type badName struct{ name string }
+type badName struct{ name, why string }
 
-func (e badName) Error() string { return fmt.Sprintf("serve: invalid model name %q", e.name) }
+func (e badName) Error() string {
+	if e.why != "" {
+		return fmt.Sprintf("serve: invalid model name %q: %s", e.name, e.why)
+	}
+	return fmt.Sprintf("serve: invalid model name %q", e.name)
+}
+
+// isDeviceName reports whether name is a Windows device name: CON, PRN, AUX,
+// NUL, COM1-COM9 or LPT1-LPT9 in any case, alone or followed by a dot and an
+// extension. Windows opens the device for CON.json and for CON.v2.json alike.
+func isDeviceName(name string) bool {
+	stem, _, _ := strings.Cut(name, ".")
+	for _, d := range []string{"CON", "PRN", "AUX", "NUL"} {
+		if strings.EqualFold(stem, d) {
+			return true
+		}
+	}
+	if len(stem) == 4 && stem[3] >= '1' && stem[3] <= '9' {
+		return strings.EqualFold(stem[:3], "COM") || strings.EqualFold(stem[:3], "LPT")
+	}
+	return false
+}
 
 // notSaved marks the error of a /train or /calibrate whose new model is
 // current but could not be written: a 500 whose body says "current": true.
@@ -384,12 +437,15 @@ func (e *notSaved) Unwrap() error { return e.err }
 // a plain base name (no separators, no traversal).
 func (s *Server) path(name string) (string, error) {
 	if name != filepath.Base(name) || name == "." || name == ".." {
-		return "", badName{name}
+		return "", badName{name: name}
 	}
 	for _, r := range name {
 		if !(r == '-' || r == '_' || r == '.' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
-			return "", badName{name}
+			return "", badName{name: name}
 		}
+	}
+	if isDeviceName(name) {
+		return "", badName{name, "a Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9)"}
 	}
 	return filepath.Join(s.dir, name+".json"), nil
 }

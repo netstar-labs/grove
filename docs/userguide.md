@@ -424,7 +424,12 @@ HTTP endpoints (the unix socket serves the same mux):
 `params` mirrors the `Params` struct (fields by name, e.g. `MaxDepth`; an
 unknown field is a 400 that names it, as is any data after the JSON value). Model names use only letters, digits, `.`, `_` and
 `-`, and are not `.` or `..`; anything else, a path separator or a space
-included, is a 400. A missing feature value is sent as `null` in any `features` or
+included, is a 400. A Windows device name is a 400 too: `CON`, `PRN`, `AUX`,
+`NUL`, `COM1` to `COM9` and `LPT1` to `LPT9`, in any case, alone or before a
+dot (`con.v2`). A save is also a 400 when the name differs only in case from a
+model already saved (`Model` beside `model`), because on macOS and Windows
+that is one file. Save under the existing name or pick another. Load does
+not fold case: the filesystem decides. A missing feature value is sent as `null` in any `features` or
 `row`; a label can never be missing, and a `null` label is a 400. Replies write
 a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 `margin` / `cut` is the Binary decision threshold (`cut` in (0,1), or 0 for the
