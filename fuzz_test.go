@@ -89,9 +89,9 @@ func FuzzLoadPredict(f *testing.F) {
 	var buf bytes.Buffer
 	_ = bm.Save(&buf)
 	f.Add(buf.Bytes())
-	f.Add([]byte(`{"num_class":1,"num_feature":2,"base":[0],"rounds":[[{"nodes":[{"f":0,"t":0.5,"l":1,"r":2},{"leaf":true,"v":1},{"leaf":true,"v":-1}]}]]}`))
-	f.Add([]byte(`{"num_class":2,"num_feature":1,"base":[0,0],"rounds":[[{"nodes":[{"leaf":true}]},{"nodes":[{"leaf":true}]}]]}`))
-	f.Add([]byte(`{"num_class":1,"num_feature":1,"base":[0],"rounds":[[{"nodes":[{"f":9,"l":1,"r":1}]}]]}`)) // bad links/feature
+	f.Add([]byte(`{"version":1,"objective":"binary","num_class":1,"num_feature":2,"base":[0],"rounds":[[{"nodes":[{"f":0,"t":0.5,"l":1,"r":2},{"leaf":true,"v":1},{"leaf":true,"v":-1}]}]]}`))
+	f.Add([]byte(`{"version":1,"objective":"multiclass","num_class":2,"num_feature":1,"base":[0,0],"rounds":[[{"nodes":[{"leaf":true}]},{"nodes":[{"leaf":true}]}]]}`))
+	f.Add([]byte(`{"version":1,"objective":"binary","num_class":1,"num_feature":1,"base":[0],"rounds":[[{"nodes":[{"f":9,"l":1,"r":1}]}]]}`)) // bad links/feature
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		m, err := Load(bytes.NewReader(data))

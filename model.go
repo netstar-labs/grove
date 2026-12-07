@@ -294,9 +294,14 @@ func (m *Model) TreeCount() int { return len(m.Rounds) * m.NumClass }
 
 // Save writes the model as indented JSON, so a retrain produces a readable
 // git diff rather than one changed line. It stamps the content hash (see
-// Sum) into the written copy; m itself is not modified.
+// Sum) into the written copy; m itself is not modified. It refuses a model
+// whose Version is below 1, which Load would refuse: it does not set one, as
+// the hash must be the hash of what is written.
 func (m *Model) Save(w io.Writer) error {
 	c := *m
+	if c.Version < baseVersion {
+		return errVersion(c.Version)
+	}
 	sum, err := c.Sum()
 	if err != nil {
 		return err
@@ -412,8 +417,17 @@ func Load(r io.Reader) (*Model, error) {
 	return &m, nil
 }
 
+// errVersion is the error for a version below baseVersion. No grove release
+// wrote one (they wrote 1 or 2); a file with no version field reads as 0.
+func errVersion(v int) error {
+	return fmt.Errorf("grove: model version %d: missing or below %d", v, baseVersion)
+}
+
 // validate checks the invariants Predict relies on.
 func (m *Model) validate() error {
+	if m.Version < baseVersion {
+		return errVersion(m.Version)
+	}
 	if m.Version > modelVersion {
 		return fmt.Errorf("grove: model version %d newer than supported %d", m.Version, modelVersion)
 	}
