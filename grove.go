@@ -55,7 +55,7 @@ type Params struct {
 	MinChildWeight float64 // minimum summed hessian in a child
 	Subsample      float64 // row fraction sampled per tree (0..1]
 	ValFraction    float64 // rows held out for early-stopping validation (0 = none, capped at 0.5)
-	EarlyStop      int     // stop after this many rounds without val-loss improvement (0 = off)
+	EarlyStop      int     // stop after this many rounds without val-loss improvement (0 = off; needs at least 4 rows)
 	Seed           int64   // RNG seed for subsampling + the val split (reproducible)
 }
 

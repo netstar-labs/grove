@@ -202,3 +202,30 @@ func TestFitGroupedErrors(t *testing.T) {
 		}
 	}
 }
+
+// With fewer than 4 rows there is no hold-out worth drawing, and Fit used to
+// drop EarlyStop (and FitGrouped its groups) without a word. Both refuse.
+func TestEarlyStopNeedsFourRows(t *testing.T) {
+	X := [][]float64{{1}, {2}, {3}, {4}}
+	y := []float64{0, 1, 0, 1}
+	for n := 1; n <= 3; n++ {
+		_, err := Fit(X[:n], y[:n], Params{EarlyStop: 5})
+		if err == nil || !strings.Contains(err.Error(), "EarlyStop needs at least 4 rows") {
+			t.Errorf("Fit, %d rows: error %v, want a refusal", n, err)
+		}
+		if n >= 2 {
+			g := []int{1, 2, 1}[:n]
+			_, err = FitGrouped(X[:n], y[:n], g, Params{EarlyStop: 5})
+			if err == nil || !strings.Contains(err.Error(), "EarlyStop needs at least 4 rows") {
+				t.Errorf("FitGrouped, %d rows: error %v, want a refusal", n, err)
+			}
+		}
+		// without EarlyStop a tiny fit is still fine
+		if _, err := Fit(X[:n], y[:n], Params{Rounds: 2}); err != nil {
+			t.Errorf("Fit, %d rows, no EarlyStop: %v", n, err)
+		}
+	}
+	if _, err := Fit(X, y, Params{Rounds: 2, EarlyStop: 5}); err != nil {
+		t.Errorf("Fit, 4 rows: %v", err)
+	}
+}

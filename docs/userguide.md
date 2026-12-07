@@ -79,7 +79,7 @@ out of its own set almost always ([why.md](why.md#per-class-not-on-average)).
 | `MinChildWeight` | 1 | minimum summed hessian in a child |
 | `Subsample` | 1 | row fraction sampled per tree |
 | `ValFraction` | 0 | rows held out for early-stopping validation (auto 0.1 when `EarlyStop` set; capped 0.5) |
-| `EarlyStop` | 0 | stop after this many rounds with no held-out loss improvement (log-loss, or MSE for regression), then keep the best round (0 = off) |
+| `EarlyStop` | 0 | stop after this many rounds with no held-out loss improvement (log-loss, or MSE for regression), then keep the best round (0 = off; needs at least 4 rows) |
 | `Seed` | 1 | RNG seed (subsampling + val split); a fit is reproducible for a fixed seed |
 
 Unset (zero) fields are filled with the defaults above, so `grove.Fit(X, y,
@@ -127,8 +127,9 @@ model.
 
 `Fit` refuses, with an error, a NaN or infinite `LearningRate`, `Lambda`,
 `Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a negative `Gamma`
-(it would let splits with no gain through); a Regression label
-that is NaN or infinite; a Multiclass label that is not a whole number in
+(it would let splits with no gain through); `EarlyStop` on fewer than 4 rows
+(there is nothing to hold out; earlier versions dropped it without a word); a
+Regression label that is NaN or infinite; a Multiclass label that is not a whole number in
 `[0, NumClass)` (NaN, 1.5 and 1e300 included; earlier versions truncated a
 fractional label); and a fit whose scores, split gains or early-stopping
 loss turn non-finite (a gain squares a sum of gradients, so regression labels

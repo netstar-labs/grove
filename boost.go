@@ -58,8 +58,8 @@ func FitWith(X [][]float64, y []float64, o Options) (*Model, error) {
 // random, so it shares no group with the rows that grow trees. It shuffles the
 // groups (seeded by Seed) and holds out each one that still fits within
 // ValFraction of the rows, so one large group cannot swallow the training set;
-// it is an error when no group fits. It needs EarlyStop and at least two
-// groups. The model records how many groups were held out
+// it is an error when no group fits. It needs EarlyStop (and so at least 4
+// rows) and at least two groups. The model records how many groups were held out
 // (Provenance.ValGroups), not the ids, so refitting from the saved Params
 // alone holds out rows at random.
 func FitGrouped(X [][]float64, y []float64, groups []int, p Params) (*Model, error) {
@@ -169,7 +169,10 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 	trainIdx := iota0(n)
 	var valIdx []int
 	heldGroups := 0
-	if p.EarlyStop > 0 && p.ValFraction > 0 && n >= 4 {
+	if p.EarlyStop > 0 {
+		if n < 4 {
+			return nil, errors.New("grove: EarlyStop needs at least 4 rows to hold some out")
+		}
 		sr := rand.New(rand.NewSource(p.Seed ^ 0x9e3779b9))
 		nv := clamp(int(p.ValFraction*float64(n)), 1, n-1)
 		if groups != nil {
