@@ -248,6 +248,30 @@ func axisOK(chart string, lo, hi float64) error {
 	return nil
 }
 
+// slotOf is the colour slot of class c: 1 for a single output, class+1 for a
+// multiclass one, and 0 past eight classes (the palette stops; the table names
+// them).
+func slotOf(multi bool, c int) int {
+	switch {
+	case !multi:
+		return 1
+	case c < 0 || c > 7:
+		return 0
+	}
+	return c + 1
+}
+
+// clamp is at, except an infinite end runs to the edge of the range.
+func (s linear) clamp(v float64) float64 {
+	switch {
+	case math.IsInf(v, -1):
+		return s.r0
+	case math.IsInf(v, 1):
+		return s.r1
+	}
+	return s.at(v)
+}
+
 // ticks returns round tick values covering part of [lo, hi], about n of them.
 // Each is k×step for an integer k, so the labels carry no float noise. At most
 // 2n+2 are returned.

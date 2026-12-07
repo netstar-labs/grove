@@ -119,26 +119,7 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 	)
 	sx := linear{d0, d1, left, right}
 	sy := linear{y0, y1, plotBot, plotTop}
-	clampX := func(v float64) float64 { // an infinite end runs to the plot's edge
-		switch {
-		case math.IsInf(v, -1):
-			return left
-		case math.IsInf(v, 1):
-			return right
-		}
-		return sx.at(v)
-	}
-
 	multi := len(o.Classes) > 0
-	slot := func(class int) int {
-		if !multi {
-			return 1
-		}
-		if class < 0 || class > 7 {
-			return 0 // past eight classes the palette stops; the table names them
-		}
-		return class + 1
-	}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, `<figure><svg viewBox="0 0 %g %g" role="img" aria-label="%s">`, W, H,
@@ -178,13 +159,13 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 
 	// The step function: a 2px stretch per regime, a hairline riser between.
 	for i, r := range reg {
-		x0, x1 := clampX(r.Lo), clampX(r.Hi)
+		x0, x1 := sx.clamp(r.Lo), sx.clamp(r.Hi)
 		y := sy.at(r.Score)
 		if i+1 < len(reg) {
 			fmt.Fprintf(&b, `<line class="step" x1="%s" x2="%s" y1="%s" y2="%s"/>`, px(x1), px(x1), px(y), px(sy.at(reg[i+1].Score)))
 		}
 		fmt.Fprintf(&b, `<line class="seg k%d" x1="%s" x2="%s" y1="%s" y2="%s" data-score="%s"/>`,
-			slot(r.Class), px(x0), px(x1), px(y), px(y), esc(exact(r.Score)))
+			slotOf(multi, r.Class), px(x0), px(x1), px(y), px(y), esc(exact(r.Score)))
 	}
 
 	// The row's own value.
@@ -199,13 +180,13 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 		// The label sits above the plot, centred on the marker but kept inside it.
 		lx := math.Min(math.Max(x, left+50), right-50)
 		fmt.Fprintf(&b, `<text x="%s" y="%s" text-anchor="middle">this row: %s</text>`, px(lx), px(plotTop-8), esc(num(s.Value)))
-		fmt.Fprintf(&b, `<circle class="dot k%d" cx="%s" cy="%s" r="5"/>`, slot(r.Class), px(x), px(sy.at(r.Score)))
+		fmt.Fprintf(&b, `<circle class="dot k%d" cx="%s" cy="%s" r="5"/>`, slotOf(multi, r.Class), px(x), px(sy.at(r.Score)))
 	}
 
 	// The missing regime, set apart.
 	if miss != nil {
 		fmt.Fprintf(&b, `<line class="grid" x1="%s" x2="%s" y1="%s" y2="%s"/>`, px(right+22), px(right+22), px(plotTop), px(plotBot))
-		fmt.Fprintf(&b, `<circle class="dot k%d" cx="%s" cy="%s" r="%d"/>`, slot(miss.Class), px(missX), px(sy.at(miss.Score)), map[bool]int{true: 5, false: 4}[cur == missIdx])
+		fmt.Fprintf(&b, `<circle class="dot k%d" cx="%s" cy="%s" r="%d"/>`, slotOf(multi, miss.Class), px(missX), px(sy.at(miss.Score)), map[bool]int{true: 5, false: 4}[cur == missIdx])
 		fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s" text-anchor="middle">missing</text>`, px(missX), px(plotBot+16))
 		if cur == missIdx {
 			fmt.Fprintf(&b, `<text x="%s" y="%s" text-anchor="middle">this row</text>`, px(missX), px(plotTop-8))
@@ -218,7 +199,7 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 		x0, x1 := missX-18, missX+18
 		if !r.Missing {
 			tip = fmt.Sprintf("%s in %s: %s = %s", s.Name, span(r.Lo, r.Hi), orScore(o.Score), num(r.Score))
-			x0, x1 = clampX(r.Lo), clampX(r.Hi)
+			x0, x1 = sx.clamp(r.Lo), sx.clamp(r.Hi)
 		}
 		if multi {
 			tip += ", class " + className(o.Classes, r.Class)
@@ -244,7 +225,7 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 		}
 		for c := 0; c <= maxc; c++ {
 			if seen[c] {
-				items = append(items, fmt.Sprintf(`<li><i class="sw k%d"></i>%s</li>`, slot(c), esc(className(o.Classes, c))))
+				items = append(items, fmt.Sprintf(`<li><i class="sw k%d"></i>%s</li>`, slotOf(multi, c), esc(className(o.Classes, c))))
 			}
 		}
 	}

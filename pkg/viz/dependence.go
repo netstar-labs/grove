@@ -108,15 +108,6 @@ func Dependence(pds []*grove.PartialDependence, o DependenceOptions) (template.H
 		}
 		copy(names, o.Classes)
 	}
-	slot := func(c int) int {
-		switch {
-		case !multi:
-			return 1
-		case c > 7:
-			return 0 // past eight classes the palette stops; the table names them
-		}
-		return c + 1
-	}
 
 	// One vertical scale for every panel.
 	if y0 == y1 {
@@ -199,15 +190,6 @@ func Dependence(pds []*grove.PartialDependence, o DependenceOptions) (template.H
 		top := 8 + pitch*float64(i)
 		plotTop, plotBot := top+26, top+26+plotH
 		sy.r0, sy.r1 = plotBot, plotTop
-		clampX := func(v float64) float64 {
-			switch {
-			case math.IsInf(v, -1):
-				return left
-			case math.IsInf(v, 1):
-				return right
-			}
-			return sx.at(v)
-		}
 
 		fmt.Fprintf(&b, `<g data-feature="%d" data-swing="%s"><text x="%g" y="%s">%s</text>`, pd.Feature, esc(exact(p.swing)), left, px(top+14),
 			esc(fmt.Sprintf("%s · the mean varies by %s", trunc(pd.Name, 32), num(p.swing))))
@@ -236,13 +218,13 @@ func Dependence(pds []*grove.PartialDependence, o DependenceOptions) (template.H
 			var d strings.Builder
 			for j, r := range p.reg {
 				if j == 0 {
-					fmt.Fprintf(&d, "M%s %s", px(clampX(r.Lo)), px(sy.at(r.Mean[c])))
+					fmt.Fprintf(&d, "M%s %s", px(sx.clamp(r.Lo)), px(sy.at(r.Mean[c])))
 				} else {
 					fmt.Fprintf(&d, "V%s", px(sy.at(r.Mean[c])))
 				}
-				fmt.Fprintf(&d, "H%s", px(clampX(r.Hi)))
+				fmt.Fprintf(&d, "H%s", px(sx.clamp(r.Hi)))
 			}
-			fmt.Fprintf(&b, `<path class="seg k%d" d="%s" data-output="%d" data-regimes="%d"/>`, slot(c), d.String(), c, len(p.reg))
+			fmt.Fprintf(&b, `<path class="seg k%d" d="%s" data-output="%d" data-regimes="%d"/>`, slotOf(multi, c), d.String(), c, len(p.reg))
 		}
 
 		// The rows' deciles, as ticks on the axis.
@@ -255,7 +237,7 @@ func Dependence(pds []*grove.PartialDependence, o DependenceOptions) (template.H
 		if p.miss != nil {
 			fmt.Fprintf(&b, `<line class="grid" x1="%s" x2="%s" y1="%s" y2="%s"/>`, px(right+22), px(right+22), px(plotTop), px(plotBot))
 			for c := 0; c < k; c++ {
-				fmt.Fprintf(&b, `<circle class="dot k%d" cx="%s" cy="%s" r="4"/>`, slot(c), px(missX), px(sy.at(p.miss.Mean[c])))
+				fmt.Fprintf(&b, `<circle class="dot k%d" cx="%s" cy="%s" r="4"/>`, slotOf(multi, c), px(missX), px(sy.at(p.miss.Mean[c])))
 			}
 			fmt.Fprintf(&b, `<text class="t2" x="%s" y="%s" text-anchor="middle">missing</text>`, px(missX), px(plotBot+16))
 			tip := pd.Name + " missing: " + meanText(p.miss.Mean, names, o.Score, multi)
@@ -292,7 +274,7 @@ func Dependence(pds []*grove.PartialDependence, o DependenceOptions) (template.H
 	var items []string
 	if multi {
 		for c := 0; c < k; c++ {
-			items = append(items, fmt.Sprintf(`<li><i class="sw k%d"></i>%s</li>`, slot(c), esc(names[c])))
+			items = append(items, fmt.Sprintf(`<li><i class="sw k%d"></i>%s</li>`, slotOf(multi, c), esc(names[c])))
 		}
 	}
 	if anyRange {
