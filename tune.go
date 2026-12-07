@@ -173,7 +173,12 @@ func TuneCut(raw []float64, y []int, metric Metric) (CutResult, error) {
 	}
 	switch {
 	case math.IsInf(best.MarginHi, 1):
+		// Strictly above the top score. Adding 1 does that until |lo| reaches
+		// 2^53, where it can round back onto lo (or land on a tie that does).
 		best.Margin = best.MarginLo + 1
+		if !(best.Margin > best.MarginLo) {
+			best.Margin = math.Nextafter(best.MarginLo, math.Inf(1))
+		}
 	case math.IsInf(best.MarginLo, -1):
 		best.Margin = best.MarginHi
 	default:

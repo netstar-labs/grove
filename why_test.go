@@ -832,3 +832,40 @@ func TestTuneCutRefusesOneClass(t *testing.T) {
 		t.Errorf("one positive among five: %v", err)
 	}
 }
+
+// The top interval of TuneCut is (top, +Inf]. Its margin must lie above the
+// highest score, but top+1 is top again once |top| reaches 2^53, so the rows
+// at the top were counted as positive, against the Confusion it returned.
+// Scores like these are unreachable from Fit but a hand-built model has them.
+func TestTuneCutTopMarginAtLargeScores(t *testing.T) {
+	for _, top := range []float64{1 << 53, 1<<53 + 2, 1 << 60, 1e300, -(1 << 53), -1e300, math.MaxFloat64} {
+		// three negatives at the top and one positive below: the best cut is above them all
+		raw := []float64{top, top, top, top - math.Abs(top)/2}
+		if top == 1<<53 || top == -(1<<53) {
+			raw[3] = top - 4
+		}
+		y := []int{0, 0, 0, 1}
+		res, err := TuneCut(raw, y, Metric{Kind: "accuracy"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.MarginLo != top || !math.IsInf(res.MarginHi, 1) {
+			t.Fatalf("top %g: interval (%g, %g], want the top one", top, res.MarginLo, res.MarginHi)
+		}
+		if !(res.Margin > top) {
+			t.Errorf("top %g: margin %g is not above the top score", top, res.Margin)
+		}
+		if got := ConfusionAt(raw, y, res.Margin); got != res.Confusion {
+			t.Errorf("top %g: ConfusionAt(margin) = %+v, TuneCut says %+v", top, got, res.Confusion)
+		}
+		// where top+1 already moves the float the margin stays top+1; elsewhere
+		// it is the next float up, the nearest margin that is strictly above
+		want := top + 1
+		if !(want > top) {
+			want = math.Nextafter(top, math.Inf(1))
+		}
+		if res.Margin != want {
+			t.Errorf("top %g: margin %g, want %g", top, res.Margin, want)
+		}
+	}
+}
