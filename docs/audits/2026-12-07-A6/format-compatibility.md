@@ -26,12 +26,9 @@
     Both are fixed.
   - **Smaller items:** a version-less file and a 300-byte file claiming 2^62 features loaded; the second then
     panicked (A6-4, A6-5). A README hash was stale, and nothing tested it (A6-11, A6-12). Fixed.
-- **What is open.**
-  - **D9:** a depth cap in `Load` would refuse real deep files written by v0.1.0 to v0.5.0.
-  - **D10:** scoring replies carry no model hash.
-  - **D11:** a Regression model whose prediction itself overflows still answers 500.
-  - **A6-9:** the v0.6.0 notes do not say MCP input must be one message per line.
-  See [decisions.md](decisions.md).
+- **What is open.** D10: scoring replies carry no model hash. The owner decided the rest after the run: no
+  depth cap in `Load` (D9); a non-finite score is an error naming the model (D11, f0722c5); the A6-9 sentence
+  is in the v0.6.0 notes. See [decisions.md](decisions.md).
 
 ## Inventory
 
@@ -137,11 +134,11 @@ Before these goldens, a skeptic ran four of these mutations against the full `./
 |---|---|---|---|---|---|
 | A6-1 | no test pinned the model file, the hash input, the row fingerprints or the wire formats | HIGH | CONFIRMED (the `sketchSize` part as filed was wrong: one walkthrough line caught it by accident) | goldens db1a408, 35a827a, 784d630, 2689d3f | model.go, provenance.go, pkg/serve, pkg/mcp |
 | A6-3 | `Load` ignored everything after the first JSON value | MEDIUM | CONFIRMED | fixed 948ce89 | model.go Load |
-| A6-6 | `SHAP`/`Explain` returned NaN or Inf for a file `Load` accepts; `/why` answered 500 | MEDIUM | CONFIRMED | fixed f23ff40 (`ErrNonFinite`; `/why` now notes it, checked through the handler); a Regression model whose prediction is itself non-finite still answers 500: held D11 | shap.go, why.go |
-| A6-2 | a `Load` depth cap of 64 would refuse deep trees v0.1.0 to v0.5.0 wrote | LOW | CONFIRMED (the premise: v0.5.0 writes them, HEAD loads them) | not implemented; held D9 | model.go validate |
+| A6-6 | `SHAP`/`Explain` returned NaN or Inf for a file `Load` accepts; `/why` answered 500 | MEDIUM | CONFIRMED | fixed f23ff40 (`ErrNonFinite`; `/why` now notes it, checked through the handler); a Regression model whose prediction is itself non-finite answered 500 `json: unsupported value`: owner decision D11, fixed f0722c5 (an error naming the model's hash and the row, on `/predict`, `/why`, `/sweep`) | shap.go, why.go |
+| A6-2 | a `Load` depth cap of 64 would refuse deep trees v0.1.0 to v0.5.0 wrote | LOW | CONFIRMED (the premise: v0.5.0 writes them, HEAD loads them) | owner decision D9: no depth cap | model.go validate |
 | A6-4 | a file with `version` missing, null, 0 or negative loaded | LOW | CONFIRMED | fixed a63b212 (`Load` refuses; `Save` refuses to write one), docs 730c9a9 | model.go |
 | A6-5 | a 300-byte file with `num_feature` 2^62 loaded, then `Importance` panicked | LOW | CONFIRMED (MEDIUM as filed; no remote route plants a file) | fixed ca04744: bound 2^24, also in `Fit` | model.go, boost.go |
-| A6-9 | MCP framing moved from a JSON value stream (0.5.0) to one message per line (0.6.0, D5); the release notes do not say so | LOW | CONFIRMED | owner question: one sentence in the v0.6.0 notes | pkg/mcp |
+| A6-9 | MCP framing moved from a JSON value stream (0.5.0) to one message per line (0.6.0, D5); the release notes do not say so | LOW | CONFIRMED | owner decision: the sentence added to the published v0.6.0 notes | pkg/mcp |
 | A6-10 | `/predict`, `/why`, `/tune`, `/sweep`, `/coverage` replies carry no model hash, and other requests can swap the model | LOW | CONFIRMED | held D10 | pkg/serve |
 | A6-11 | phishing README step 10 quoted the v0.5.0 model hash | LOW | CONFIRMED | fixed e5dc28f | example/data/phishing/README.md |
 | A6-12 | no test checked any README hash | LOW | CONFIRMED | fixed 3337713 (data hashes pinned; step 10 must equal step 5) | app/grove/datasets_test.go |
