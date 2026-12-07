@@ -72,8 +72,6 @@ func (m *Model) PartialDependence(X [][]float64, f int) (*PartialDependence, err
 		diff[c] = make([]float64, nreg+1)
 	}
 	missRaw := make([]float64, nc)
-	raw := make([]float64, nc)
-	var sum [][]float64 // per column: the running sum of outputs over rows
 	var x []float64
 	var walk func(t *tree, c, i, lo, hi int, miss bool)
 	walk = func(t *tree, c, i, lo, hi int, miss bool) {
@@ -124,7 +122,7 @@ func (m *Model) PartialDependence(X [][]float64, f int) (*PartialDependence, err
 	if m.Objective == Regression || nc == 1 {
 		width = 1
 	}
-	sum = make([][]float64, ncol)
+	sum := make([][]float64, ncol) // per column: the running sum of outputs over rows
 	for r := range sum {
 		sum[r] = make([]float64, width)
 	}
@@ -143,13 +141,11 @@ func (m *Model) PartialDependence(X [][]float64, f int) (*PartialDependence, err
 		for r := 0; r < nreg; r++ {
 			for c := 0; c < nc; c++ {
 				run[c] += diff[c][r]
-				raw[c] = run[c]
 			}
-			out(raw, sum[r])
+			out(run, sum[r])
 		}
 		if hasMiss {
-			copy(raw, missRaw)
-			out(raw, sum[nreg])
+			out(missRaw, sum[nreg])
 		}
 	}
 	for r := range sum {
