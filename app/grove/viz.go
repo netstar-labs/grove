@@ -34,7 +34,7 @@ func vizCmd(args []string) error {
 	out := fs.String("o", "", "file to write the HTML page to, or - for stdout (required)")
 	feature := fs.String("feature", "", "comma-separated features to sweep (default: the -sweeps features that moved the score most)")
 	sweeps := fs.Int("sweeps", 3, "how many sweep charts to draw when -feature is not given (0 for none)")
-	top := fs.Int("top", 10, "bars before the rest fold into one (the waterfall, or the importance chart of a model page)")
+	top := fs.Int("top", 10, "bars before the rest fold into one (the waterfall, or the gain and Shapley charts of a model page)")
 	splits := fs.Int("splits", 6, "split-map panels: the features with the most split gain, this row marked if there is one (0 for none)")
 	treeN := fs.Int("tree", 0, "draw this round's tree (1-based) as the row's path through it; 0 the tree that moved this score most, -1 none")
 	class := fs.String("class", "", "multiclass: the class whose score to explain, by name or index (default: the predicted class; on a model page, every class)")

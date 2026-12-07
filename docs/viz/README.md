@@ -183,11 +183,12 @@ split gain but only 11.0% of the Shapley total, while `cert_age_days` has 4.4% o
 the gain and 10.5% of the Shapley total: the trees split on the IP count a lot, but
 these rows differ on it less than on the certificate age. Read gain as what the
 model used and the Shapley chart as what it did to the rows you gave. Neither says
-why one row got its verdict; for that, draw the row. `-tables`, `-top` and `-splits`
-apply to this page; the options that describe one row (`-feature`, `-sweeps`,
-`-tree`, `-cut`, `-margin`) are refused by name, not ignored, and so is `-class`
-when there is no `-in`. `-dependence` given on purpose without `-in` is an error
-too, since there are no rows to average over.
+why one row got its verdict; for that, draw the row. `-tables` and `-splits` apply
+to this page, and `-top` folds both its gain chart and its Shapley chart. The
+options that describe one row (`-feature`, `-sweeps`, `-tree`, `-cut`, `-margin`)
+are refused by name, not ignored, and so is `-class` when there is no `-in`.
+`-dependence` given on purpose without `-in` is an error too, since there are no
+rows to average over.
 
 ## The table under every chart
 
@@ -253,7 +254,7 @@ grove viz -model m.json [-in rows.csv] -o page.html                         the 
     [-feature a,b | -sweeps 3]   sweeps: named features, or the N that moved the score most (0 for none)
     [-splits 6]                  split-map panels (0 for none)
     [-tree N]                    draw round N (1-based); 0 the most influential, -1 none
-    [-top 10]                    bars before the rest fold into one (waterfall, or importance)
+    [-top 10]                    bars before the rest fold into one (waterfall; model page: gain and Shapley charts)
     [-tables]                    write every table view open (for printing or a PDF)
     [-class name|index]          multiclass: which class's score to explain (model page: which Shapley chart)
     [-rows 2000]                 model page with -in: explain at most N rows, evenly spaced (0 for all)

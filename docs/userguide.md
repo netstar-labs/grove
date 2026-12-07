@@ -271,7 +271,8 @@ model uses** (each feature's share of the total split gain as ranked bars, `-top
 before the rest fold into one, features never split on named under the chart),
 **What moved the scores** (only with `-in`: each feature's mean absolute Shapley
 value over the file's rows, in the units of the score, with the mean signed value
-and the share of split gain in its table; one chart per class on a multiclass
+and the share of split gain in its table; `-top` bars before the rest fold into
+one, as in the gain chart; one chart per class on a multiclass
 model, or the one `-class` names; at most `-rows` rows, default 2000, evenly
 spaced, 0 for all), **How the output depends on each feature** (only with `-in`:
 the model's average output over those rows as one feature takes each value, an
