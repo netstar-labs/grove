@@ -267,7 +267,8 @@ grove viz -model m.json [-in rows.csv] -o page.html                         the 
 `-o` is required: a file, or `-` for stdout. A row page needs exactly one row (`-row`
 or a unique `-source`, with `-in`). With neither, `viz` draws the model page: from the
 model file alone, or with `-in` as the rows to average Shapley values over. It
-refuses the row-only flags there. Nothing is written if anything fails.
+refuses the row-only flags there, and a row page refuses the model-page flags `-rows`
+and `-dependence`. Nothing is written if anything fails.
 
 ## From Go
 
