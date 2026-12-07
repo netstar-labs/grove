@@ -990,3 +990,24 @@ func TestFlipsSharesSweepBase(t *testing.T) {
 		}
 	}
 }
+
+// A middle interval wider than MaxFloat64 gets a finite margin inside it: the
+// plain midpoint lo + (hi-lo)/2 overflows to +Inf there.
+func TestTuneCutMiddleMarginWiderThanMaxFloat(t *testing.T) {
+	for _, c := range [][2]float64{{-1e308, 1e308}, {-math.MaxFloat64, math.MaxFloat64}, {-1e308, 5e307}} {
+		raw, y := []float64{c[0], c[1]}, []int{0, 1}
+		res, err := TuneCut(raw, y, Metric{Kind: "accuracy"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.MarginLo != c[0] || res.MarginHi != c[1] {
+			t.Fatalf("%v: interval (%g, %g], want (%g, %g]", c, res.MarginLo, res.MarginHi, c[0], c[1])
+		}
+		if !(res.Margin > res.MarginLo && res.Margin <= res.MarginHi) {
+			t.Errorf("%v: margin %g is outside (%g, %g]", c, res.Margin, res.MarginLo, res.MarginHi)
+		}
+		if got := ConfusionAt(raw, y, res.Margin); got != res.Confusion {
+			t.Errorf("%v: ConfusionAt(margin) = %+v, TuneCut says %+v", c, got, res.Confusion)
+		}
+	}
+}

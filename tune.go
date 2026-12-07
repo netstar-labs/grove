@@ -183,6 +183,9 @@ func TuneCut(raw []float64, y []int, metric Metric) (CutResult, error) {
 		best.Margin = best.MarginHi
 	default:
 		best.Margin = best.MarginLo + (best.MarginHi-best.MarginLo)/2
+		if math.IsInf(best.Margin, 1) { // hi-lo overflows past MaxFloat64; halve first
+			best.Margin = best.MarginLo/2 + best.MarginHi/2
+		}
 		if best.Margin <= best.MarginLo { // adjacent floats: the midpoint rounds down onto Lo
 			best.Margin = best.MarginHi
 		}
