@@ -434,6 +434,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |
 | 409 | no model is loaded; `/predict` with `assess` or `/counterfactual` on a model saved before grove recorded ranges (retry without `assess`); `/predict` with `set` or `/coverage` on an uncalibrated model; a `/calibrate` whose model was replaced meanwhile (retry) |
+| 408 | the body was not all sent within a minute of the headers |
 | 413 | a body over 32 MiB (about 150000 rows of 20 features; split a larger batch, or score it with `grove predict`) |
 | 500 | the disk fails on a save (`/save`, or the `save` of `/train` or `/calibrate`, which then also says `"current": true`: the new model is current but not saved), or on `/load`, or a stored model will not load (corrupt, or its hash does not match); a reply that cannot be encoded; a bug, never a 200 with an empty body |
 

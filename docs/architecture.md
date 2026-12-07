@@ -400,9 +400,10 @@ trees, 2000000 and 600000 rows × classes), and limits on their cost:
 rows × trees × depth for `/predict` and for `/tune`, `/calibrate` and
 `/coverage`, which score every row. The HTTP server
 has no authentication: keep it on loopback or a unix socket, or behind a proxy.
-It gives a client 10 seconds to send its request headers, then no deadline: a
-request that is sent can run as long as it needs (`/train` and `/tune` take
-minutes). A kept-alive connection with no next request is closed after 2 minutes. The MCP loop reads one message per line, capped at 32 MiB like the
+It gives a client 10 seconds to send its request headers and a minute to send
+its body (a 408 after that), then no deadline: the work a request asks for can
+run as long as it needs (`/train` and `/tune` take minutes). A refused body is
+not read to its end: the reply closes the connection. A kept-alive connection with no next request is closed after 2 minutes. The MCP loop reads one message per line, capped at 32 MiB like the
 HTTP body. A bad line (invalid JSON, a batch, not a request, or over the cap)
 gets a JSON-RPC error and the loop goes on, so it never ends the session or
 drops the model; only a failed read or write ends it. The loop also recovers a

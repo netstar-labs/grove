@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/netstar-labs/grove"
 )
@@ -490,11 +491,20 @@ func (s *Server) hInfo(w http.ResponseWriter, r *http.Request) {
 // 1 GB at worst. A variable only so a test can lower it.
 var maxBody int64 = 32 << 20
 
+// bodyReadTimeout is how long a request has to send its body once its headers
+// are in. A variable only so a test can lower it.
+var bodyReadTimeout = time.Minute
+
 // decode reads the one JSON value in the body into v. A field v does not
 // have is an error that names it (a misspelt "Rounds" must not train with the
 // default), and so is anything but white space after the value. An error is a
-// 400, or a 413 when the body is over maxBody.
+// 400, a 413 when the body is over maxBody, or a 408 when it is not all sent
+// within bodyReadTimeout. The deadline is lifted once the body is read, so the
+// work the request asks for has no deadline.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(bodyReadTimeout)) // not supported by a test recorder: no deadline there
+	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(v)
@@ -508,9 +518,15 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	if err != nil {
 		code := http.StatusBadRequest
-		if errors.As(err, new(*http.MaxBytesError)) {
+		switch {
+		case errors.As(err, new(*http.MaxBytesError)):
 			code = http.StatusRequestEntityTooLarge
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			code, err = http.StatusRequestTimeout, fmt.Errorf("the body was not sent within %v", bodyReadTimeout)
 		}
+		// The rest of a refused body is not read: close the connection rather
+		// than let net/http drain it, with no deadline, before replying.
+		w.Header().Set("Connection", "close")
 		writeErr(w, code, err)
 		return false
 	}
