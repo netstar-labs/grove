@@ -30,14 +30,14 @@ func calibrate(args []string) error {
 	if *in == "" || *target == "" {
 		return fmt.Errorf("calibrate needs -in and -target")
 	}
-	m, header, rows, cols, err := loadModelAndRows(*modelPath, *in)
+	m, header, rows, lines, cols, err := loadModelAndRows(*modelPath, *in)
 	if err != nil {
 		return err
 	}
 	if m.Objective == grove.Regression {
 		return fmt.Errorf("calibrate reads class labels; calibrate a regression model through the library or the connectors")
 	}
-	X, y, err := labelled(m, header, rows, cols, *target)
+	X, y, err := labelled(m, header, rows, lines, cols, *target)
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func coverage(args []string) error {
 	if *in == "" || *target == "" {
 		return fmt.Errorf("coverage needs -in and -target")
 	}
-	m, header, rows, cols, err := loadModelAndRows(*modelPath, *in)
+	m, header, rows, lines, cols, err := loadModelAndRows(*modelPath, *in)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func coverage(args []string) error {
 	if m.Objective == grove.Regression {
 		return fmt.Errorf("coverage reads class labels; check a regression model through the library or the connectors")
 	}
-	X, y, err := labelled(m, header, rows, cols, *target)
+	X, y, err := labelled(m, header, rows, lines, cols, *target)
 	if err != nil {
 		return err
 	}

@@ -702,7 +702,7 @@ func shapBars(t *testing.T, page string, idx int) (names []string, means []float
 // csvFeatures reads the feature columns (named) of a CSV as model rows.
 func csvFeatures(t *testing.T, path string, cols ...string) [][]float64 {
 	t.Helper()
-	header, rows, err := readCSV(path)
+	header, rows, _, err := readCSV(path)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -200,7 +200,7 @@ func train(args []string) error {
 		return fmt.Errorf("-valfrac must be from 0 to 0.5")
 	}
 
-	header, rows, err := readCSV(*in)
+	header, rows, lines, err := readCSV(*in)
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func train(args []string) error {
 		return err
 	}
 
-	if err := trimLabels(rows, tCol, *target); err != nil {
+	if err := trimLabels(rows, lines, tCol, *target); err != nil {
 		return err
 	}
 	// encode labels (sorted for determinism)
@@ -254,7 +254,7 @@ func train(args []string) error {
 	for i, r := range rows {
 		x, err := features(header, r, featCols)
 		if err != nil {
-			return fmt.Errorf("line %d: %w", i+2, err)
+			return fmt.Errorf("line %d: %w", lines[i], err)
 		}
 		X[i] = x
 		y[i] = float64(classIdx[r[tCol]])
@@ -272,7 +272,7 @@ func train(args []string) error {
 		for i, r := range rows {
 			name := strings.TrimSpace(r[gCol])
 			if name == "" {
-				return fmt.Errorf("line %d: column %q: empty; every row needs a group", i+2, *valGroup)
+				return fmt.Errorf("line %d: column %q: empty; every row needs a group", lines[i], *valGroup)
 			}
 			g, ok := groups[name]
 			if !ok {
@@ -291,11 +291,11 @@ func train(args []string) error {
 		for i, r := range rows {
 			s := strings.TrimSpace(r[wCol])
 			if s == "" {
-				return fmt.Errorf("line %d: column %q: empty; every row needs a weight", i+2, *rowWeight)
+				return fmt.Errorf("line %d: column %q: empty; every row needs a weight", lines[i], *rowWeight)
 			}
 			v, err := strconv.ParseFloat(s, 64)
 			if err != nil || !(v >= 0) || math.IsInf(v, 1) {
-				return fmt.Errorf("line %d: column %q: %q is not a finite weight of 0 or more", i+2, *rowWeight, s)
+				return fmt.Errorf("line %d: column %q: %q is not a finite weight of 0 or more", lines[i], *rowWeight, s)
 			}
 			weights[i] = v
 		}
@@ -428,7 +428,7 @@ func predict(args []string) error {
 	if *in == "" {
 		return fmt.Errorf("predict needs -in")
 	}
-	m, header, rows, cols, err := loadModelAndRows(*modelPath, *in)
+	m, header, rows, lines, cols, err := loadModelAndRows(*modelPath, *in)
 	if err != nil {
 		return err
 	}
@@ -452,7 +452,7 @@ func predict(args []string) error {
 	for i, r := range rows {
 		x, err := features(header, r, cols)
 		if err != nil {
-			return fmt.Errorf("line %d: %w", i+2, err)
+			return fmt.Errorf("line %d: %w", lines[i], err)
 		}
 		src := ""
 		if srcCol >= 0 {
@@ -510,7 +510,7 @@ func eval(args []string) error {
 	if *in == "" || *target == "" {
 		return fmt.Errorf("eval needs -in and -target")
 	}
-	m, header, rows, cols, err := loadModelAndRows(*modelPath, *in)
+	m, header, rows, lines, cols, err := loadModelAndRows(*modelPath, *in)
 	if err != nil {
 		return err
 	}
@@ -524,7 +524,7 @@ func eval(args []string) error {
 	if tCol < 0 {
 		return fmt.Errorf("target column %q not found", *target)
 	}
-	if err := trimLabels(rows, tCol, *target); err != nil {
+	if err := trimLabels(rows, lines, tCol, *target); err != nil {
 		return err
 	}
 
@@ -534,7 +534,7 @@ func eval(args []string) error {
 	var y []float64
 	if !named { // a model loaded without stored class names
 		classes = distinctSorted(rows, tCol)
-	} else if X, y, err = labelled(m, header, rows, cols, *target); err != nil {
+	} else if X, y, err = labelled(m, header, rows, lines, cols, *target); err != nil {
 		return err // a label that is not a class would be scored in n only
 	}
 
@@ -546,7 +546,7 @@ func eval(args []string) error {
 	for i, r := range rows {
 		x, err := features(header, r, cols)
 		if err != nil {
-			return fmt.Errorf("line %d: %w", i+2, err)
+			return fmt.Errorf("line %d: %w", lines[i], err)
 		}
 		predIdx := m.PredictClass(x)
 		predName := className(m, predIdx)

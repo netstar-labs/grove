@@ -41,7 +41,7 @@ func conformalFixture(t *testing.T) (dir, model, held, test string) {
 // rowsOf reads a labelled CSV the way the commands do.
 func rowsOf(t *testing.T, m *grove.Model, path string) ([][]float64, []float64) {
 	t.Helper()
-	header, rows, err := readCSV(path)
+	header, rows, lines, err := readCSV(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func rowsOf(t *testing.T, m *grove.Model, path string) ([][]float64, []float64) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	X, y, err := labelled(m, header, rows, cols, "label")
+	X, y, err := labelled(m, header, rows, lines, cols, "label")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestConformalCommandErrors(t *testing.T) {
 		t.Fatalf("predict -set on a regression model: %v", err)
 	}
 	recs, _ := csv.NewReader(strings.NewReader(out)).ReadAll()
-	header, rows0, _ := readCSV(test)
+	header, rows0, _, _ := readCSV(test)
 	cols, _ := alignFeatures(header, rm.FeatureNames)
 	x0, _ := features(header, rows0[0], cols)
 	lo, hi, _ := rm.PredictInterval(x0)

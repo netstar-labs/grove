@@ -74,7 +74,7 @@ func TestCounterfactualCommand(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v: %v", tc.args, err)
 		}
-		header, rows, _ := readCSV(tc.in)
+		header, rows, _, _ := readCSV(tc.in)
 		cols, _ := alignFeatures(header, m.FeatureNames)
 		var ri int
 		fmt.Sscan(tc.args[1], &ri)
@@ -193,7 +193,7 @@ func TestCounterfactualCommandMulticlass(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ := grove.LoadFile(model)
-	header, rows, _ := readCSV(data)
+	header, rows, _, _ := readCSV(data)
 	cols, _ := alignFeatures(header, m.FeatureNames)
 	answers := 0
 	for _, ri := range []int{1, 2, 3, 4} {

@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"math"
 	"os"
@@ -24,11 +25,12 @@ func distinctSorted(rows [][]string, col int) []string {
 }
 
 // trimLabels trims the target cells of rows in place, so "neg " and "neg" are
-// one class, and refuses an empty label.
-func trimLabels(rows [][]string, tCol int, target string) error {
+// one class, and refuses an empty label. lines[i] is the file line row i
+// starts on.
+func trimLabels(rows [][]string, lines []int, tCol int, target string) error {
 	for i, r := range rows {
 		if r[tCol] = strings.TrimSpace(r[tCol]); r[tCol] == "" {
-			return fmt.Errorf("line %d: column %q: empty; every row needs a label", i+2, target)
+			return fmt.Errorf("line %d: column %q: empty; every row needs a label", lines[i], target)
 		}
 	}
 	return nil
@@ -52,18 +54,30 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 }
 
 // readCSV loads a CSV with a header row, returning the header and data rows.
-func readCSV(path string) (header []string, rows [][]string, err error) {
+// lines[i] is the line of the file that rows[i] starts on. It is not i+2: the
+// reader skips blank lines, and a quoted cell can span several lines.
+func readCSV(path string) (header []string, rows [][]string, lines []int, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer f.Close()
-	recs, err := csv.NewReader(f).ReadAll()
-	if err != nil {
-		return nil, nil, err
+	var recs [][]string
+	var recLines []int
+	r := csv.NewReader(f)
+	for {
+		rec, err := r.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		line, _ := r.FieldPos(0)
+		recs, recLines = append(recs, rec), append(recLines, line)
 	}
 	if len(recs) == 0 {
-		return nil, nil, fmt.Errorf("%s: no header row", path)
+		return nil, nil, nil, fmt.Errorf("%s: no header row", path)
 	}
 	// Excel's "CSV UTF-8" starts the file with a byte-order mark; it is not
 	// part of the first column's name.
@@ -71,11 +85,11 @@ func readCSV(path string) (header []string, rows [][]string, err error) {
 	seen := map[string]bool{}
 	for _, h := range recs[0] {
 		if seen[h] {
-			return nil, nil, fmt.Errorf("duplicate column %q in header", h)
+			return nil, nil, nil, fmt.Errorf("duplicate column %q in header", h)
 		}
 		seen[h] = true
 	}
-	return recs[0], recs[1:], nil
+	return recs[0], recs[1:], recLines[1:], nil
 }
 
 // columns resolves the target column index and the feature columns (everything
@@ -132,11 +146,11 @@ func features(header, row []string, cols []int) ([]float64, error) {
 
 // loadModelAndRows is the shared predict/eval prelude: open the model, read the
 // input CSV, and align its columns to the model's feature names.
-func loadModelAndRows(modelPath, in string) (m *grove.Model, header []string, rows [][]string, cols []int, err error) {
+func loadModelAndRows(modelPath, in string) (m *grove.Model, header []string, rows [][]string, lines []int, cols []int, err error) {
 	if m, err = grove.LoadFile(modelPath); err != nil {
 		return
 	}
-	if header, rows, err = readCSV(in); err != nil {
+	if header, rows, lines, err = readCSV(in); err != nil {
 		return
 	}
 	cols, err = alignFeatures(header, m.FeatureNames)

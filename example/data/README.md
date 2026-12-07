@@ -96,7 +96,9 @@ train-00001,https://update.media994.example/itln6n81eywbwwqo49-ky700,190,68,1,56
   one class per distinct value: train Regression over HTTP, MCP or the library.
 
 What the CLI says when a rule is broken, run on `phishing/train.csv` with the
-mistake made on line 5 (line 2 for the first):
+mistake made on line 5 (line 2 for the first). A line number is the line of
+the file, so it counts blank lines and every line of a quoted cell that spans
+several lines:
 
 | Mistake | Message |
 |---|---|

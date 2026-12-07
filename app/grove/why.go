@@ -384,14 +384,14 @@ func tune(args []string) error {
 	if *in == "" || *target == "" {
 		return fmt.Errorf("tune needs -in and -target")
 	}
-	m, header, rows, cols, err := loadModelAndRows(*modelPath, *in)
+	m, header, rows, lines, cols, err := loadModelAndRows(*modelPath, *in)
 	if err != nil {
 		return err
 	}
 	if m.Objective != grove.Binary {
 		return fmt.Errorf("tune needs a binary model, this one is %s", m.Objective)
 	}
-	X, y, err := labelled(m, header, rows, cols, *target)
+	X, y, err := labelled(m, header, rows, lines, cols, *target)
 	if err != nil {
 		return err
 	}
@@ -478,7 +478,7 @@ func printOverlap(m *grove.Model, X [][]float64, y []float64) {
 }
 
 // labelled reads the feature matrix and class-index labels, as Fit saw them.
-func labelled(m *grove.Model, header []string, rows [][]string, cols []int, target string) ([][]float64, []float64, error) {
+func labelled(m *grove.Model, header []string, rows [][]string, lines []int, cols []int, target string) ([][]float64, []float64, error) {
 	tCol := slices.Index(header, target)
 	if tCol < 0 {
 		return nil, nil, fmt.Errorf("target column %q not found", target)
@@ -486,7 +486,7 @@ func labelled(m *grove.Model, header []string, rows [][]string, cols []int, targ
 	if len(m.Classes) == 0 {
 		return nil, nil, fmt.Errorf("model stores no class names, so labels cannot be matched")
 	}
-	if err := trimLabels(rows, tCol, target); err != nil {
+	if err := trimLabels(rows, lines, tCol, target); err != nil {
 		return nil, nil, err
 	}
 	X := make([][]float64, len(rows))
@@ -494,11 +494,11 @@ func labelled(m *grove.Model, header []string, rows [][]string, cols []int, targ
 	for i, r := range rows {
 		x, err := features(header, r, cols)
 		if err != nil {
-			return nil, nil, fmt.Errorf("line %d: %w", i+2, err)
+			return nil, nil, fmt.Errorf("line %d: %w", lines[i], err)
 		}
 		c := slices.Index(m.Classes, r[tCol])
 		if c < 0 {
-			return nil, nil, fmt.Errorf("line %d: label %q is not one of the model's classes %v", i+2, r[tCol], m.Classes)
+			return nil, nil, fmt.Errorf("line %d: label %q is not one of the model's classes %v", lines[i], r[tCol], m.Classes)
 		}
 		X[i], y[i] = x, float64(c)
 	}
@@ -512,7 +512,8 @@ func whyInput(modelPath, in string) (*grove.Model, []string, [][]string, []int, 
 	if in == "" {
 		return nil, nil, nil, nil, fmt.Errorf("needs -in")
 	}
-	return loadModelAndRows(modelPath, in)
+	m, header, rows, _, cols, err := loadModelAndRows(modelPath, in)
+	return m, header, rows, cols, err
 }
 
 // selectRows picks data rows by 1-based number or by source value; neither

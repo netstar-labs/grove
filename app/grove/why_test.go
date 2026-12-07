@@ -159,7 +159,7 @@ func TestWhyMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header, rows, _ := readCSV(review)
+	header, rows, _, _ := readCSV(review)
 	cols, _ := alignFeatures(header, m.FeatureNames)
 	differ := 0
 	for _, method := range []string{"", "saabas", "shap"} {
