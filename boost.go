@@ -82,6 +82,9 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 	if d == 0 {
 		return nil, errors.New("grove: zero-length feature vectors")
 	}
+	if d > maxNumFeature {
+		return nil, fmt.Errorf("grove: num_feature %d above the maximum %d", d, maxNumFeature)
+	}
 	for i := range X {
 		if len(X[i]) != d {
 			return nil, errors.New("grove: ragged feature rows")

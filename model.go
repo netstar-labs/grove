@@ -28,6 +28,13 @@ const modelVersion = 2
 // baseVersion is the version of a model that records nothing version 2 added.
 const baseVersion = 1
 
+// maxNumFeature is the most features a model may have. A /train body is
+// capped at 32 MiB and a value takes at least 2 bytes, so no request carries
+// more than 2^24 features; at the bound, the slice per feature that
+// Importance, SHAP and the counterfactuals allocate is 128 MB. Fit refuses
+// more, so Save never writes a file Load refuses.
+const maxNumFeature = 1 << 24
+
 // Model is a trained ensemble: a base score per class plus a list of boosting
 // rounds, each holding one tree per class (one tree per round for Binary). It is
 // pure data — safe to serialize, embed, and score without the training code.
@@ -449,6 +456,9 @@ func (m *Model) validate() error {
 	}
 	if m.NumFeature < 0 {
 		return fmt.Errorf("grove: num_feature %d < 0", m.NumFeature)
+	}
+	if m.NumFeature > maxNumFeature {
+		return fmt.Errorf("grove: num_feature %d above the maximum %d", m.NumFeature, maxNumFeature)
 	}
 	if m.Ranges != nil && len(m.Ranges) != m.NumFeature {
 		return fmt.Errorf("grove: ranges has %d entries, want num_feature %d", len(m.Ranges), m.NumFeature)

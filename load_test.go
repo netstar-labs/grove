@@ -103,3 +103,43 @@ func TestSaveRefusesVersionBelowOne(t *testing.T) {
 		t.Errorf("Load of what Save wrote: %v", err)
 	}
 }
+
+// TestNumFeatureBound checks that num_feature has an upper bound, so a short
+// file cannot make Importance, SHAP or the counterfactuals allocate a slice
+// per feature of any size: a 2^62 header used to load and then panic in
+// Importance (makeslice: len out of range).
+func TestNumFeatureBound(t *testing.T) {
+	file := func(n string) string {
+		return `{"version":1,"objective":"regression","num_class":1,"num_feature":` + n + `,"base":[0],"rounds":[]}`
+	}
+	huge := file("4611686018427387904") // 2^62
+	if len(huge) > 300 {
+		t.Fatalf("the file is %d bytes, want a short one", len(huge))
+	}
+	_, err := Load(strings.NewReader(huge))
+	if want := "grove: num_feature 4611686018427387904 above the maximum 16777216"; err == nil || err.Error() != want {
+		t.Errorf("num_feature 2^62: err %v, want %q", err, want)
+	}
+	if _, err := Load(strings.NewReader(file("16777217"))); err == nil {
+		t.Error("num_feature 2^24+1 loaded")
+	}
+	// the bound itself is allowed; Importance is not called, as it would
+	// allocate 128 MB
+	if m, err := Load(strings.NewReader(file("16777216"))); err != nil || m.NumFeature != maxNumFeature {
+		t.Errorf("num_feature 2^24: %v", err)
+	}
+}
+
+// TestFitNumFeatureBound checks that Fit and FitWith refuse more features
+// than Load takes, so Save never writes a file Load refuses. The row is
+// zero-filled and never read, so its pages are not touched.
+func TestFitNumFeatureBound(t *testing.T) {
+	X := [][]float64{make([]float64, maxNumFeature+1)}
+	y := []float64{0}
+	if _, err := Fit(X, y, Params{Objective: Regression}); err == nil || !strings.Contains(err.Error(), "above the maximum") {
+		t.Errorf("Fit: err %v, want a refusal naming the maximum", err)
+	}
+	if _, err := FitWith(X, y, Options{Params: Params{Objective: Regression}}); err == nil || !strings.Contains(err.Error(), "above the maximum") {
+		t.Errorf("FitWith: err %v, want a refusal naming the maximum", err)
+	}
+}
