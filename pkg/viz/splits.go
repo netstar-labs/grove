@@ -89,10 +89,7 @@ func SplitMap(m *grove.Model, x []float64, o SplitMapOptions) (template.HTML, er
 	}
 	var table []trow
 	for i, f := range order {
-		name := fmt.Sprintf("f%d", f)
-		if f < len(m.FeatureNames) && m.FeatureNames[f] != "" {
-			name = m.FeatureNames[f]
-		}
+		name := featureName(m, f)
 		val := math.NaN()
 		if x != nil {
 			val = x[f]
