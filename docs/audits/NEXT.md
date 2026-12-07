@@ -1,8 +1,10 @@
 # Next wave
 
 **Status:** ready. `audit/2026-12-06-w2` (waves 1 to 3, D1 to D7 as answered in
-[2026-12-06-A1/decisions.md](2026-12-06-A1/decisions.md), and viz from `main`) is merged into `main`. The draft
-security advisory GHSA-96pg-j2gq-3j35 is private; publish it with the release that carries the fix.
+[2026-12-06-A1/decisions.md](2026-12-06-A1/decisions.md), and viz from `main`) is merged into `main` and
+released as v0.6.0. Security advisory
+[GHSA-96pg-j2gq-3j35](https://github.com/netstar-labs/grove/security/advisories/GHSA-96pg-j2gq-3j35) is
+published, with 0.6.0 as the patched version.
 
 **Repo:** github.com/netstar-labs/grove. It is public, stdlib-only, and uses `GOWORK=off`. CI is ubuntu amd64.
 Gate: the conventions §7 list plus `./build/test`.
