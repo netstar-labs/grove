@@ -308,8 +308,9 @@ picture.
 Limits: the horizontal axis of a sweep is linear, so a feature that spans
 several orders of magnitude, with the interesting threshold near zero, draws
 that threshold as a sliver; read the table. The page grows with the
-number of regimes, about 0.5 KB each: measured on the 100-tree `loan` example,
-a page with three sweeps is 46 KB. The split map's bins are thresholds merged by
+number of regimes, about 0.5 KB each: measured on the 100-tree `loan` example
+(row 1, `-sweeps 3 -splits 0 -tree -1`), a page with three sweeps is 39 KB at
+depth 3, which is how the walkthrough trains it, and 46 KB at depth 6. The split map's bins are thresholds merged by
 position, so its stems sum to the right gain but one stem can stand for several
 nearby thresholds; the tooltip says how many and where.
 
