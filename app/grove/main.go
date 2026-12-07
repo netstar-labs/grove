@@ -7,7 +7,8 @@
 //	grove info    -model model.json
 //	grove why     -model model.json -in rows.csv [-row N | -source S] [-cut 0.5]
 //	grove sweep   -model model.json -in rows.csv -row N -feature name [-cut 0.5]
-//	grove viz     -model model.json -in rows.csv -row N -o row.html [-feature a,b] [-cut 0.5]
+//	grove viz     -model model.json -in rows.csv (-row N | -source S) -o row.html [-feature a,b] [-cut 0.5]
+//	grove viz     -model model.json [-in rows.csv] -o model.html
 //	grove tune    -model model.json -in heldout.csv -target type [-metric f1] [-bins 10]
 //	grove calibrate -model model.json -in calib.csv -target type [-alpha 0.1] [-mode class]
 //	grove coverage  -model model.json -in test.csv -target type
