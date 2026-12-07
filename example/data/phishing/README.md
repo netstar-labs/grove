@@ -315,7 +315,7 @@ they are instructions for evading it.
 
 ```
 $ grove info -model model.json
-hash:      bda63ef6f1e65f4db622932eab87652806fd18221688b1a2660cdfba3da460bd (verified)
+hash:      75005478bac82f93d14e898d87cf62ca7ef16f7a9a7522632f9515e4eea486d0 (verified)
 objective: binary, 7 features, 200 trees, classes [legit phish]
 trained:   3000 rows (3000 grew trees), data hash 683d819ea419a9ce8645723a3a7df29a67e4f835da50a7be5d67fc8367469002
 params:    rounds 200, depth 4, lr 0.1, bins 255, lambda 1, subsample 1, early stop off, seed 1
