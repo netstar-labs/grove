@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,6 +87,19 @@ func TestPhishingWalkthrough(t *testing.T) {
 		"at the best cut          TP 175  FP 3  TN 1287  FN 35")
 	wantLines(t, "calibrate", run(t, calibrate, "-model", model, "-in", in("calib.csv"), "-target", "label", "-alpha", "0.1"), q,
 		"legit                    1290  0.946633", "phish                     210  0.0138539")
+	// The two data hashes cover the input files, so they hold on every platform.
+	// The model hash does not (float code differs on amd64), so it is not pinned:
+	// the README must only quote the same one in step 5 and step 10.
+	wantLines(t, "info", run(t, info, "-model", model), q,
+		"data hash 683d819ea419a9ce8645723a3a7df29a67e4f835da50a7be5d67fc8367469002",
+		"data hash 5c2419571b5bf01810cf550f2f269817a6b5c3c1c21b09c9f8013f973a28cc80")
+	step5 := regexp.MustCompile(`wrote model\.json: hash ([0-9a-f]{64})`).FindStringSubmatch(q)
+	step10 := regexp.MustCompile(`(?m)^hash: +([0-9a-f]{64}) \(verified\)`).FindStringSubmatch(q)
+	if step5 == nil || step10 == nil {
+		t.Errorf("README lacks the step 5 \"wrote model.json: hash\" line or the step 10 \"hash:\" line")
+	} else if step5[1] != step10[1] {
+		t.Errorf("README step 10 hash %s differs from step 5 hash %s", step10[1], step5[1])
+	}
 	wantLines(t, "coverage", run(t, coverage, "-model", model, "-in", in("test.csv"), "-target", "label"), q,
 		"phish                     189      179    94.71%\n",
 		"sets: 1114 with one class, 386 with two or more, 0 empty; mean size",
