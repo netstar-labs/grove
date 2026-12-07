@@ -17,7 +17,7 @@
   - **`SaveFile`** could destroy the previous model on a failed write. It is now atomic.
   - **A fit on huge labels** returned a constant model with no error. It now returns the documented overflow error.
   - **The docs** carried 13 drifts. All are fixed.
-- **What is open.** At ce8b011 the HTTP and MCP connectors had no per-request work bounds and no request-origin checks: seven findings, held for the owner as D1 in [decisions.md](decisions.md). Wave 2 fixed them on `audit/2026-12-06-w2`; of four further connector gaps its skeptic found, one is open for A3. The detail is in a private security advisory, not in this file.
+- **What is open.** At ce8b011 the HTTP and MCP connectors had no per-request work bounds and no request-origin checks: seven findings, held for the owner as D1 in [decisions.md](decisions.md). Wave 2 fixed them on `audit/2026-12-06-w2`; wave 2 and wave 3 fixed the four further gaps its skeptic found. The detail is in a private security advisory, not in this file.
 - **Carry-forward.** The 2025 record refuted "MaxDepth uncapped → stack overflow" for a single feature. A1-3 shows that trees over many distinct features do reach depth n-1, and that the cost lands on SHAP and counterfactuals rather than the stack.
 
 ## Findings
@@ -52,21 +52,21 @@ Severity is the skeptic-checked value. Lens IDs (AB-n, Cn-n, D-n) are those name
 | A1-24 | C4 | MCP session ends on a malformed or batch frame | LOW | CONFIRMED | held D5 | pkg/mcp/mcp.go Serve |
 | A1-25 | C4 | connector hardening | LOW | CONFIRMED | held D1 · see advisory | app/grove/main.go serve |
 | A1-26 | C4 | connector hardening | MEDIUM | CONFIRMED | held D1 · see advisory | pkg/serve |
-| A1-27 | C1 (C1-8) | a negative `Gamma` admits zero-gain splits (10 → 610 nodes) | LOW | CONFIRMED | issue drafted | grove.go fill |
-| A1-28 | C1 (C1-10) | n < 4 ignores `EarlyStop` and FitGrouped's group check | LOW | CONFIRMED | issue drafted | boost.go |
+| A1-27 | C1 (C1-8) | a negative `Gamma` admits zero-gain splits (10 → 610 nodes) | LOW | CONFIRMED | fixed wave 3 · 1cff409 | grove.go fill |
+| A1-28 | C1 (C1-10) | n < 4 ignores `EarlyStop` and FitGrouped's group check | LOW | CONFIRMED | fixed wave 3 · f6b798e | boost.go |
 | A1-29 | C1 (C1-11) | `Load` accepts trailing bytes and version ≤ 0 | LOW | CONFIRMED | held D6 | model.go Load |
 | A1-30 | C2 (C2-4) | crafted covers make SHAP NaN with no error | LOW | CONFIRMED | held D6 | why.go expected |
 | A1-31 | C2 (C2-5) | `TuneCut` on one-class labels returns an extreme cut | LOW | CONFIRMED | held D7 | tune.go |
 | A1-32 | C2 (C2-6) | a counterfactual whose cost overflows is an error, not a skip | — | DELIBERATE | docs/why.md and a test | counterfactual.go |
-| A1-33 | C2 (C2-7) | `Complete` is false when the budget equals the work exactly | LOW | CONFIRMED | issue drafted (the proposed fix breaks the cap) | counterfactual.go reaches |
-| A1-34 | C2 (C2-8) | Flips re-scores the whole ensemble per threshold | LOW | PLAUSIBLE | issue drafted | why.go Sweep |
-| A1-35 | C2 (C2-9) | `TuneCut` top-interval margin for \|raw\| ≥ 2^53 | LOW | CONFIRMED | issue drafted (unreachable from Fit) | tune.go |
+| A1-33 | C2 (C2-7) | `Complete` is false when the budget equals the work exactly | LOW | CONFIRMED | fixed wave 3 · 1de05db | counterfactual.go reaches |
+| A1-34 | C2 (C2-8) | Flips re-scores the whole ensemble per threshold | LOW | PLAUSIBLE | fixed wave 3 · 76323fe (bit-identical) | why.go Sweep |
+| A1-35 | C2 (C2-9) | `TuneCut` top-interval margin for \|raw\| ≥ 2^53 | fixed wave 3 · 9673cc2 | CONFIRMED | issue drafted (unreachable from Fit) | tune.go |
 | A1-36 | C3 (C3-13) | `calibrate` on training rows warns and continues | — | DELIBERATE | userguide says it warns | app/grove/conformal.go |
-| A1-37 | C3 (C3-14) | CSV error line numbers are off after blank or multi-line records | LOW | CONFIRMED | issue drafted | app/grove (i+2) |
-| A1-38 | C3 (C3-15) | an `-ignore` name that matches nothing is not reported | LOW | PLAUSIBLE | issue drafted | app/grove/helpers.go columns |
+| A1-37 | C3 (C3-14) | CSV error line numbers are off after blank or multi-line records | LOW | CONFIRMED | fixed wave 3 · b4a8b9a | app/grove (i+2) |
+| A1-38 | C3 (C3-15) | an `-ignore` name that matches nothing is not reported | LOW | PLAUSIBLE | fixed wave 3 · 89f41d2 | app/grove/helpers.go columns |
 | A1-39 | C4 (C4-9) | MCP replied to notifications | LOW | CONFIRMED | fixed b4bf72a | pkg/mcp/mcp.go |
 | A1-40 | C4 (C4-13) | `/train` accepted feature_names and classes that do not fit the model | LOW | CONFIRMED | fixed 0e773da | pkg/serve/serve.go checkNames |
-| A1-41 | C4 (C4-15) | model names: Windows device names, case-folding filesystems | LOW | PLAUSIBLE | issue drafted | pkg/serve/serve.go path |
+| A1-41 | C4 (C4-15) | model names: Windows device names, case-folding filesystems | LOW | PLAUSIBLE | fixed wave 3 · d6e406b | pkg/serve/serve.go path |
 | A1-42 | D (D-2) | `conformal` needs 0.3.0, docs said 0.2.0 | LOW | CONFIRMED | fixed ab95da9 | userguide, architecture |
 | A1-43 | D (D-3) | bins are quantiles of distinct values, docs said of the data | LOW | CONFIRMED | fixed f1c9ef9 | architecture |
 | A1-44 | D (D-4) | "the format version stays 1" contradicted version 2 | LOW | CONFIRMED | fixed 6f24f8d | userguide |
@@ -88,7 +88,7 @@ Severity is the skeptic-checked value. Lens IDs (AB-n, Cn-n, D-n) are those name
 | A1-60 | AB (AB-7) | bestSplit accept-if-better step written three times | LOW | CONFIRMED | fixed be39e79 | tree.go bestSplit |
 | A1-61 | AB (AB-8) | `post`'s error-code parameter was always 400 | LOW | CONFIRMED | fixed 8654eed | pkg/serve/serve.go |
 | A1-62 | AB (AB-9) | one `ClassAt` for four class decisions | — | REFUTED | see refuted list | |
-| A1-63 | AB (AB-10) | eval `pIdx` fast path | — | REFUTED | see refuted list (finds a bug: issue drafted) | |
+| A1-63 | AB (AB-10) | eval `pIdx` fast path | — | REFUTED | see refuted list (its bug fixed in wave 3 · 6c8c2f8) | |
 | A1-64 | AB (AB-11) | CLI: unused argument, copy of featName, loadModel forward | LOW | CONFIRMED | fixed 9979f34 | app/grove |
 | A1-65 | AB (AB-12) | three identical `ratio` helpers | — | REFUTED | see refuted list | |
 | A1-66 | AB (AB-13) | impossible guards | LOW | CONFIRMED (one of three) | fixed 0705dac | tree.go |
@@ -148,6 +148,30 @@ a test that failed before it.
 - **Gate:** the full §7 gate and `./build/test` were green three times: on 480bee2 (the merge), on 32f30df
   (after the skeptic fixes) and on f250087 (after the 32 MiB cap; only this record changes after it). Every
   step exited 0, with Go 1.27.4 on darwin/arm64; amd64 floats are confirmed by CI on push.
+
+## Wave 3
+
+The owner asked for the advisory's last open item and the drafted issues to be fixed, and the audit merged.
+Eleven commits on `audit/2026-12-06-w2`, each behaviour fix with a test that failed before it:
+
+- **Advisory (2eb1fea).** A request body now has a minute to arrive (a 408 after that), and the deadline is
+  lifted once it is read, so the work has none. A refused body closes the connection: net/http otherwise
+  drained up to 256 KB of the rest before replying, with no deadline, which left the same hold open behind a
+  bad first byte. Every gap the wave-2 skeptic found is now fixed. The draft advisory is on GitHub.
+- **Drafted issues.** All eight open rows of [issues.md](issues.md) are fixed: A1-27 and A1-28 (`Fit` refuses
+  a negative `Gamma`, and `EarlyStop` on fewer than 4 rows), A1-33 (`Complete` at a budget equal to the
+  work, the cap kept), A1-34 (Sweep and Flips re-walk only the trees that split on the feature: about 2.5 to
+  3 times faster, bit-identical), A1-35 (TuneCut's top margin at or above 2^53), A1-37 (CSV errors name the
+  file line), A1-38 (an unknown `-ignore` name and a negative `-earlystop` are refused; `-seed 0` is
+  documented as the default, as the library already treats it), the duplicate-class `eval` bug found under
+  A1-63, and A1-41 (Windows device names and case-only clashes in a model name are refused).
+- **Found while fixing (fe8aa3c).** TuneCut's middle-interval margin overflowed to +Inf when the interval is
+  wider than MaxFloat64. It now halves first, as the binning midpoint does.
+- **Left as they are.** The `row N` in why, sweep, counterfactual and viz errors counts data rows, as `-row`
+  does, not file lines. `tune`, `calibrate` and `coverage` map a repeated class name to its first index; only
+  `eval` refuses one, and `/train` refuses repeats.
+- **Checks:** the 318-config hash grid is identical to the wave-2 tip after every commit, and the full gate ran
+  on fe8aa3c.
 
 ## Deferred to A6 (formats)
 

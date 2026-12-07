@@ -3,8 +3,9 @@
 These issues are drafted, not filed. File each with the labels shown once the owner agrees. The body of each
 issue is its row in [audit-findings.md](audit-findings.md) plus a link to this run.
 
-Wave 2 (`audit/2026-12-06-w2`) closed the D1, D2, D3, D4, D5 and D7 rows by fixing; do not file them. D1's
-`num_feature` bound and the D6 row moved to the A6 pass. The rest are open.
+None of these was filed. Wave 2 closed the D1, D2, D3, D4, D5 and D7 rows by fixing, and wave 3 closed the
+last eight rows; do not file them. D1's `num_feature` bound and the D6 row moved to the A6 pass, so only those
+stay open, under A6.
 
 | Title | Labels | Findings |
 |---|---|---|

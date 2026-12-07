@@ -1,9 +1,8 @@
 # Next wave
 
-**Status:** ready once the owner merges `audit/2026-12-06-w2` into `main`. That branch holds wave 1, wave 2
-(D1 to D7, as answered in [2026-12-06-A1/decisions.md](2026-12-06-A1/decisions.md)) and a merge of `main` at
-51ab51f, so one merge brings in everything. D1 has a private security advisory; publish it when a release
-carries the fix.
+**Status:** ready. `audit/2026-12-06-w2` (waves 1 to 3, D1 to D7 as answered in
+[2026-12-06-A1/decisions.md](2026-12-06-A1/decisions.md), and viz from `main`) is merged into `main`. The draft
+security advisory GHSA-96pg-j2gq-3j35 is private; publish it with the release that carries the fix.
 
 **Repo:** github.com/netstar-labs/grove. It is public, stdlib-only, and uses `GOWORK=off`. CI is ubuntu amd64.
 Gate: the conventions §7 list plus `./build/test`.
@@ -25,9 +24,9 @@ Start a fresh session, not the one that ran A1 or wave 2. Branch from `main` aft
    - Cover the goldens, the version-2 rule (a fit with Monotone or weights writes version 2, others write 1),
      and the atomic `SaveFile`.
 3. **Run A3 on the connectors.** Re-verify A1-1, A1-2, A1-3, A1-4, A1-25 and A1-26 against the wave-2 fix,
-   including through the MCP transport and with a real browser for A1-26. Take up the connector gap the
-   wave-2 skeptic left open (in the advisory). Consider a limit on concurrent body-bearing requests: the
-   32 MiB body cap bounds one request's memory, not several at once.
+   including through the MCP transport and with a real browser for A1-26. The wave-2 skeptic's gaps are all
+   fixed; re-verify them. Consider a limit on concurrent body-bearing requests: the 32 MiB body cap bounds one
+   request's memory, not several at once.
 
 **Carry-forward.**
 - These are already settled. Do not raise them again without new grounds:
@@ -38,6 +37,7 @@ Start a fresh session, not the one that ran A1 or wave 2. Branch from `main` aft
   A1-3. `Fit` now refuses `MaxDepth` above 64.
 - The sigmoid fix (c54f4e4) moves Binary fits by an ulp. Model hashes from before it differ; printed numbers
   do not.
-- The drafted issues are in [2026-12-06-A1/issues.md](2026-12-06-A1/issues.md). File them, or close them by
-  fixing.
+- Every drafted issue in [2026-12-06-A1/issues.md](2026-12-06-A1/issues.md) is fixed except D6 and the
+  `num_feature` bound, which are A6 work above. Left as they are on purpose: `row N` in CLI errors counts
+  data rows like `-row`; only `eval` refuses a repeated class name.
 - amd64 floats are confirmed only by CI. Rosetta is not CI amd64.

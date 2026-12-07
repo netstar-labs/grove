@@ -33,8 +33,8 @@ All seven were approved as recommended, and wave 2 applies them on `audit/2026-1
   - Moved to the A6 pass: the `num_feature` bound, and `Load` refusing trees deeper than 64 (matching `Fit`)
     to cover crafted files.
   - `FitContext` is deferred.
-  - A skeptic on the wave-2 diff found four more gaps. Two are fixed in wave 2, half of a third is fixed (an
-    idle timeout) and its other half is open for A3; see the advisory.
+  - A skeptic on the wave-2 diff found four more gaps. Two are fixed in wave 2, half of a third (an idle
+    timeout) in wave 2 and the other half (a body timeout) in wave 3; see the advisory.
   - The fourth was put to the owner on 2026-12-06: lower the body cap or write a streaming decoder. Approved:
     a request body and an MCP line are capped at 32 MiB, down from 256.
 - **D2:** every Binary class decision uses `raw >= 0`. `ClassOf` stays a probability rule.
