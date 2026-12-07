@@ -384,3 +384,25 @@ func TestPageOpenTables(t *testing.T) {
 		t.Error("Page rewrote the caller's Body")
 	}
 }
+
+// A negative split gain must not push a panel's share past 100%.
+func TestSplitMapNegativeGain(t *testing.T) {
+	m, X := negativeGainModel(t)
+	out, err := SplitMap(m, X[0], SplitMapOptions{Label: "model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	wellFormed(t, s)
+	if ps := panels(s); len(ps) != 1 {
+		t.Fatalf("%d panels, want 1 (age)", len(ps))
+	}
+	for _, want := range []string{"age \u00b7 100.0% of the model&#39;s gain", `<td>age</td><td class="n">`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("output lacks %q", want)
+		}
+	}
+	if !strings.Contains(s, `</td><td class="n">100.0%</td>`) {
+		t.Errorf("age's table share is not 100.0%%:\n%s", s)
+	}
+}

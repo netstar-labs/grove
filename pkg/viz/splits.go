@@ -40,15 +40,19 @@ func SplitMap(m *grove.Model, x []float64, o SplitMapOptions) (template.HTML, er
 	}
 	feats := make([][]splitAt, m.NumFeature)
 	gain := make([]float64, m.NumFeature)
-	total := 0.0
 	splits := 0
 	if err := eachSplit(m, -1, func(n grove.Node) {
 		feats[n.Feature] = append(feats[n.Feature], splitAt{n.Threshold, n.Gain})
 		gain[n.Feature] += n.Gain
-		total += n.Gain
 		splits++
 	}); err != nil {
 		return "", err
+	}
+	total := 0.0 // the ranked features share the positive gain, as in Importance
+	for _, g := range gain {
+		if g > 0 {
+			total += g
+		}
 	}
 	order, _ := rank(gain)
 	if len(order) == 0 {

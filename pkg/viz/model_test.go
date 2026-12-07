@@ -2,6 +2,7 @@ package viz
 
 import (
 	"bytes"
+	"encoding/json"
 	"math"
 	"math/rand"
 	"regexp"
@@ -11,6 +12,70 @@ import (
 
 	"github.com/netstar-labs/grove"
 )
+
+// negativeGainModel is splitModel with the gain of every split on "ips"
+// negated, as a model saved by grove 0.1.0 to 0.5.0 with a negative Gamma can
+// hold. It is loaded from JSON with no hash. age keeps a positive gain, ips
+// ends with a negative total, and noise is never split on.
+func negativeGainModel(t *testing.T) (*grove.Model, [][]float64) {
+	t.Helper()
+	m, X := splitModel(t)
+	var buf bytes.Buffer
+	if err := m.Save(&buf); err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	delete(doc, "hash")
+	for _, round := range doc["rounds"].([]any) {
+		for _, tr := range round.([]any) {
+			for _, n := range tr.(map[string]any)["nodes"].([]any) {
+				nd := n.(map[string]any)
+				if nd["leaf"] != true && nd["f"] == float64(1) {
+					nd["g"] = -math.Abs(nd["g"].(float64))
+				}
+			}
+		}
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	neg, err := grove.Load(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	neg.FeatureNames = m.FeatureNames
+	if imp := neg.Importance(); imp[0] <= 0 || imp[1] >= 0 || imp[2] != 0 {
+		t.Fatalf("fixture: importance %v, want age > 0, ips < 0, noise 0", imp)
+	}
+	return neg, X
+}
+
+// A negative split gain must not push a share past 100%: the ranked features
+// are the ones with a positive gain, so they share a total that counts only
+// those. Here age is the only one, so it holds all of it.
+func TestImportanceNegativeGain(t *testing.T) {
+	m, _ := negativeGainModel(t)
+	out, err := Importance(m, ImportanceOptions{Label: "model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	wellFormed(t, s)
+	bars := tags(s, "rect", "bar")
+	if len(bars) != 1 {
+		t.Fatalf("%d bars, want 1 (age)", len(bars))
+	}
+	if sh := f(t, bars[0]["data-share"]); math.Abs(sh-1) > 1e-12 {
+		t.Errorf("age's share is %g, want 1", sh)
+	}
+	if !strings.Contains(s, "100.00% of the gain") {
+		t.Errorf("age's title is not 100.00%%:\n%s", s)
+	}
+}
 
 func TestImportanceMatchesModel(t *testing.T) {
 	m, _ := splitModel(t) // features age, ips, noise; noise is never split on

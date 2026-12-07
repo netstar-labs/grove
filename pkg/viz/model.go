@@ -203,7 +203,9 @@ func Importance(m *grove.Model, o ImportanceOptions) (template.HTML, error) {
 		if math.IsNaN(g) || math.IsInf(g, 0) {
 			return "", fmt.Errorf("viz: feature %d has a gain that is not finite", f)
 		}
-		total += g
+		if g > 0 { // the ranked features share the positive gain; a negative one (an old file) is not part of it
+			total += g
+		}
 	}
 	used, unused := rank(gain)
 	if len(used) == 0 {

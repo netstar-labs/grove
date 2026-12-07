@@ -284,3 +284,20 @@ func TestShapImportanceClass(t *testing.T) {
 		t.Error("classes 0 and 2 draw the same chart; the fixture does not tell them apart or the class is ignored")
 	}
 }
+
+// The split-gain column is a share of the positive gain, so a negative gain on
+// another feature does not push age past 100%.
+func TestShapImportanceNegativeGain(t *testing.T) {
+	m, X := negativeGainModel(t)
+	out, err := ShapImportance(m, X, ShapOptions{Label: "model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	wellFormed(t, s)
+	for _, r := range shapTable(t, s) {
+		if r.name == "age" && math.Abs(r.gainS-100) > 0.005 {
+			t.Errorf("age's split gain share is %.2f%%, want 100%%", r.gainS)
+		}
+	}
+}
