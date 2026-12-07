@@ -26,9 +26,9 @@
     Both are fixed.
   - **Smaller items:** a version-less file and a 300-byte file claiming 2^62 features loaded; the second then
     panicked (A6-4, A6-5). A README hash was stale, and nothing tested it (A6-11, A6-12). Fixed.
-- **What is open.** D10: scoring replies carry no model hash. The owner decided the rest after the run: no
-  depth cap in `Load` (D9); a non-finite score is an error naming the model (D11, f0722c5); the A6-9 sentence
-  is in the v0.6.0 notes. See [decisions.md](decisions.md).
+- **What is open.** Nothing. The owner decided the holds after the run: no depth cap in `Load` (D9); scoring
+  replies carry the model's hash (D10, 55bc562); a non-finite score is an error naming the model (D11, f0722c5);
+  the A6-9 sentence is in the v0.6.0 notes. See [decisions.md](decisions.md).
 
 ## Inventory
 
@@ -139,12 +139,12 @@ Before these goldens, a skeptic ran four of these mutations against the full `./
 | A6-4 | a file with `version` missing, null, 0 or negative loaded | LOW | CONFIRMED | fixed a63b212 (`Load` refuses; `Save` refuses to write one), docs 730c9a9 | model.go |
 | A6-5 | a 300-byte file with `num_feature` 2^62 loaded, then `Importance` panicked | LOW | CONFIRMED (MEDIUM as filed; no remote route plants a file) | fixed ca04744: bound 2^24, also in `Fit` | model.go, boost.go |
 | A6-9 | MCP framing moved from a JSON value stream (0.5.0) to one message per line (0.6.0, D5); the release notes do not say so | LOW | CONFIRMED | owner decision: the sentence added to the published v0.6.0 notes | pkg/mcp |
-| A6-10 | `/predict`, `/why`, `/tune`, `/sweep`, `/coverage` replies carry no model hash, and other requests can swap the model | LOW | CONFIRMED | held D10 | pkg/serve |
+| A6-10 | `/predict`, `/why`, `/tune`, `/sweep`, `/coverage` replies carry no model hash, and other requests can swap the model | LOW | CONFIRMED | fixed 55bc562 (D10) | pkg/serve |
 | A6-11 | phishing README step 10 quoted the v0.5.0 model hash | LOW | CONFIRMED | fixed e5dc28f | example/data/phishing/README.md |
 | A6-12 | no test checked any README hash | LOW | CONFIRMED | fixed 3337713 (data hashes pinned; step 10 must equal step 5) | app/grove/datasets_test.go |
 | A6-15 | MCP `grove_train` typed `groups` as numbers; the server decodes integers | LOW | CONFIRMED | fixed 1a00796 | pkg/mcp/mcp.go |
 | A6-16 | the userguide did not state `predict`'s CSV precision | LOW | CONFIRMED | fixed 594823f | docs/userguide.md |
-| A6-18 | a `/train` or `/calibrate` whose save fails drops the new model's hash from the 500 body | LOW | CONFIRMED | held with D10 | pkg/serve |
+| A6-18 | a `/train` or `/calibrate` whose save fails drops the new model's hash from the 500 body | LOW | CONFIRMED | fixed 55bc562 (D10) | pkg/serve |
 | A6-19 | importance shares over 100% from negative gains a released `Fit` wrote | LOW | CONFIRMED | is A1-74, fixed 7977fad | pkg/viz/model.go |
 | A6-20 | a v0.1.0 reader drops `dl` from a v0.1.1+ file and routes missing values the other way | LOW | CONFIRMED | historical; not fixable at HEAD | — |
 | A6-14 | `tune` prints the margin to 6 significant digits; pasting it back can move a row | LOW | PLAUSIBLE | not applied: needs two scores of different classes within about 1e-6 relative, not reached from the CLI | app/grove/why.go |

@@ -17,4 +17,6 @@ Confirmed, not changed: each changes which files load or what the wire carries. 
   tool error over MCP) naming the model's hash and the row, on `/predict`, `/why` and `/sweep`. No file that
   loads today is refused.
 - **A6-9: added.** The sentence is in the published v0.6.0 release notes, under the MCP bullet.
-- D10 is not decided yet.
+- **D10: added.** 55bc562: `/predict`, `/why`, `/sweep`, `/tune`, `/coverage` and `/counterfactual`
+  replies carry `hash`, the model that answered (one snapshot per request). A failed save's 500 body carries
+  the hash of the model now current; over MCP the tool error names it.
