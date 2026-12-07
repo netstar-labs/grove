@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"math/rand"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -856,4 +857,50 @@ func TestServeLineCapSize(t *testing.T) {
 		t.Errorf("a line of 32 MiB: %v, want served", rs[0])
 	}
 	errReply(t, rs[1], -32700, nil)
+}
+
+// A row the current model scores as ±Inf is a tool error naming the model by
+// its hash, the same error the HTTP routes give, not an encoding failure.
+func TestMCPNonFiniteScore(t *testing.T) {
+	dir := t.TempDir()
+	model := `{"version":1,"objective":"regression","num_class":1,"num_feature":2,"base":[1.7e308],"learning_rate":0.1,` +
+		`"rounds":[[{"nodes":[{"f":0,"t":0.5,"l":1,"r":2,"c":1},{"leaf":true,"v":1.7e308,"c":3},{"leaf":true,"v":1.7e308,"c":4}]}]]}`
+	if err := os.WriteFile(filepath.Join(dir, "big.json"), []byte(model), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stream := strings.Join([]string{
+		req(1, "tools/call", map[string]any{"name": "grove_load", "arguments": map[string]any{"name": "big"}}),
+		req(2, "tools/call", map[string]any{"name": "grove_predict", "arguments": map[string]any{"features": [][]float64{{0.25, 1}}}}),
+		req(3, "tools/call", map[string]any{"name": "grove_why", "arguments": map[string]any{"features": [][]float64{{0.25, 1}}}}),
+	}, "\n")
+	var out bytes.Buffer
+	if err := New(dir).Serve(strings.NewReader(stream), &out); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var resps []rpcResp
+	for dec.More() {
+		var r rpcResp
+		if err := dec.Decode(&r); err != nil {
+			t.Fatal(err)
+		}
+		resps = append(resps, r)
+	}
+	if len(resps) != 3 {
+		t.Fatalf("got %d responses, want 3", len(resps))
+	}
+	var info struct{ Hash string }
+	if err := json.Unmarshal([]byte(toolResultText(t, resps[0])), &info); err != nil || info.Hash == "" {
+		t.Fatalf("grove_load: %v %+v", err, info)
+	}
+	for _, r := range resps[1:] {
+		m, _ := r.Result.(map[string]any)
+		text := ""
+		if c, ok := m["content"].([]any); ok && len(c) > 0 {
+			text, _ = c[0].(map[string]any)["text"].(string)
+		}
+		if m["isError"] != true || !strings.Contains(text, "model "+info.Hash) || !strings.Contains(text, "not a finite number") {
+			t.Errorf("reply %v: %v; want a tool error naming model %s, not a finite number", r.ID, m, info.Hash)
+		}
+	}
 }

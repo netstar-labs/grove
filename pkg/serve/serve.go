@@ -111,6 +111,30 @@ type ModelInfo struct {
 
 var errNoModel = errors.New("serve: no model loaded")
 
+// nonFinite is a row the current model scores as NaN or ±Inf: its leaf values
+// overflow the float range, which Load does not refuse. It is the model's
+// fault, not the request's, so it is a 500 that names the model by its hash.
+type nonFinite struct {
+	hash string
+	row  int
+	v    float64
+}
+
+func (e nonFinite) Error() string {
+	return fmt.Sprintf("model %s scores row %d as %v, not a finite number (its leaf values overflow); retrain it or load another model", e.hash, e.row, e.v)
+}
+
+// checkFinite returns a nonFinite error for row if any of vs is NaN or ±Inf.
+func checkFinite(m *grove.Model, row int, vs ...float64) error {
+	for _, v := range vs {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			hash, _ := m.Sum() // the hash of the model that scored the row, even if another has since been swapped in
+			return nonFinite{hash, row, v}
+		}
+	}
+	return nil
+}
+
 // ---- core methods (transport-independent) -----------------------------------
 
 // Train fits a model from the request, makes it current, and optionally saves it.
@@ -230,6 +254,9 @@ func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
 		resp.Values = make([]float64, len(req.Features))
 		for i, x := range req.Features {
 			resp.Values[i] = m.PredictValue(x)
+			if err := checkFinite(m, i, resp.Values[i]); err != nil {
+				return PredictResponse{}, err
+			}
 		}
 		return resp, nil
 	}
@@ -241,6 +268,9 @@ func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
 	}
 	for i, x := range req.Features {
 		dist := m.Predict(x) // one ensemble pass; derive the class from it
+		if err := checkFinite(m, i, dist...); err != nil {
+			return PredictResponse{}, err
+		}
 		resp.Probabilities[i] = dist
 		c := m.ClassOf(dist)
 		if m.NumClass == 1 && math.Abs(dist[0]-0.5) < 1e-9 {
@@ -499,7 +529,7 @@ func statusOf(err error, def int) int {
 		return http.StatusConflict
 	case errors.Is(err, errBadInput), errors.As(err, new(badName)):
 		return http.StatusBadRequest
-	case errors.As(err, new(*notSaved)):
+	case errors.As(err, new(*notSaved)), errors.As(err, new(nonFinite)):
 		return http.StatusInternalServerError
 	}
 	return def
