@@ -221,7 +221,7 @@ walkthroughs use. Open them in a browser:
 | [`phishing-row1.html`](examples/phishing-row1.html) | binary, 200 trees | A verdict the model is sure of: P(phish) = 0.99. A young domain (+4.2) and many IPs (+2.3) dominate; the sweep of `domain_age_days` shows the verdict flipping at about 60 days (P falls from 0.96 to 0.06 between 58.5 and 64.5). |
 | [`phishing-model.html`](examples/phishing-model.html) | binary, 200 trees | The same model with no row: its card, the share of gain per feature (the URL length, the IP count, the subdomain count and the domain age take 93% between them; `has_https` takes 0.2%), the mean Shapley value of each feature over the 1,500 test rows, partial dependence for those four features (P(phish) rises from 0.096 to 0.429 across `url_length`), the split map and the training ranges. |
 | [`loan-row1.html`](examples/loan-row1.html) | binary, 100 trees | An applicant just under the cut (P(yes) = 0.41). Red and blue bars pull both ways, which is the shape of a borderline verdict. |
-| [`sensors-row3.html`](examples/sensors-row3.html) | multiclass, 150 trees | A worn bearing (P = 0.98). Sweeps coloured by predicted class; the split map shows `vibration_rms` = 5.8 past every cut the model makes on it. |
+| [`sensors-row3.html`](examples/sensors-row3.html) | multiclass, 150 rounds (450 trees) | A worn bearing (P = 0.98). Sweeps coloured by predicted class; the split map shows `vibration_rms` = 5.8 past every cut the model makes on it. |
 
 The row pages use `-sweeps 2 -splits 4` (the defaults are 3 and 6) to keep each file
 small: 77, 60 and 177 KB. With the defaults the same pages are 123, 74 and 266 KB.
