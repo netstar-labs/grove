@@ -87,7 +87,7 @@ func TreePath(nodes []grove.Node, path []int, o TreeOptions) (template.HTML, err
 		steps = append(steps, treeStep{node: n, feature: name(n.Feature), val: val, left: goLeft, other: desc, otherSide: side})
 	}
 	leaf := nodes[path[len(path)-1]]
-	if !inRange(path[len(path)-1]) || !leaf.Leaf {
+	if !leaf.Leaf {
 		return "", errors.New("viz: path does not end at a leaf")
 	}
 	if math.IsNaN(leaf.Value) || math.IsInf(leaf.Value, 0) {
