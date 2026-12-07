@@ -384,11 +384,18 @@ func LoadFile(path string) (*Model, error) {
 
 // Load reads and validates a model written by Save. A structurally unsound
 // model (bad class counts, out-of-range features, non-forward child links) is
-// rejected here so Predict can never panic on a corrupt or hostile file.
+// rejected here so Predict can never panic on a corrupt or hostile file, as is
+// a file with anything but white space after the model.
 func Load(r io.Reader) (*Model, error) {
 	var m Model
-	if err := json.NewDecoder(r).Decode(&m); err != nil {
+	dec := json.NewDecoder(r)
+	if err := dec.Decode(&m); err != nil {
 		return nil, err
+	}
+	// Only white space may follow the model: a second value, or bytes that
+	// Decode never reads, mean the file is not what Save wrote.
+	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("grove: model file has data after the model")
 	}
 	if err := m.validate(); err != nil {
 		return nil, err
