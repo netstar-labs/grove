@@ -29,7 +29,7 @@ func vizCmd(args []string) error {
 	fs := flagset("viz")
 	modelPath := fs.String("model", "model.json", "model path")
 	in := fs.String("in", "", "input CSV with header; an empty cell is a missing value (with -row or -source: the row to draw; alone: the rows the model page averages Shapley values over)")
-	row := fs.Int("row", 0, "data row to draw (1 = first row after the header)")
+	row := fs.Int("row", 0, "data row to draw (1 = first row after the header; 0, the default, means no row: draw the model page)")
 	source := fs.String("source", "", "draw the row whose source column equals this")
 	out := fs.String("o", "", "file to write the HTML page to, or - for stdout (required)")
 	feature := fs.String("feature", "", "comma-separated features to sweep (default: the -sweeps features that moved the score most)")
