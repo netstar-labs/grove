@@ -126,10 +126,11 @@ func (e nonFinite) Error() string {
 }
 
 // checkFinite returns a nonFinite error for row if any of vs is NaN or ±Inf.
-func checkFinite(m *grove.Model, row int, vs ...float64) error {
+// hash is that of the model that scored the row (from snapshot), so a swap
+// since does not name the wrong model, and a failing row costs no re-hash.
+func checkFinite(hash string, row int, vs ...float64) error {
 	for _, v := range vs {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			hash, _ := m.Sum() // the hash of the model that scored the row, even if another has since been swapped in
 			return nonFinite{hash, row, v}
 		}
 	}
@@ -255,7 +256,7 @@ func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
 		resp.Values = make([]float64, len(req.Features))
 		for i, x := range req.Features {
 			resp.Values[i] = m.PredictValue(x)
-			if err := checkFinite(m, i, resp.Values[i]); err != nil {
+			if err := checkFinite(hash, i, resp.Values[i]); err != nil {
 				return PredictResponse{}, err
 			}
 		}
@@ -269,7 +270,7 @@ func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
 	}
 	for i, x := range req.Features {
 		dist := m.Predict(x) // one ensemble pass; derive the class from it
-		if err := checkFinite(m, i, dist...); err != nil {
+		if err := checkFinite(hash, i, dist...); err != nil {
 			return PredictResponse{}, err
 		}
 		resp.Probabilities[i] = dist

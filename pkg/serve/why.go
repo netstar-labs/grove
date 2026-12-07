@@ -396,13 +396,13 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 		class := 0
 		if m.Objective == grove.Regression {
 			v := m.PredictValue(x)
-			if err := checkFinite(m, i, v); err != nil {
+			if err := checkFinite(hash, i, v); err != nil {
 				return WhyResponse{}, err
 			}
 			r.Value = &v
 		} else {
 			r.Probabilities = m.Predict(x)
-			if err := checkFinite(m, i, r.Probabilities...); err != nil {
+			if err := checkFinite(hash, i, r.Probabilities...); err != nil {
 				return WhyResponse{}, err
 			}
 			class = decide(m, x, r.Probabilities, margin)
@@ -553,7 +553,7 @@ func (s *Server) Sweep(req SweepRequest) (SweepResponse, error) {
 	}
 	resp := SweepResponse{Hash: hash, Feature: sw.Feature, Name: sw.Name, Value: Num(sw.Value), Current: sw.Current}
 	for _, r := range sw.Regimes {
-		if err := checkFinite(m, 0, append([]float64{r.Score}, r.Raw...)...); err != nil {
+		if err := checkFinite(hash, 0, append([]float64{r.Score}, r.Raw...)...); err != nil {
 			return SweepResponse{}, err
 		}
 		resp.Regimes = append(resp.Regimes, RegimeOut{Lo: Num(r.Lo), Hi: Num(r.Hi), Missing: r.Missing, Class: r.Class, Label: label(m, r.Class), Score: r.Score, Raw: r.Raw})
