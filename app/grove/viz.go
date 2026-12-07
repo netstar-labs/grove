@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -181,7 +184,8 @@ func vizCmd(args []string) error {
 }
 
 // writePage renders doc and writes it to out (a file, or - for stdout) only if
-// the whole page rendered; it says what it wrote on stderr.
+// the whole page rendered, and a file atomically; it says what it wrote on
+// stderr.
 func writePage(doc viz.Doc, out, label string) error {
 	var page bytes.Buffer
 	if err := viz.Page(&page, doc); err != nil {
@@ -191,11 +195,49 @@ func writePage(doc viz.Doc, out, label string) error {
 		_, err := os.Stdout.Write(page.Bytes())
 		return err
 	}
-	if err := os.WriteFile(out, page.Bytes(), 0o644); err != nil {
+	if err := writeFileAtomic(out, page.Bytes()); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "wrote %s: %s, %s\n", out, label, plural(len(doc.Sections), "section", "sections"))
 	return nil
+}
+
+// writeFileAtomic writes data to a temporary file beside path and renames it
+// over path, as Model.SaveFile does, so a failure leaves any existing file
+// untouched and removes the temporary one. An existing file keeps its
+// permissions; a new one gets 0666 less the umask.
+func writeFileAtomic(path string, data []byte) error {
+	var f *os.File
+	for {
+		var err error
+		name := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp"+strconv.FormatUint(rand.Uint64(), 36))
+		if f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666); !errors.Is(err, os.ErrExist) {
+			if err != nil {
+				return err
+			}
+			break
+		}
+	}
+	var err error
+	if fi, serr := os.Stat(path); serr == nil {
+		err = f.Chmod(fi.Mode().Perm())
+	}
+	if err == nil {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
 }
 
 type vizModelArgs struct {
