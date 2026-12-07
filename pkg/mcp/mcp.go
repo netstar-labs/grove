@@ -323,7 +323,7 @@ var tools = []map[string]any{
 			"params":        paramsSchema(),
 			"features":      rows(),
 			"labels":        arr(num()),
-			"groups":        arr(num()),
+			"groups":        arr(integer()),
 			"weights":       arr(num()),
 			"monotone":      arr(integer()),
 			"feature_names": arr(str()),
