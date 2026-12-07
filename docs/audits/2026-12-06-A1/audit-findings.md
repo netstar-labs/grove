@@ -5,7 +5,7 @@
 | Tree | ce8b011 (scope: full) · fixes on `audit/2026-12-06-w1`; owner holds D1 to D7 applied on `audit/2026-12-06-w2` (see [Wave 2](#wave-2)) |
 | Tier · budget | L · 8 lenses / 50 skeptics / 6 h allowed · 6 lenses / 27 skeptics / about 55 min used |
 | Model | Opus 5.5 for orchestration · Sonnet for lenses, skeptics and fixers |
-| Result | 67 findings: 51 confirmed, 4 plausible, 6 deliberate, 6 refuted. 37 commits: 14 doc fixes, 16 behaviour-fix commits for 15 findings (each with a test that failed first), 7 bit-identical simplifications. 7 owner holds (decisions.md), including one advisory. Full gate green on the tip (gofmt, vet, staticcheck 2026.2.2, deadcode, build, race, tidy, govulncheck v1.9.0: no vulnerabilities, 8 fuzz targets × 30 s, `./build/test`). |
+| Result | 67 findings: 51 confirmed, 4 plausible, 6 deliberate, 6 refuted. 37 commits: 14 doc fixes, 16 behaviour-fix commits for 15 findings (each with a test that failed first), 7 bit-identical simplifications. 7 owner holds (decisions.md), including one advisory. Full gate green on the wave-1 tip (gofmt, vet, staticcheck 2026.2.2, deadcode, build, race, tidy, govulncheck v1.9.0: no vulnerabilities, 8 fuzz targets × 30 s, `./build/test`). |
 
 **Top line.**
 - **What held.** No confirmed finding is HIGH or CRITICAL. The core algorithms survived direct attack:
@@ -145,8 +145,9 @@ a test that failed before it.
   stray-argument check every other command has, and regenerates the viz example pages. The sigmoid fix from
   the follow-ups (c54f4e4) moves Binary fits by an ulp, so the phishing example's model hash changed. Every
   number printed in the six walkthroughs is unchanged.
-- **Gate:** the full §7 gate and `./build/test` were green on 480bee2, and again on the wave-2 tip after the
-  skeptic fixes.
+- **Gate:** the full §7 gate and `./build/test` were green three times: on 480bee2 (the merge), on 32f30df
+  (after the skeptic fixes) and on f250087 (after the 32 MiB cap; only this record changes after it). Every
+  step exited 0, with Go 1.27.4 on darwin/arm64; amd64 floats are confirmed by CI on push.
 
 ## Deferred to A6 (formats)
 
