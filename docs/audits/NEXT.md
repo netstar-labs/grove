@@ -13,11 +13,24 @@ Gate: the conventions §7 list plus `./build/test`.
 
 Start a fresh session, not the one that ran A1 or wave 2. Branch from `main` after the merge. Then:
 
-1. **Run a diff-scoped A1 on viz** (f4ea8fb..51ab51f: `pkg/viz`, `app/grove/viz.go`, `pdp.go`, `trees.go`,
-   about 3.4k lines of Go outside tests). The 2026-12-06 A1 read ce8b011 and did not cover it. Start with:
-   - `pkg/viz` builds HTML in strings and converts them to `template.HTML`. Check that every value from a
-     model file or a CSV (feature names, class names, the `source` cell) is escaped on the way in.
-   - `app/grove/why.go` has its own `sigmoidF`, a copy of the library's `sigmoid`. Check whether it can go.
+1. **Run a diff-scoped A1 on everything `main` gained after the A1 snapshot** (f4ea8fb..51ab51f, 28 commits,
+   about 3.6k lines outside tests, released in v0.6.0). The 2026-12-06 A1 read ce8b011 and did not cover it.
+   - **Code:** `pkg/viz`, `app/grove/viz.go`, `pdp.go`, `trees.go` and `example/viz`.
+   - **Refactors:** `thresholds()` in `why.go`, and `rowLabel` and `verdict` in `app/grove/why.go`. A read
+     found no change in behaviour; confirm it.
+   - **Merge points:** the wave-3 `Sweep`/`Flips` speed-up on top of `thresholds()`, the removed duplicate
+     `rowLabel` in `counterfactual.go`, and viz moved to `parseFlags` and `grove.LoadFile`.
+   - **Docs:** `docs/viz/README.md`, and what viz added to the user guide, architecture, howto, why,
+     use cases, introduction, executive summary and README. The A1 documentation pass did not read them.
+   - **Start with:**
+     - `pkg/viz` builds HTML in strings and converts them to `template.HTML`. Check that every value from a
+       model file or a CSV (feature names, class names, the `source` cell) is escaped on the way in. A
+       sampled read found every one through `esc`; make it exhaustive.
+     - `PartialDependence`, `TreeNodes` and `TreePath` on bad input (NaN, an out-of-range feature, round or
+       class) and their cost on large inputs. None of them is reachable from `serve` or `mcp`.
+     - The partial-dependence "exact" claim.
+     - `app/grove/why.go` has its own `sigmoidF`, now the same formula as the library's `sigmoid`. Check
+       whether it can go.
 2. **Run A6 on the persisted format.**
    - D6: `Load` refuses trailing bytes after the JSON and a `version` below 1. Non-finite SHAP output becomes
      an error rather than a stricter `Load` on covers.
