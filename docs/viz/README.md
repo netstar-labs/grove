@@ -159,7 +159,7 @@ the model did to them:
   column for the exact mean over the span of values it covers; the table view
   lists every regime of every feature. In the phishing example the average
   P(phish) rises from 0.096 to 0.429 across `url_length` (0.43 of swing, the
-  largest of the four; `ip_count` has 0.11). `-dependence N` draws N panels
+  largest of the four; `ip_count` has 0.10). `-dependence N` draws N panels
   (default 4, 0 for none), taking the features with the most split gain.
 
   Read it for what it is. It describes the model on *these* rows, not the world.
