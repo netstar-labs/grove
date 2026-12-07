@@ -198,12 +198,12 @@ func exact(v float64) string {
 // signed formats a contribution the way the CLI's why does.
 func signed(v float64) string { return strconv.FormatFloat(v, 'f', 4, 64) }
 
+// signedPlus is signed with an explicit sign, and NaN as "NaN".
 func signedPlus(v float64) string {
-	s := signed(v)
-	if v >= 0 {
-		return "+" + s
+	if v != v {
+		return "NaN"
 	}
-	return s
+	return fmt.Sprintf("%+.4f", v)
 }
 
 // px formats a coordinate: hundredths of a pixel, far finer than the eye and

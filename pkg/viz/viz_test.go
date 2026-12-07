@@ -539,3 +539,19 @@ func TestChartsRefuseOverflowingDomain(t *testing.T) {
 	out, err = SplitMap(m, X[0], SplitMapOptions{})
 	check("SplitMap", out, err)
 }
+
+func TestSignedPlus(t *testing.T) {
+	for _, c := range []struct {
+		v    float64
+		want string
+	}{
+		{1.5, "+1.5000"}, {0, "+0.0000"}, {-2.25, "-2.2500"},
+		{math.Copysign(0, -1), "-0.0000"},
+		{math.Inf(1), "+Inf"}, {math.Inf(-1), "-Inf"},
+		{math.NaN(), "NaN"},
+	} {
+		if got := signedPlus(c.v); got != c.want {
+			t.Errorf("signedPlus(%g) = %q, want %q", c.v, got, c.want)
+		}
+	}
+}
