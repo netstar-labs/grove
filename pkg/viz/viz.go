@@ -174,27 +174,21 @@ tr.here td{font-weight:600}
 // esc escapes text for markup and attributes.
 func esc(s string) string { return html.EscapeString(s) }
 
-// num formats a value for a label: four significant digits.
-func num(v float64) string {
+// sig formats v with prec significant digits (-1: the shortest text that parses
+// back to the same float), and a missing value as "missing".
+func sig(v float64, prec int) string {
 	if v != v {
 		return "missing"
 	}
-	return strconv.FormatFloat(v, 'g', 4, 64)
+	return strconv.FormatFloat(v, 'g', prec, 64)
 }
+
+// num formats a value for a label: four significant digits.
+func num(v float64) string { return sig(v, 4) }
 
 // exact formats a value for a table and for the data-* attributes tests read:
 // the shortest text that parses back to the same float.
-func exact(v float64) string {
-	switch {
-	case v != v:
-		return "missing"
-	case math.IsInf(v, 1):
-		return "+Inf"
-	case math.IsInf(v, -1):
-		return "-Inf"
-	}
-	return strconv.FormatFloat(v, 'g', -1, 64)
-}
+func exact(v float64) string { return sig(v, -1) }
 
 // signed formats a contribution the way the CLI's why does.
 func signed(v float64) string { return strconv.FormatFloat(v, 'f', 4, 64) }
@@ -311,12 +305,7 @@ func ticks(lo, hi float64, n int) []float64 {
 func tickLabel(v float64) string { return strconv.FormatFloat(v, 'g', 6, 64) }
 
 // cellText is a table cell for a feature value.
-func cellText(v float64) string {
-	if v != v {
-		return "missing"
-	}
-	return strconv.FormatFloat(v, 'g', 6, 64)
-}
+func cellText(v float64) string { return sig(v, 6) }
 
 // plural picks the noun form.
 func plural(n int, one, many string) string {
