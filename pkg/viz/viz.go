@@ -238,7 +238,8 @@ func (s linear) at(v float64) float64 {
 }
 
 // ticks returns round tick values covering part of [lo, hi], about n of them.
-// Each is k×step for an integer k, so the labels carry no float noise.
+// Each is k×step for an integer k, so the labels carry no float noise. At most
+// 2n+2 are returned.
 func ticks(lo, hi float64, n int) []float64 {
 	span := hi - lo
 	if !(span > 0) || n < 1 {
@@ -255,8 +256,13 @@ func ticks(lo, hi float64, n int) []float64 {
 	case r > 1:
 		step = 2 * mag
 	}
+	// Past 2^52 steps from zero k++ no longer advances k, and no tick is a
+	// round number of steps anyway: draw none.
+	if math.Max(math.Abs(lo), math.Abs(hi))/step >= 1<<52 {
+		return nil
+	}
 	var out []float64
-	for k := math.Ceil(lo / step); k*step <= hi; k++ {
+	for k := math.Ceil(lo / step); k*step <= hi && len(out) < 2*n+2; k++ {
 		v := k * step
 		if v == 0 {
 			v = 0 // not -0

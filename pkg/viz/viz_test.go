@@ -426,3 +426,57 @@ func TestRealModel(t *testing.T) {
 		}
 	}
 }
+
+// TestTicksHugeMagnitude: near 2^53 steps k++ stops advancing, so the loop
+// must not depend on it ending by itself. The result is small and finite.
+func TestTicksHugeMagnitude(t *testing.T) {
+	for _, c := range [][2]float64{{1e17, 1e17 + 32}, {1e16, 1e16 + 4}, {-1e17 - 32, -1e17}} {
+		got := ticks(c[0], c[1], 5)
+		if len(got) > 12 {
+			t.Errorf("ticks(%g,%g,5) returned %d values", c[0], c[1], len(got))
+		}
+		for _, v := range got {
+			if v < c[0] || v > c[1] {
+				t.Errorf("ticks(%g,%g,5) has %g outside the domain", c[0], c[1], v)
+			}
+		}
+	}
+	// Ordinary domains keep every tick: the cap is above what n asks for.
+	if got := ticks(0, 1, 5); len(got) != 6 {
+		t.Errorf("ticks(0,1,5) = %v", got)
+	}
+}
+
+// TestChartsOverHugeDomain trains on a feature whose only values are 1e17 and
+// the next float up, and draws the split map and the sweep.
+func TestChartsOverHugeDomain(t *testing.T) {
+	lo, hi := 1e17, math.Nextafter(1e17, math.Inf(1))
+	var X [][]float64
+	var y []float64
+	for i := 0; i < 60; i++ {
+		v := lo
+		if i%2 == 1 {
+			v = hi
+		}
+		X = append(X, []float64{v})
+		y = append(y, float64(i%2))
+	}
+	m, err := grove.Fit(X, y, grove.Params{Objective: grove.Binary, Rounds: 5, MaxDepth: 2, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := SplitMap(m, X[1], SplitMapOptions{})
+	if err != nil {
+		t.Fatalf("SplitMap: %v", err)
+	}
+	wellFormed(t, string(out))
+	s, err := m.Sweep(X[1], 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err = Sweep(s, SweepOptions{Unit: true})
+	if err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	wellFormed(t, string(out))
+}
