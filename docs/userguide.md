@@ -75,7 +75,7 @@ out of its own set almost always ([why.md](why.md#per-class-not-on-average)).
 | `MaxDepth` | 6 | max tree depth, at most 64 (a deeper tree makes SHAP cost cubic in depth) |
 | `MaxBins` | 255 | regular histogram bins per feature (2..255); one additional bin (beyond `MaxBins`) always holds missing values — the 255 cap keeps regular+missing within a `uint8` index |
 | `Lambda` | 1 | L2 regularization on leaf weights (0 → the default 1; pass a negative value for none) |
-| `Gamma` | 0 | minimum gain to split |
+| `Gamma` | 0 | minimum gain to split, 0 or more (a negative value is refused) |
 | `MinChildWeight` | 1 | minimum summed hessian in a child |
 | `Subsample` | 1 | row fraction sampled per tree |
 | `ValFraction` | 0 | rows held out for early-stopping validation (auto 0.1 when `EarlyStop` set; capped 0.5) |
@@ -126,7 +126,8 @@ trees break them. All zeros constrains nothing and gives the unconstrained
 model.
 
 `Fit` refuses, with an error, a NaN or infinite `LearningRate`, `Lambda`,
-`Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a Regression label
+`Gamma`, `MinChildWeight`, `Subsample` or `ValFraction`; a negative `Gamma`
+(it would let splits with no gain through); a Regression label
 that is NaN or infinite; a Multiclass label that is not a whole number in
 `[0, NumClass)` (NaN, 1.5 and 1e300 included; earlier versions truncated a
 fractional label); and a fit whose scores, split gains or early-stopping

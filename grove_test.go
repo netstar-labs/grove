@@ -580,3 +580,20 @@ func TestFitRefusesDeepTrees(t *testing.T) {
 		t.Errorf("MaxDepth 64: %v", err)
 	}
 }
+
+// A negative Gamma lets a split with no gain through (the best gain starts at
+// Gamma), so a fit grew nodes that predict nothing new. Fit refuses it.
+func TestFitRefusesNegativeGamma(t *testing.T) {
+	X, y := genXOR(200, 3)
+	for _, g := range []float64{-1, -1e-9} {
+		if _, err := Fit(X, y, Params{Rounds: 3, Gamma: g}); err == nil || !strings.Contains(err.Error(), "Gamma must not be negative") {
+			t.Errorf("Gamma %g: error %v, want a refusal", g, err)
+		}
+	}
+	if _, err := Fit(X, y, Params{Rounds: 3, Gamma: 0}); err != nil {
+		t.Errorf("Gamma 0: %v", err)
+	}
+	if _, err := Fit(X, y, Params{Rounds: 3, Gamma: 0.5}); err != nil {
+		t.Errorf("Gamma 0.5: %v", err)
+	}
+}

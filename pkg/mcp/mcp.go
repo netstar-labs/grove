@@ -412,7 +412,7 @@ func paramsSchema() map[string]any {
 		"MaxDepth":       field(integer(), "maximum tree depth; 0 or less takes the default, 6"),
 		"MaxBins":        field(integer(), "histogram bins per feature, 2 to 255; outside that takes 255. Missing values get one more bin"),
 		"Lambda":         field(num(), "L2 regularization on leaf weights; 0 takes the default, 1; negative means none"),
-		"Gamma":          field(num(), "minimum gain to make a split"),
+		"Gamma":          field(num(), "minimum gain to make a split, 0 or more"),
 		"MinChildWeight": field(num(), "minimum summed hessian in a child; 0 or less takes the default, 1"),
 		"Subsample":      field(num(), "row fraction sampled per tree, in (0, 1]; outside that takes 1"),
 		"ValFraction":    field(num(), "fraction of rows held out for early stopping, at most 0.5; with EarlyStop set, 0 takes 0.1"),

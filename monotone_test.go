@@ -233,10 +233,18 @@ func TestGainMonoMatchesGainOf(t *testing.T) {
 }
 
 // Subnormal values: half of 5e-324 rounds to 0, so the midpoint of two equal
-// child values can leave the range between them. With a negative Gamma,
-// zero-gain splits are taken and such fits used to break the constraint.
+// child values can leave the range between them. A split with no gain would
+// take such children, and Fit no longer takes one (it refuses a negative
+// Gamma), so this grows the trees directly with a negative Gamma to keep the
+// builder's own guard under test.
 func TestMonotoneSubnormal(t *testing.T) {
 	s := math.SmallestNonzeroFloat64
+	splits := 0
+	defer func() {
+		if splits == 0 {
+			t.Error("no tree split, so nothing was checked")
+		}
+	}()
 	for seed := int64(0); seed < 200; seed++ {
 		r := rand.New(rand.NewSource(seed))
 		n := 40 + r.Intn(60)
@@ -247,11 +255,34 @@ func TestMonotoneSubnormal(t *testing.T) {
 			X = append(X, []float64{x, float64(r.Intn(3))})
 			y = append(y, (math.Floor(x/3)+float64(r.Intn(3))-1)*s*float64(1+r.Intn(3)))
 		}
+		bnr := fitBinner(X, 255)
+		bt := bnr.transpose(X)
 		for _, c := range []int{1, -1} {
-			p := Params{Objective: Regression, Rounds: 10, MaxDepth: 6, Gamma: -1, Lambda: -1, LearningRate: 1, MinChildWeight: 1e-300}
-			m, err := FitWith(X, y, Options{Params: p, Monotone: []int{c, 0}})
-			if err != nil {
-				t.Fatal(err)
+			mono := []int{c, 0}
+			tp := treeParams{maxDepth: 6, gamma: -1, minChildWeight: 1e-300, lr: 1, mono: mono}
+			m := &Model{Version: modelVersion, Objective: Regression, NumClass: 1, NumFeature: 2,
+				Base: []float64{meanIdx(y, iota0(n), nil)}, LearningRate: 1, Monotone: mono}
+			m.Ranges = newRanges(X, iota0(n), 2)
+			m.Provenance = newProvenance(X, y, n, Params{Objective: Regression})
+			g, h := make([]float64, n), make([]float64, n)
+			ar := newArena(bnr.edges)
+			cur := make([]float64, n)
+			for i := range cur {
+				cur[i] = m.Base[0]
+			}
+			for range 10 {
+				for i := range g {
+					g[i], h[i] = cur[i]-y[i], 1
+				}
+				tr, ok := buildTree(bt, bnr.edges, g, h, iota0(n), tp, ar)
+				if !ok {
+					t.Fatalf("seed %d, %+d: overflow", seed, c)
+				}
+				for i := range cur {
+					cur[i] += tr.predict(X[i])
+				}
+				splits += len(tr.Nodes) - 1
+				m.Rounds = append(m.Rounds, []tree{tr})
 			}
 			if v := violation(m, X, 0, c); v != "" {
 				t.Fatalf("seed %d, %+d: %s", seed, c, v)

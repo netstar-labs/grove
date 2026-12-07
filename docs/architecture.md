@@ -67,7 +67,7 @@ cumulative left sum, maximizing the regularized gain
 gain = ½ [ GL²/(HL+λ) + GR²/(HR+λ) − G²/(H+λ) ]
 ```
 
-subject to `MinChildWeight` (minimum child hessian) and `Gamma` (minimum gain).
+subject to `MinChildWeight` (minimum child hessian) and `Gamma` (minimum gain, not negative).
 If no split clears the bar, the node becomes a leaf with the regularized optimal
 weight `−G/(H+λ)`, shrunk by the learning rate. The gain of each split is recorded
 on the node — that's what powers `Importance()`.

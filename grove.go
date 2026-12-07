@@ -51,7 +51,7 @@ type Params struct {
 	MaxDepth       int     // maximum tree depth, at most 64
 	MaxBins        int     // regular histogram bins per feature (2..255); one additional bin (beyond MaxBins) always holds missing values
 	Lambda         float64 // L2 regularization on leaf weights (0 uses the default; negative = none)
-	Gamma          float64 // minimum gain to make a split
+	Gamma          float64 // minimum gain to make a split, 0 or more
 	MinChildWeight float64 // minimum summed hessian in a child
 	Subsample      float64 // row fraction sampled per tree (0..1]
 	ValFraction    float64 // rows held out for early-stopping validation (0 = none, capped at 0.5)
@@ -100,6 +100,11 @@ func (p *Params) fill() error {
 		if math.IsNaN(kv.v) || math.IsInf(kv.v, 0) {
 			return errors.New("grove: " + kv.name + " must be finite")
 		}
+	}
+	// The best gain starts at Gamma, so a negative one lets a split with no
+	// gain through. Zero already means no minimum.
+	if p.Gamma < 0 {
+		return errors.New("grove: Gamma must not be negative")
 	}
 	d := Default(p.Objective, p.NumClass)
 	if p.Rounds <= 0 {
