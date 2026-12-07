@@ -2,6 +2,7 @@ package grove
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -141,5 +142,56 @@ func TestFitNumFeatureBound(t *testing.T) {
 	}
 	if _, err := FitWith(X, y, Options{Params: Params{Objective: Regression}}); err == nil || !strings.Contains(err.Error(), "above the maximum") {
 		t.Errorf("FitWith: err %v, want a refusal naming the maximum", err)
+	}
+}
+
+// nonFiniteModel is a one-split regression model that Load accepts: a root on
+// feature 0 at 0.5 with two leaves, repeated for each of rounds rounds.
+func nonFiniteModel(t *testing.T, rounds int, lv, rv, lc, rc string) *Model {
+	t.Helper()
+	tr := `[{"nodes":[{"f":0,"t":0.5,"l":1,"r":2},{"leaf":true,"v":` + lv + `,"c":` + lc + `},{"leaf":true,"v":` + rv + `,"c":` + rc + `}]}]`
+	rs := strings.Repeat(","+tr, rounds)[1:]
+	m, err := Load(strings.NewReader(`{"version":1,"objective":"regression","num_class":1,"num_feature":1,"base":[0],"learning_rate":1,"rounds":[` + rs + `]}`))
+	if err != nil {
+		t.Fatalf("Load refused the crafted model: %v", err)
+	}
+	return m
+}
+
+// TestNonFiniteExplanation checks that SHAP and Explain return ErrNonFinite
+// when the explanation holds a NaN or an infinity, which json.Marshal then
+// cannot write (serve's /why answered 500 "unsupported value: NaN"). Each
+// model is one Load accepts.
+func TestNonFiniteExplanation(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		rounds         int
+		lv, rv, lc, rc string
+		x              float64
+		explainFails   bool // Explain too; else only SHAP
+	}{
+		// the covers sum to +Inf, and Inf/Inf is NaN in Bias and Delta
+		{"covers overflow", 1, "1", "2", "1e308", "1e308", 0, true},
+		// the cover-weighted leaves sum past the largest float: Bias is +Inf
+		{"leaves overflow in the bias", 1, "1.7e308", "1.7e308", "1", "1", 0, true},
+		// two trees of 1.7e308 add to an infinite raw score
+		{"leaves overflow in the raw score", 2, "1.7e308", "-1.7e308", "1", "1", 0, true},
+		// the left share of the cover underflows to 0, and SHAP divides by it
+		{"cover ratio underflows", 1, "1", "2", "1e-300", "1e300", 1, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := nonFiniteModel(t, c.rounds, c.lv, c.rv, c.lc, c.rc)
+			x := []float64{c.x}
+			if e, err := m.SHAP(x, 0); !errors.Is(err, ErrNonFinite) || e != nil {
+				t.Errorf("SHAP: %+v, %v; want nil and ErrNonFinite", e, err)
+			}
+			e, err := m.Explain(x, 0)
+			if c.explainFails && (!errors.Is(err, ErrNonFinite) || e != nil) {
+				t.Errorf("Explain: %+v, %v; want nil and ErrNonFinite", e, err)
+			}
+			if !c.explainFails && err != nil {
+				t.Errorf("Explain: %v; its output is finite here", err)
+			}
+		})
 	}
 }

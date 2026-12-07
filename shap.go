@@ -16,7 +16,9 @@ import (
 // features that matter equally get equal credit. It costs about depth^2 times
 // a tree's leaves per tree, against Explain's one path. Use class 0 for
 // Binary and Regression. A missing value is a known value that follows the
-// split's default direction, as in Predict.
+// split's default direction, as in Predict. It returns ErrNoCover for a model
+// with a node that has no cover, and ErrNonFinite when the result is not
+// finite.
 func (m *Model) SHAP(x []float64, class int) (*Explanation, error) {
 	if len(x) < m.NumFeature {
 		return nil, fmt.Errorf("grove: vector has %d features, model needs %d", len(x), m.NumFeature)
@@ -41,6 +43,9 @@ func (m *Model) SHAP(x []float64, class int) (*Explanation, error) {
 		if d != 0 {
 			e.Contribs = append(e.Contribs, Contribution{Feature: f, Name: m.featureName(f), Value: x[f], Delta: d})
 		}
+	}
+	if !e.finite() {
+		return nil, ErrNonFinite
 	}
 	sort.SliceStable(e.Contribs, func(i, j int) bool { return math.Abs(e.Contribs[i].Delta) > math.Abs(e.Contribs[j].Delta) })
 	return e, nil

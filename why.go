@@ -158,9 +158,18 @@ type Explanation struct {
 	Contribs []Contribution // non-zero only, largest |Delta| first
 }
 
-// ErrNoCover is returned by Explain for a model saved before grove recorded
-// node covers.
-var ErrNoCover = errors.New("grove: model has no node covers (saved by an older version); retrain to explain it")
+// ErrNoCover is returned by Explain and SHAP for a model with a split whose
+// child has no cover (zero or negative), as in a model saved before grove
+// recorded node covers.
+var ErrNoCover = errors.New("grove: model has a node with no cover; retrain to explain it")
+
+// ErrNonFinite is returned by Explain and SHAP when Raw, Bias or a Delta of
+// the explanation is NaN or infinite. Load accepts models that do this:
+// covers or leaf values near the largest float overflow, and a cover share
+// below the smallest float underflows to 0. Such a model's score and its
+// explanation cannot be written as JSON, so callers should treat it as the
+// model not being explainable, not retry.
+var ErrNonFinite = errors.New("grove: the explanation is not finite (the model's covers or leaf values overflow or underflow)")
 
 // Explain attributes class's raw score for x to the features on x's paths.
 // At each split the path takes, the feature split on is credited with the
@@ -168,7 +177,9 @@ var ErrNoCover = errors.New("grove: model has no node covers (saved by an older 
 // the cover-weighted mean of its leaves (the path attribution of Saabas). It
 // is exact and additive, and fast, but it is not a Shapley value: a feature
 // split on near the root can be credited with effects it shares with features
-// below it. Use class 0 for Binary and Regression.
+// below it. Use class 0 for Binary and Regression. It returns ErrNoCover for
+// a model with a node that has no cover, and ErrNonFinite when the result is
+// not finite.
 func (m *Model) Explain(x []float64, class int) (*Explanation, error) {
 	if len(x) < m.NumFeature {
 		return nil, fmt.Errorf("grove: vector has %d features, model needs %d", len(x), m.NumFeature)
@@ -203,8 +214,25 @@ func (m *Model) Explain(x []float64, class int) (*Explanation, error) {
 			e.Contribs = append(e.Contribs, Contribution{Feature: f, Name: m.featureName(f), Value: x[f], Delta: d})
 		}
 	}
+	if !e.finite() {
+		return nil, ErrNonFinite
+	}
 	sort.SliceStable(e.Contribs, func(i, j int) bool { return math.Abs(e.Contribs[i].Delta) > math.Abs(e.Contribs[j].Delta) })
 	return e, nil
+}
+
+// finite reports whether Raw, Bias and every Delta are finite numbers.
+func (e *Explanation) finite() bool {
+	ok := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+	if !ok(e.Raw) || !ok(e.Bias) {
+		return false
+	}
+	for _, c := range e.Contribs {
+		if !ok(c.Delta) {
+			return false
+		}
+	}
+	return true
 }
 
 // expected returns each node's expected value: a leaf's own value, an internal
