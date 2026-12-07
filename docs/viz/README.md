@@ -156,8 +156,10 @@ the model did to them:
   small ticks under each curve mark the deciles of the file's values, the shaded
   band is the range the model trained on, and a dot at the right is what the
   feature being missing gives (drawn only if some tree splits on it). Hover a
-  column for the exact mean over the span of values it covers; the table view
-  lists every regime of every feature. In the phishing example the average
+  column for the exact mean of the regime at the column's centre (the tooltip
+  names its span); a regime too narrow to hold a column's centre has no tooltip,
+  so the table view, which lists every regime of every feature, is the complete
+  record. In the phishing example the average
   P(phish) rises from 0.096 to 0.429 across `url_length` (0.43 of swing, the
   largest of the four; `ip_count` has 0.10). `-dependence N` draws N panels
   (default 4, 0 for none), taking the features with the most split gain.
