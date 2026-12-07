@@ -48,7 +48,8 @@ type CounterfactualOptions struct {
 	AllowUndetermined bool
 	// MaxEval bounds the work: how many changed inputs are scored (0 means
 	// 100,000,000; a pair of features costs one per combination of their
-	// moves). When it runs out, the result says Complete false.
+	// moves). The search never scores more than MaxEval. When it needs more,
+	// the result says Complete false; a budget equal to the work is enough.
 	MaxEval int
 }
 
@@ -79,7 +80,8 @@ type Counterfactual struct {
 
 // CounterfactualResult is the input's own class and the answers, cheapest
 // first. Complete reports that the search ran to the end, so Found is exactly
-// the N cheapest; when false, MaxEval ran out and cheaper answers may exist.
+// the N cheapest; when false, the search needed more than MaxEval and cheaper
+// answers may exist.
 type CounterfactualResult struct {
 	Class     int
 	Found     []Counterfactual
@@ -264,6 +266,19 @@ type cfSearch struct {
 
 func (s *cfSearch) over() bool { return s.out }
 
+// spend counts n more evaluated inputs against the budget and reports whether
+// they fit. It is called before the work, so the search never scores more than
+// MaxEval inputs, and it marks the budget as run out only when work is still
+// needed: a search that finishes exactly on its budget is complete.
+func (s *cfSearch) spend(n int) bool {
+	if s.res.Evaluated+n > s.budget {
+		s.out = true
+		return false
+	}
+	s.res.Evaluated += n
+	return true
+}
+
 // bound is the cost an answer must beat: the N-th cheapest so far.
 func (s *cfSearch) bound() float64 {
 	if len(s.res.Found) < s.n {
@@ -420,10 +435,6 @@ func (s *cfSearch) baseWithout(trees []treeRef) []float64 {
 // reaches scores s.xs with only the given trees re-evaluated, and reports
 // whether it reaches the class, with the class and score.
 func (s *cfSearch) reaches(base []float64, trees []treeRef) (bool, int, float64) {
-	s.res.Evaluated++
-	if s.res.Evaluated >= s.budget {
-		s.out = true
-	}
 	copy(s.raw, base)
 	for _, t := range trees {
 		s.raw[t.class] += s.m.Rounds[t.round][t.class].predict(s.xs)
@@ -510,6 +521,9 @@ func (s *cfSearch) searchOne(f int) (float64, bool) {
 		if mv.cost >= s.bound() || s.over() {
 			return 0, false
 		}
+		if !s.spend(1) {
+			return 0, false
+		}
 		s.xs[f] = mv.to
 		if ok, cls, score := s.reaches(base, trees); ok && s.accept(mv.cost, cls, score, []Change{s.change(f, mv)}) {
 			return mv.cost, true
@@ -530,12 +544,9 @@ func (s *cfSearch) searchPair(f, g int, limit float64) {
 	if !s.possible(base, trees, f, g, min(limit, s.bound())) {
 		return
 	}
-	cells := len(mf) * len(mg)
-	if s.res.Evaluated+cells > s.budget {
-		s.out = true
+	if !s.spend(len(mf) * len(mg)) {
 		return
 	}
-	s.res.Evaluated += cells
 	grid := s.grid(base, trees, f, g)
 	raw := make([]float64, len(base))
 	defer func() { s.xs[f], s.xs[g] = s.x[f], s.x[g] }()

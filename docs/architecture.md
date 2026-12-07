@@ -274,7 +274,7 @@ rules.
 
 Work is counted in changed inputs scored (a pair's grid counts one per cell)
 and capped by `MaxEval` (100,000,000); `Complete` says whether the search ran
-to the end. Measured on 50-feature, 300-round, depth-6 binary models: with two
+to the end within the cap. Measured on 50-feature, 300-round, depth-6 binary models: with two
 features carrying the signal, 88 ms a row; with twenty, 0.17 s a row on
 average and 0.25 s at worst. On 5-class, 40-feature models: 100 trees of
 depth 6, 0.33 s a row; 300 trees of depth 8, 1.2 s a row, and 5 s on harder

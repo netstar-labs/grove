@@ -251,8 +251,9 @@ would have to move) is an error rather than a silent omission.
 
 **Work.** `MaxEval` (`-max-eval`, `max_eval`) bounds how many changed rows are
 scored: default 100,000,000, the most a connector request may ask for; a
-pair's grid counts one per cell. When the budget runs out, `Complete` is false
-and cheaper answers may exist, and the CLI and connectors say so. On the
+pair's grid counts one per cell. The search never scores more than `MaxEval`.
+When it still needs more, `Complete` is false and cheaper answers may exist,
+and the CLI and connectors say so. A budget equal to the work is enough. On the
 phishing model (150 trees of depth 4, 4 features) the CLI answered 500 test
 rows in 1.8 seconds, about 3.5 ms a row, and every search completed. 489 rows
 had an answer; 11 had none with evidence. Cost grows with features, trees,

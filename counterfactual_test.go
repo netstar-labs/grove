@@ -710,3 +710,54 @@ func TestCounterfactualBudgetSpentBuildsNoPairs(t *testing.T) {
 		t.Errorf("allocated %d MB", a>>20)
 	}
 }
+
+// Complete means the search ran to the end within MaxEval. A budget equal to
+// the work the search needs is enough, and one less is not; neither may
+// evaluate more than MaxEval candidates.
+func TestCounterfactualCompleteAtBudgetEqualToWork(t *testing.T) {
+	X, y := cfData(800, 4, 2)
+	fit, _ := Fit(X, y, Params{Objective: Binary, Rounds: 20, MaxDepth: 3})
+	for name, c := range map[string]struct {
+		m *Model
+		x []float64
+		o CounterfactualOptions
+	}{
+		"fitted pairs":  {fit, []float64{0.2, 0.2, 0.5, 0.5, 0.5, 0.5}, CounterfactualOptions{}},
+		"fitted single": {fit, []float64{0.2, 0.2, 0.5, 0.5, 0.5, 0.5}, CounterfactualOptions{MaxFeatures: 1}},
+		"stumps":        {stumpModel(5), []float64{1, 1, 1, 1, 1}, CounterfactualOptions{}},
+		"stumps single": {stumpModel(5), []float64{1, 1, 1, 1, 1}, CounterfactualOptions{MaxFeatures: 1}},
+	} {
+		full, err := c.m.Counterfactuals(c.x, c.o)
+		if err != nil || !full.Complete || full.Evaluated < 2 {
+			t.Fatalf("%s: default budget: %+v %v", name, full, err)
+		}
+		work := full.Evaluated
+		at := func(budget int) *CounterfactualResult {
+			o := c.o
+			o.MaxEval = budget
+			r, err := c.m.Counterfactuals(c.x, o)
+			if err != nil {
+				t.Fatalf("%s: budget %d: %v", name, budget, err)
+			}
+			if r.Evaluated > budget {
+				t.Errorf("%s: budget %d: evaluated %d, over the cap", name, budget, r.Evaluated)
+			}
+			return r
+		}
+		if r := at(work); !r.Complete || r.Evaluated != work || fmt.Sprint(r.Found) != fmt.Sprint(full.Found) {
+			t.Errorf("%s: budget = work = %d: %+v, want Complete with the full answer", name, work, r)
+		}
+		if r := at(work - 1); r.Complete {
+			t.Errorf("%s: budget %d (work-1): Complete is true", name, work-1)
+		}
+		if r := at(work * 10); !r.Complete || r.Evaluated != work {
+			t.Errorf("%s: budget %d: %+v, want Complete after %d", name, work*10, r, work)
+		}
+		// every budget: Complete exactly when the budget covers the work
+		for b := 1; b <= work+1; b += 1 + work/300 {
+			if r := at(b); r.Complete != (b >= work) {
+				t.Errorf("%s: budget %d of work %d: Complete %v", name, b, work, r.Complete)
+			}
+		}
+	}
+}
