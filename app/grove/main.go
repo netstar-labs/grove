@@ -529,6 +529,16 @@ func eval(args []string) error {
 	if m.Objective == grove.Regression {
 		return fmt.Errorf("eval reads class labels; evaluate a regression model through the library or the connectors")
 	}
+	// eval matches a label to a class by name; a repeated name would credit
+	// every row of the class to its first index.
+	if seen := map[string]bool{}; len(m.Classes) > 0 {
+		for _, c := range m.Classes {
+			if seen[c] {
+				return fmt.Errorf("model class name %q appears more than once (classes %v); eval cannot tell them apart", c, m.Classes)
+			}
+			seen[c] = true
+		}
+	}
 	if len(rows) == 0 {
 		return fmt.Errorf("no data rows in %s", *in)
 	}

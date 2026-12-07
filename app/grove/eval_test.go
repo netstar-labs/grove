@@ -118,3 +118,34 @@ func TestEvalLabelsOutsideClasses(t *testing.T) {
 		t.Errorf("eval of a model without class names: err %v, output\n%s", err, out)
 	}
 }
+
+// A model whose class names repeat (only a hand-made model file can) made eval
+// map a name to its first index, so a correct prediction of the second class
+// counted as a false positive and a false negative. eval refuses the model and
+// names the repeated class.
+func TestEvalRefusesRepeatedClassNames(t *testing.T) {
+	X := make([][]float64, 60)
+	y := make([]float64, 60)
+	for i := range X {
+		X[i], y[i] = []float64{float64(i)}, float64(i/30)
+	}
+	m, err := grove.Fit(X, y, grove.Params{Objective: grove.Binary, Rounds: 20, MaxDepth: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.FeatureNames = []string{"x"}
+	m.Classes = []string{"a", "a"}
+	dir := t.TempDir()
+	model := filepath.Join(dir, "dup.json")
+	if err := m.SaveFile(model); err != nil {
+		t.Fatal(err)
+	}
+	data := writeCSV(t, dir, "d.csv", "x,label\n1,a\n5,a\n40,a\n50,a\n")
+	out, err := capture(t, func() error { return eval([]string{"-model", model, "-in", data, "-target", "label"}) })
+	if want := `model class name "a" appears more than once`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("eval of a model with a repeated class name: err %v, want %q\noutput:\n%s", err, want, out)
+	}
+	if err != nil && out != "" {
+		t.Errorf("eval printed before refusing:\n%s", out)
+	}
+}

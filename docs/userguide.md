@@ -314,7 +314,9 @@ nearby thresholds; the tooltip says how many and where.
 is no cut to tune. `eval`, `tune` and `calibrate` print an in-sample warning when the rows they
 score are, or partly are, the training rows; `coverage` also warns when its
 rows are the calibration rows. `eval`, `tune`, `calibrate` and `coverage`
-refuse a label that is not one of the model's classes, and name the line. `predict -assess` adds a `status` column, and
+refuse a label that is not one of the model's classes, and name the line.
+`eval` also refuses a model whose class names repeat, and names the repeated one.
+`predict -assess` adds a `status` column, and
 `predict -set` a `set` column (`{legit}`, `{legit|phish}`, `{}` for empty) on a
 calibrated model. `why` and `info` show the set and the calibration. The CLI
 evaluates and calibrates classifiers; use the library or the connectors for a
