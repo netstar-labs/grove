@@ -124,6 +124,11 @@ follows the training cover, not independent feature values (the
 interventional variant), so a feature correlated with another can share its
 credit.
 
+`SHAP` and `Explain` return `ErrNonFinite`, not an explanation, when `Raw`,
+`Bias` or a `Delta` is NaN or infinite, as it can be for a model whose covers
+or leaf values are near the largest float. `why` prints "not available" for
+that row and `/why` adds a note; neither fails.
+
 ## Sweep: the output along one feature
 
 `Sweep(x, f, margin)` holds every other feature at its value in `x` and lists every

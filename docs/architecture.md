@@ -300,7 +300,10 @@ It is saved with the model, covered by the hash, and checked by `Load`:
 alpha in (0,1), the threshold count against mode and classes, each `q` in
 range (0 to 1 for a classifier, at least 0 for Regression), and no negative row
 counts. `Load` also refuses a Multiclass model with fewer than two classes,
-which would be scored as Binary. Labels are checked as class indices in
+which would be scored as Binary, a version below 1 (or none), a `num_feature`
+above 2^24, and any data after the model but white space. `Save` refuses a
+version below 1 and `Fit` more than 2^24 features, so neither writes a file
+`Load` refuses. Labels are checked as class indices in
 floating point before any conversion to int, because converting NaN, an
 infinity or a value past int's range gives a different int on amd64 than on
 arm64.

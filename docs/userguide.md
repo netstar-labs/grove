@@ -363,6 +363,12 @@ scores), `learning_rate`, `rounds` (a list of rounds, each a list of trees; a
 tree is a flat `nodes` array), and optional `feature_names` / `classes`. It is
 inspectable and diffable — a retrain's changes show up in a `git diff`.
 
+`Load` reads one model, and nothing may follow it but white space. It refuses
+a file with no `version` or one below 1, a `version` it does not support, and
+a `num_feature` above 16777216 (2^24). `Save` refuses a model whose version is
+below 1, and `Fit` data with more than 2^24 features, so neither writes a file
+`Load` refuses.
+
 Models trained by this version also carry:
 
 | Field | What it is | Used by |
