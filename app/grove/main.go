@@ -25,6 +25,7 @@ package main
 
 import (
 	"encoding/csv"
+	"flag"
 	"fmt"
 	"maps"
 	"math"
@@ -166,19 +167,19 @@ func train(args []string) error {
 	fs := flagset("train")
 	in := fs.String("in", "", "input CSV with header (required)")
 	target := fs.String("target", "", "name of the label column (required)")
-	ignore := fs.String("ignore", "source,rule_score", "comma list of columns to drop")
+	ignore := fs.String("ignore", "source,rule_score", "comma list of columns to drop (a name you give that is not in the header is an error)")
 	out := fs.String("out", "model.json", "output model path")
 	rounds := fs.Int("rounds", 100, "boosting rounds")
 	depth := fs.Int("depth", 6, "max tree depth")
 	lr := fs.Float64("lr", 0.1, "learning rate")
 	subsample := fs.Float64("subsample", 1.0, "row subsample fraction")
-	earlyStop := fs.Int("earlystop", 0, "stop after N rounds without val-loss improvement (0=off)")
+	earlyStop := fs.Int("earlystop", 0, "stop after N rounds without val-loss improvement (0=off, below 0 is an error)")
 	valFrac := fs.Float64("valfrac", 0.1, "validation hold-out fraction (used with -earlystop)")
 	valGroup := fs.String("valgroup", "", "column naming each row's group: the -earlystop hold-out takes whole groups (the column is not a feature)")
 	rowWeight := fs.String("rowweight", "", "column giving each row's weight in the loss: finite, not negative, 0 leaves the row out (the column is not a feature); weights scale the hessian a split needs, so keep them near 1 or above")
 	increasing := fs.String("increasing", "", "comma list of features P(the second class) may only rise with, all else held (two-class targets)")
 	decreasing := fs.String("decreasing", "", "comma list of features P(the second class) may only fall with, all else held (two-class targets)")
-	seed := fs.Int64("seed", 1, "RNG seed")
+	seed := fs.Int64("seed", 1, "RNG seed (0 takes the default, 1)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -196,6 +197,8 @@ func train(args []string) error {
 		return fmt.Errorf("-lr must be > 0")
 	case *subsample <= 0 || *subsample > 1:
 		return fmt.Errorf("-subsample must be > 0 and <= 1")
+	case *earlyStop < 0:
+		return fmt.Errorf("-earlystop must be >= 0 (0 is off)")
 	case *valFrac < 0 || *valFrac > 0.5:
 		return fmt.Errorf("-valfrac must be from 0 to 0.5")
 	}
@@ -205,6 +208,15 @@ func train(args []string) error {
 		return err
 	}
 	drop := splitSet(*ignore)
+	ignoreGiven := false
+	fs.Visit(func(f *flag.Flag) { ignoreGiven = ignoreGiven || f.Name == "ignore" })
+	if ignoreGiven { // the default list names columns a file may not have
+		for _, name := range slices.Sorted(maps.Keys(drop)) {
+			if !slices.Contains(header, name) {
+				return fmt.Errorf("-ignore column %q not in header", name)
+			}
+		}
+	}
 	gCol := -1
 	if *valGroup != "" {
 		if *earlyStop <= 0 {

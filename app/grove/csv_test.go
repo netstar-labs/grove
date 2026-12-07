@@ -209,3 +209,69 @@ func TestErrorLinesAreFileLines(t *testing.T) {
 		}
 	}
 }
+
+// -ignore names columns to drop. A name that is not in the header is a typo
+// (the column then trains as a feature, or the leak stays in), so it is an
+// error. The default list names columns a file may not have, so only a list
+// the user gave is checked.
+func TestTrainRefusesIgnoreNotInHeader(t *testing.T) {
+	dir := t.TempDir()
+	data := writeCSV(t, dir, "d.csv", "id,x0,label\n1,1,no\n2,2,yes\n3,3,no\n4,4,yes\n5,5,no\n6,6,yes\n")
+	model := filepath.Join(dir, "m.json")
+	_, err := capture(t, func() error {
+		return train([]string{"-in", data, "-target", "label", "-ignore", "id,cutomer", "-out", model})
+	})
+	if want := `-ignore column "cutomer" not in header`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("train with a misspelt -ignore: error %v, want %q", err, want)
+	}
+	if _, statErr := os.Stat(model); statErr == nil {
+		t.Error("train wrote a model despite the -ignore error")
+	}
+	// the default list is not checked, and a list that matches is fine
+	run(t, train, "-in", data, "-target", "label", "-rounds", "3", "-ignore", "id", "-out", model)
+	data2 := writeCSV(t, dir, "d2.csv", "x0,x1,label\n1,1,no\n2,2,yes\n3,3,no\n4,4,yes\n5,5,no\n6,6,yes\n")
+	run(t, train, "-in", data2, "-target", "label", "-rounds", "3", "-out", model)
+}
+
+// -earlystop below 0 used to mean off, like 0. It is refused, as -rounds and
+// -depth below 1 are.
+func TestTrainRefusesNegativeEarlyStop(t *testing.T) {
+	dir := t.TempDir()
+	data := writeCSV(t, dir, "d.csv", "x0,label\n1,no\n2,yes\n3,no\n4,yes\n5,no\n6,yes\n")
+	model := filepath.Join(dir, "m.json")
+	_, err := capture(t, func() error {
+		return train([]string{"-in", data, "-target", "label", "-earlystop", "-3", "-out", model})
+	})
+	if want := "-earlystop must be >= 0"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("train -earlystop -3: error %v, want %q", err, want)
+	}
+}
+
+// -seed 0 is the library's "unset", which takes the default seed 1, so the two
+// fit the same model. The flag help says so.
+func TestTrainSeedZeroIsTheDefaultSeed(t *testing.T) {
+	dir := t.TempDir()
+	var sb strings.Builder
+	sb.WriteString("x0,x1,label\n")
+	for i := range 80 {
+		label := "no"
+		if (i*7)%5 < 2 {
+			label = "yes"
+		}
+		fmt.Fprintf(&sb, "%d,%d,%s\n", i%9, (i*3)%11, label)
+	}
+	data := writeCSV(t, dir, "d.csv", sb.String())
+	var got [2][]byte
+	for i, seed := range []string{"0", "1"} {
+		model := filepath.Join(dir, "m"+seed+".json")
+		run(t, train, "-in", data, "-target", "label", "-rounds", "5", "-subsample", "0.7", "-seed", seed, "-out", model)
+		b, err := os.ReadFile(model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[i] = b
+	}
+	if string(got[0]) != string(got[1]) {
+		t.Error("-seed 0 and -seed 1 fit different models, but 0 is the default seed 1")
+	}
+}

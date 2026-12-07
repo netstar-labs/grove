@@ -148,7 +148,8 @@ Multiclass fit.
 ## CLI (`app/grove`)
 
 The CLI operates on any CSV feature matrix with a header row. Non-feature columns
-(an id, a leaky score) are dropped with `-ignore`; every remaining column must be
+(an id, a leaky score) are dropped with `-ignore`; a name you give it that is not in
+the header is an error, but the default list may name columns a file lacks. Every remaining column must be
 numeric, and `-target` names the label column; its cells are trimmed and may not
 be empty. A byte-order mark at the start of the file (Excel's "CSV UTF-8") is
 ignored. Two columns may not share a name. A word left over after the flags is
@@ -332,11 +333,11 @@ with `-row N` it refuses.
 |---|---|---|
 | `-in` | — | input CSV with a header (required) |
 | `-target` | — | label column name (required) |
-| `-ignore` | `source,rule_score` | comma list of columns to drop before training |
+| `-ignore` | `source,rule_score` | comma list of columns to drop before training. A name you give that is not in the header is an error; the default list is not checked |
 | `-out` | `model.json` | model output path |
 | `-rounds` / `-depth` / `-lr` | 100 / 6 / 0.1 | boosting rounds (1 or more) / max depth (1 to 64) / learning rate (above 0) |
-| `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction (above 0, at most 1) / RNG seed |
-| `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off) / hold-out fraction (0 to 0.5) |
+| `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction (above 0, at most 1) / RNG seed (0 takes the default, 1) |
+| `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off, below 0 is an error) / hold-out fraction (0 to 0.5) |
 | `-valgroup` | — | column naming each row's group: the `-earlystop` hold-out takes whole groups (`FitGrouped`; needs `-earlystop`). The column is not a feature; its values may be text, are trimmed, and may not be empty |
 | `-increasing` / `-decreasing` | — | comma lists of features the prediction (P of the second class, alphabetically) may only rise / only fall with, all else held (`Options.Monotone`); two-class targets only. `info` lists them |
 | `-rowweight` | — | column giving each row's weight in the loss (`FitWith`'s `Weights`): a number, 0 or more and finite; 0 leaves the row out of training. The column is not a feature, and every row needs a value. Train prints the mean weight, how many training rows weigh 0 when any do, and a warning when no tree split (each side of a split needs a weighted hessian of at least 1, so weights far below 1 stop every split) |

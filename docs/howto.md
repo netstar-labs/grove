@@ -144,7 +144,8 @@ Runnable: [`example/embed`](../example/embed), [`example/roundtrip`](../example/
 
 ## 8. CLI over CSV
 
-Any CSV with a header; non-feature columns are dropped with `-ignore`.
+Any CSV with a header; non-feature columns are dropped with `-ignore`. A name
+you give it that is not in the header is an error.
 
 ```sh
 # data.csv:  id,f0,f1,f2,label
