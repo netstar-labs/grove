@@ -162,7 +162,7 @@ an error, and a boolean flag is turned off with `-flag=false`, not `-flag false`
 grove train -in data.csv -target type -ignore source,rule_score -out model.json \
     -rounds 200 -depth 5 -lr 0.1 -subsample 0.8 -seed 1
 
-# predict — emits source,predicted,probability as CSV
+# predict — emits source,predicted,probability as CSV (probability to 4 decimals)
 grove predict -model model.json -in data.csv
 
 # eval — accuracy, log loss, per-class precision/recall/F1 + macro-F1, and the
@@ -329,9 +329,12 @@ Regression model. On a Regression model (saved by the library or a connector),
 `[lo, hi]`. `predict` and `eval` take no cut: they decide at 0.5, and `predict`
 prints the probability of the class it chose. To apply a cut from `tune`, flag
 the positive class when its probability (one minus the printed one for the
-other class) is at least the cut. `counterfactual -target` over several rows
-prints `row N: already <class>` for a row already in that class and goes on;
-with `-row N` it refuses.
+other class) is at least the cut. The printed probability is rounded to 4
+decimals and a regression interval to 6 significant digits, so a row within
+the rounding of the cut can land on the wrong side: for an exact decision use
+`why -margin` or the library, not the CSV. `counterfactual -target` over
+several rows prints `row N: already <class>` for a row already in that class
+and goes on; with `-row N` it refuses.
 
 ### train flags
 
