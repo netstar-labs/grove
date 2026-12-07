@@ -84,17 +84,11 @@ func ShapImportance(m *grove.Model, X [][]float64, o ShapOptions) (template.HTML
 	// Split gain on this class's trees, for the comparison column.
 	gain := make([]float64, nf)
 	var gainTotal float64
-	for r := 0; r < m.TreeCount()/max(m.NumClass, 1); r++ {
-		nodes, err := m.TreeNodes(r, o.Class)
-		if err != nil {
-			return "", err
-		}
-		for _, nd := range nodes {
-			if !nd.Leaf && nd.Feature >= 0 && nd.Feature < nf {
-				gain[nd.Feature] += nd.Gain
-				gainTotal += nd.Gain
-			}
-		}
+	if err := eachSplit(m, o.Class, func(n grove.Node) {
+		gain[n.Feature] += n.Gain
+		gainTotal += n.Gain
+	}); err != nil {
+		return "", err
 	}
 
 	used, unused := rank(mean)

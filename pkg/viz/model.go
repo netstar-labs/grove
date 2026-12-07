@@ -19,6 +19,30 @@ func featureName(m *grove.Model, f int) string {
 	return fmt.Sprintf("f%d", f)
 }
 
+// eachSplit calls fn on every split node of the model's trees that tests a
+// feature the model has, round by round and, within a round, class by class.
+// class selects one class's trees; a negative class selects every class's.
+func eachSplit(m *grove.Model, class int, fn func(grove.Node)) error {
+	c0, c1 := 0, m.NumClass
+	if class >= 0 {
+		c0, c1 = class, class+1
+	}
+	for r := 0; r < m.TreeCount()/max(m.NumClass, 1); r++ {
+		for c := c0; c < c1; c++ {
+			nodes, err := m.TreeNodes(r, c)
+			if err != nil {
+				return err
+			}
+			for _, n := range nodes {
+				if !n.Leaf && n.Feature >= 0 && n.Feature < m.NumFeature {
+					fn(n)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // ModelCard lists what the model file says about itself: its content hash, what
 // it predicts, its size, how it was trained, the constraints it keeps and its
 // calibration. Facts a model saved by an older version does not record are
@@ -171,18 +195,8 @@ func Importance(m *grove.Model, o ImportanceOptions) (template.HTML, error) {
 	}
 	gain := m.Importance()
 	splits := make([]int, len(gain))
-	for r := 0; r < m.TreeCount()/max(m.NumClass, 1); r++ {
-		for c := 0; c < m.NumClass; c++ {
-			nodes, err := m.TreeNodes(r, c)
-			if err != nil {
-				return "", err
-			}
-			for _, n := range nodes {
-				if !n.Leaf && n.Feature >= 0 && n.Feature < len(splits) {
-					splits[n.Feature]++
-				}
-			}
-		}
+	if err := eachSplit(m, -1, func(n grove.Node) { splits[n.Feature]++ }); err != nil {
+		return "", err
 	}
 	total := 0.0
 	for f, g := range gain {

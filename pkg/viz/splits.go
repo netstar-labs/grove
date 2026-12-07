@@ -42,23 +42,13 @@ func SplitMap(m *grove.Model, x []float64, o SplitMapOptions) (template.HTML, er
 	gain := make([]float64, m.NumFeature)
 	total := 0.0
 	splits := 0
-	rounds := m.TreeCount() / max(m.NumClass, 1)
-	for r := 0; r < rounds; r++ {
-		for c := 0; c < m.NumClass; c++ {
-			nodes, err := m.TreeNodes(r, c)
-			if err != nil {
-				return "", err
-			}
-			for _, n := range nodes {
-				if n.Leaf || n.Feature < 0 || n.Feature >= m.NumFeature {
-					continue
-				}
-				feats[n.Feature] = append(feats[n.Feature], splitAt{n.Threshold, n.Gain})
-				gain[n.Feature] += n.Gain
-				total += n.Gain
-				splits++
-			}
-		}
+	if err := eachSplit(m, -1, func(n grove.Node) {
+		feats[n.Feature] = append(feats[n.Feature], splitAt{n.Threshold, n.Gain})
+		gain[n.Feature] += n.Gain
+		total += n.Gain
+		splits++
+	}); err != nil {
+		return "", err
 	}
 	order, _ := rank(gain)
 	if len(order) == 0 {
