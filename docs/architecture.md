@@ -203,6 +203,7 @@ exactly; `Margin(cut)` converts a probability.
   adjacent thresholds every tree routes the input the same way, so scoring one
   point per interval `(lo, hi]`, plus the missing case, gives the output along
   that feature exactly. Neighbouring intervals with identical raw scores merge.
+  Only the trees that split on the feature are walked again for each interval.
 - **PartialDependence** is the same argument averaged over a set of rows. It does
   not predict once per regime and row. Each row is walked once through each tree
   carrying the stretch of the feature's thresholds that reaches the node: at a
@@ -230,9 +231,12 @@ exactly; `Margin(cut)` converts a probability.
   those, and an unbiased sample of the rest, because hashes are uniform. It also compares the whole set's `DataHash`.
 
 Cost, measured on a 50-feature, 300-round, depth-6 binary model: Assess about
-7 µs and Explain about 80 µs a row; one Sweep about 1.2 ms (one ensemble pass per
-interval); Flips, a Sweep per feature, about 40 ms a row. Prediction is
-unchanged at microseconds. SHAP, measured separately on the same shape of
+7 µs and Explain about 80 µs a row; one Sweep about 0.3 ms; Flips, a Sweep per
+feature, about 6 ms a row. A Sweep scores each interval by re-walking only the
+trees that split on the feature; the other trees keep their leaf values for the
+input, and every tree is still summed in order, so the scores are bit for bit
+those of a whole-ensemble pass. Flips reads the trees once for all its
+features. Prediction is unchanged at microseconds. SHAP, measured separately on the same shape of
 model: 1.6 ms a row against Explain's 0.09 ms with a two-feature signal, and
 3.4 ms against 0.12 ms with labels that depend on 20 features (fuller trees).
 

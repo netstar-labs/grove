@@ -117,7 +117,7 @@ SHAP costs about the square of the depth times the leaves, per tree. On a
 50-feature model of 300 trees of depth 6 whose labels depend on 20 features,
 it takes 3.4 ms a row against 0.12 ms for `Explain`, about 28 times; with a
 two-feature signal the trees are smaller, 1.6 ms against 0.09 ms, about 17
-times. In `why` and `/why` the flips cost far more (about 40 ms a row), so
+times. In `why` and `/why` the flips cost more (about 6 ms a row), so
 SHAP is the default there; use `Explain` (`-method saabas`) where every
 fraction of a millisecond counts, or to see which paths the input took. Its "unknown"
 follows the training cover, not independent feature values (the

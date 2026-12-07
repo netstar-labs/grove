@@ -262,6 +262,8 @@ type SweepResult struct {
 // its split thresholds, so between two adjacent thresholds every tree routes
 // x the same way and the output cannot change. Each regime is scored at a
 // point inside it, and adjacent regimes with identical raw scores are merged.
+// A probe walks again only the trees that split on f; the raw scores are
+// still summed over every tree in order, so they equal a full pass bit for bit.
 // margin is the Binary decision threshold on the raw score: class 1 when
 // raw >= margin. 0 is P(class 1) >= 0.5, what PredictClass uses; Margin turns
 // a probability cut into a margin, and TuneCut returns one. It is ignored for
@@ -276,13 +278,18 @@ func (m *Model) Sweep(x []float64, f int, margin float64) (*SweepResult, error) 
 	if margin != margin {
 		return nil, errors.New("grove: margin is NaN")
 	}
-	ts := m.thresholds(f)
+	return m.sweepFeature(m.newSweepBase(x, f), f, margin), nil
+}
+
+// sweepFeature is Sweep for a feature already checked, scored through base.
+func (m *Model) sweepFeature(base *sweepBase, f int, margin float64) *SweepResult {
+	x := base.x
+	ts := base.thresholds(f)
 	usesF := len(ts) > 0
 
-	xs := slices.Clone(x)
+	sc := base.scorer(f)
 	at := func(v float64) Regime {
-		xs[f] = v
-		raw := m.rawScores(xs)
+		raw := sc.rawAt(v)
 		cls, score := m.decide(raw, margin)
 		return Regime{Raw: raw, Class: cls, Score: score}
 	}
@@ -313,7 +320,92 @@ func (m *Model) Sweep(x []float64, f int, margin float64) (*SweepResult, error) 
 		res.Regimes = append(res.Regimes, r)
 	}
 	res.Current = slices.IndexFunc(res.Regimes, func(r Regime) bool { return r.Contains(x[f]) })
-	return res, nil
+	return res
+}
+
+// sweepBase is what a sweep of one input shares across features: each tree's
+// leaf value for the input, and which trees split on each feature. Only the
+// trees that split on the swept feature can change as it moves, so a probe
+// walks just those. Each class's raw score is still summed over its trees in
+// round order, starting from its base score, as rawScores does, so each
+// probe's result is bit for bit what rawScores gives.
+type sweepBase struct {
+	m    *Model
+	x    []float64
+	leaf [][]float64 // per class, per round: that round's tree's value at x
+	tree [][]*tree   // per class, per round: the tree
+	uses [][]treeRef // per feature: the trees that split on it (round indexes leaf[class])
+	ts   [][]float64 // per feature: every threshold it is split at; sorted and made unique by thresholds
+}
+
+// newSweepBase walks the trees once. Pass a feature to note the trees and
+// thresholds of that feature only (what Sweep needs), or -1 for every feature
+// (what Flips needs).
+func (m *Model) newSweepBase(x []float64, only int) *sweepBase {
+	b := &sweepBase{m: m, x: slices.Clone(x), leaf: make([][]float64, len(m.Base)), tree: make([][]*tree, len(m.Base)),
+		uses: make([][]treeRef, m.NumFeature), ts: make([][]float64, m.NumFeature)}
+	for c := range b.leaf {
+		b.leaf[c] = make([]float64, 0, len(m.Rounds))
+		b.tree[c] = make([]*tree, 0, len(m.Rounds))
+	}
+	for _, round := range m.Rounds {
+		for c := range round {
+			t := &round[c]
+			r := len(b.leaf[c])
+			b.leaf[c] = append(b.leaf[c], t.predict(b.x))
+			b.tree[c] = append(b.tree[c], t)
+			for _, n := range t.Nodes {
+				if f := n.Feature; !n.Leaf && f >= 0 && f < len(b.uses) && (only < 0 || f == only) {
+					if u := b.uses[f]; len(u) == 0 || u[len(u)-1] != (treeRef{r, c}) {
+						b.uses[f] = append(u, treeRef{r, c})
+					}
+					b.ts[f] = append(b.ts[f], n.Threshold)
+				}
+			}
+		}
+	}
+	return b
+}
+
+// thresholds is Model.thresholds for feature f, from the base's one pass.
+func (b *sweepBase) thresholds(f int) []float64 {
+	slices.Sort(b.ts[f])
+	b.ts[f] = slices.Compact(b.ts[f])
+	return b.ts[f]
+}
+
+// sweepScorer scores the input with feature f set to a probe value.
+type sweepScorer struct {
+	b    *sweepBase
+	f    int
+	xs   []float64   // the input; xs[f] is the probe
+	leaf [][]float64 // the base's leaf values, those of the trees on f kept current
+}
+
+func (b *sweepBase) scorer(f int) *sweepScorer {
+	s := &sweepScorer{b: b, f: f, xs: slices.Clone(b.x), leaf: make([][]float64, len(b.leaf))}
+	for c := range b.leaf {
+		s.leaf[c] = slices.Clone(b.leaf[c])
+	}
+	return s
+}
+
+// rawAt is the model's raw scores for the input with feature f set to v, in a
+// new slice.
+func (s *sweepScorer) rawAt(v float64) []float64 {
+	s.xs[s.f] = v
+	for _, u := range s.b.uses[s.f] {
+		s.leaf[u.class][u.round] = s.b.tree[u.class][u.round].predict(s.xs)
+	}
+	out := make([]float64, len(s.leaf))
+	for c, vals := range s.leaf {
+		acc := s.b.m.Base[c]
+		for _, lv := range vals {
+			acc += lv
+		}
+		out[c] = acc
+	}
+	return out
 }
 
 // thresholds is every value any tree compares feature f with, ascending and
@@ -408,12 +500,21 @@ func (m *Model) Flips(x []float64, margin float64) ([]Flip, error) {
 	if m.Objective == Regression {
 		return nil, errors.New("grove: regression has no class to flip")
 	}
+	if m.NumFeature > 0 {
+		if len(x) < m.NumFeature {
+			return nil, fmt.Errorf("grove: vector has %d features, model needs %d", len(x), m.NumFeature)
+		}
+		if margin != margin {
+			return nil, errors.New("grove: margin is NaN")
+		}
+	}
+	var base *sweepBase
+	if m.NumFeature > 0 {
+		base = m.newSweepBase(x, -1) // one pass over the trees serves every feature's sweep
+	}
 	var out []Flip
 	for f := 0; f < m.NumFeature; f++ {
-		s, err := m.Sweep(x, f, margin)
-		if err != nil {
-			return nil, err
-		}
+		s := m.sweepFeature(base, f, margin)
 		cur := s.Regimes[s.Current]
 		fl := Flip{Feature: f, Name: s.Name, Value: x[f], Missing: -1, Distance: math.Inf(1)}
 		var ordered []Regime // the non-missing regimes, ascending

@@ -103,3 +103,64 @@ func BenchmarkFitMixed(b *testing.B) {
 		}
 	}
 }
+
+// sweepBenchModel is a wide model of many trees in which few split on the
+// swept feature (the last, a noise feature): the shape where re-scoring every
+// tree at every threshold is mostly wasted.
+func sweepBenchModel(b *testing.B) (*Model, []float64) {
+	X, y := genWide(3000, 40, 400)
+	m, err := Fit(X, y, Params{Objective: Binary, Rounds: 400, MaxDepth: 5, LearningRate: 0.1, MinChildWeight: 3, Gamma: 0.1})
+	if err != nil {
+		b.Fatal(err)
+	}
+	return m, X[0]
+}
+
+// BenchmarkSweepFewTrees sweeps the one feature, of 40, that the fewest trees
+// split on. BenchmarkSweepManyTrees sweeps the one most trees split on.
+func BenchmarkSweepFewTrees(b *testing.B)  { benchSweep(b, false) }
+func BenchmarkSweepManyTrees(b *testing.B) { benchSweep(b, true) }
+
+func benchSweep(b *testing.B, most bool) {
+	m, x := sweepBenchModel(b)
+	pick, pickN := 0, -1
+	for f := 0; f < m.NumFeature; f++ {
+		n := 0
+		for _, round := range m.Rounds {
+			for _, t := range round {
+				for _, nd := range t.Nodes {
+					if !nd.Leaf && nd.Feature == f {
+						n++
+						break
+					}
+				}
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		if pickN < 0 || (most && n > pickN) || (!most && n < pickN) {
+			pick, pickN = f, n
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := m.Sweep(x, pick, 0); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportMetric(float64(pickN), "trees_on_f")
+	b.ReportMetric(float64(len(m.thresholds(pick))), "thresholds")
+}
+
+func BenchmarkFlips(b *testing.B) {
+	m, x := sweepBenchModel(b)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := m.Flips(x, 0); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

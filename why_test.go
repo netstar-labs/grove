@@ -3,6 +3,7 @@ package grove
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math"
 	"math/rand"
 	"slices"
@@ -866,6 +867,126 @@ func TestTuneCutTopMarginAtLargeScores(t *testing.T) {
 		}
 		if res.Margin != want {
 			t.Errorf("top %g: margin %g, want %g", top, res.Margin, want)
+		}
+	}
+}
+
+// refSweep is Sweep as it was before it re-walked only the trees that split on
+// the swept feature: it scores the whole ensemble at every probe.
+func refSweep(m *Model, x []float64, f int, margin float64) *SweepResult {
+	ts := m.thresholds(f)
+	usesF := len(ts) > 0
+	xs := slices.Clone(x)
+	at := func(v float64) Regime {
+		xs[f] = v
+		raw := m.rawScores(xs)
+		cls, score := m.decide(raw, margin)
+		return Regime{Raw: raw, Class: cls, Score: score}
+	}
+	res := &SweepResult{Feature: f, Name: m.featureName(f), Value: x[f]}
+	lo := math.Inf(-1)
+	for i := 0; i <= len(ts); i++ {
+		var hi, probe float64
+		switch {
+		case i < len(ts):
+			hi, probe = ts[i], ts[i]
+		case len(ts) > 0:
+			hi, probe = math.Inf(1), math.Nextafter(ts[len(ts)-1], math.Inf(1))
+		default:
+			hi = math.Inf(1)
+		}
+		r := at(probe)
+		r.Lo, r.Hi = lo, hi
+		if k := len(res.Regimes); k > 0 && slices.Equal(res.Regimes[k-1].Raw, r.Raw) {
+			res.Regimes[k-1].Hi = hi
+		} else {
+			res.Regimes = append(res.Regimes, r)
+		}
+		lo = hi
+	}
+	if usesF || x[f] != x[f] {
+		r := at(math.NaN())
+		r.Missing, r.Lo, r.Hi = true, math.NaN(), math.NaN()
+		res.Regimes = append(res.Regimes, r)
+	}
+	res.Current = slices.IndexFunc(res.Regimes, func(r Regime) bool { return r.Contains(x[f]) })
+	return res
+}
+
+// sweepBits is every number of a SweepResult by its bits, so two results
+// match only when they are identical to the last bit (NaN included).
+func sweepBits(s *SweepResult) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "f%d %q %x cur %d\n", s.Feature, s.Name, math.Float64bits(s.Value), s.Current)
+	for _, r := range s.Regimes {
+		fmt.Fprintf(&b, "%x %x %v %d %x", math.Float64bits(r.Lo), math.Float64bits(r.Hi), r.Missing, r.Class, math.Float64bits(r.Score))
+		for _, v := range r.Raw {
+			fmt.Fprintf(&b, " %x", math.Float64bits(v))
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// Sweep re-walks only the trees that split on the feature but sums every
+// tree's value in the original order, so it matches the whole-ensemble pass
+// bit for bit, for every objective, margin, feature and input (a missing value
+// included).
+func TestSweepMatchesWholeEnsembleBitForBit(t *testing.T) {
+	rng := rand.New(rand.NewSource(8))
+	checked := 0
+	for _, nm := range whyModels(t) {
+		m := nm.m
+		for k := 0; k < 30; k++ {
+			x := slices.Clone(nm.X[rng.Intn(len(nm.X))])
+			if k%5 == 4 {
+				x[rng.Intn(len(x))] = math.NaN()
+			}
+			for _, margin := range []float64{0, -1.3, 2.5} {
+				for f := 0; f < m.NumFeature; f++ {
+					got, err := m.Sweep(x, f, margin)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if g, w := sweepBits(got), sweepBits(refSweep(m, x, f, margin)); g != w {
+						t.Fatalf("%s f%d margin %g x %v:\ngot\n%swant\n%s", nm.name, f, margin, x, g, w)
+					}
+					checked++
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("nothing checked")
+	}
+}
+
+// Flips shares one pass over the trees across its features' sweeps; it still
+// refuses what Sweep refuses, and each flip matches a Sweep of that feature.
+func TestFlipsSharesSweepBase(t *testing.T) {
+	nm := whyModels(t)[0]
+	m, x := nm.m, nm.X[3]
+	if _, err := m.Flips(x[:2], 0); err == nil {
+		t.Error("a short row was accepted")
+	}
+	if _, err := m.Flips(x, math.NaN()); err == nil {
+		t.Error("a NaN margin was accepted")
+	}
+	fl, err := m.Flips(x, 0.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fl {
+		s, err := m.Sweep(x, f.Feature, 0.4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g, w := sweepBits(s), sweepBits(refSweep(m, x, f.Feature, 0.4)); g != w {
+			t.Fatalf("f%d: Sweep differs from the whole-ensemble pass", f.Feature)
+		}
+		cur := s.Regimes[s.Current]
+		if f.Missing >= 0 && f.Missing == cur.Class {
+			t.Errorf("f%d: Missing flip to the current class", f.Feature)
 		}
 	}
 }
