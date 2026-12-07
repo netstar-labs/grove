@@ -46,7 +46,7 @@ import (
 )
 
 // Section is one titled block of a page: a heading, an optional line of
-// explanation under it, and a chart from Waterfall or Sweep.
+// explanation under it, and any chart or table from this package.
 type Section struct {
 	Heading string
 	Note    string
