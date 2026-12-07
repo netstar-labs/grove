@@ -86,6 +86,7 @@ type PredictResponse struct {
 	Sets          [][]int     `json:"sets,omitempty"`          // with set: each row's conformal set; [] is empty
 	SetLabels     [][]string  `json:"set_labels,omitempty"`    // with set, when the classes are named
 	Intervals     [][2]Num    `json:"intervals,omitempty"`     // with set, Regression: [lo, hi] per row
+	Hash          string      `json:"hash"`                    // the content hash of the model that computed this reply (D10)
 }
 
 // ModelInfo describes the current (or just-loaded) model.
@@ -166,7 +167,7 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	}
 	if req.Save != "" {
 		if err := s.persist(req.Save, m); err != nil {
-			return resp, &notSaved{fmt.Errorf("serve: the new model is current but was not saved: %w", err)}
+			return resp, &notSaved{fmt.Errorf("serve: the new model is current but was not saved: %w", err), hash}
 		}
 		resp.Saved = req.Save
 	}
@@ -212,14 +213,14 @@ func checkNames(req TrainRequest) error {
 
 // Predict scores rows with the current model.
 func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
-	m := s.current()
+	m, hash := s.snapshot()
 	if m == nil {
 		return PredictResponse{}, errNoModel
 	}
 	if err := checkPredictSize(m, len(req.Features)); err != nil {
 		return PredictResponse{}, err
 	}
-	var resp PredictResponse
+	resp := PredictResponse{Hash: hash}
 	if req.Assess {
 		resp.Status = make([]string, len(req.Features))
 		for i, x := range req.Features {
@@ -329,6 +330,14 @@ func (s *Server) Info() (ModelInfo, error) {
 		return ModelInfo{}, errNoModel
 	}
 	return info(m, hash), nil
+}
+
+// snapshot returns the current model and its hash, read together, so a reply
+// names the model that computed it even if another request swaps it after.
+func (s *Server) snapshot() (*grove.Model, string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.model, s.hash
 }
 
 func (s *Server) current() *grove.Model {
@@ -457,11 +466,19 @@ func isDeviceName(name string) bool {
 }
 
 // notSaved marks the error of a /train or /calibrate whose new model is
-// current but could not be written: a 500 whose body says "current": true.
-type notSaved struct{ err error }
+// current but could not be written: a 500 whose body says "current": true and
+// gives the new model's hash.
+type notSaved struct {
+	err  error
+	hash string // the content hash of the model now current
+}
 
 func (e *notSaved) Error() string { return e.err.Error() }
 func (e *notSaved) Unwrap() error { return e.err }
+
+// CurrentHash is the content hash of the model that is current but not saved,
+// for a transport (the MCP server) that reports errors as text.
+func (e *notSaved) CurrentHash() string { return e.hash }
 
 // path resolves a model name to a file under dir, rejecting anything that isn't
 // a plain base name (no separators, no traversal).
@@ -631,12 +648,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_, _ = w.Write(append(b, '\n'))
 }
 
-// writeErr writes {"error": ...}, with "current": true beside it when the
-// model was made current but could not be saved.
+// writeErr writes {"error": ...}, with "current": true and the new model's
+// "hash" beside it when the model was made current but could not be saved.
 func writeErr(w http.ResponseWriter, code int, err error) {
 	body := map[string]any{"error": err.Error()}
-	if errors.As(err, new(*notSaved)) {
-		body["current"] = true
+	if ns := (*notSaved)(nil); errors.As(err, &ns) {
+		body["current"], body["hash"] = true, ns.hash
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)

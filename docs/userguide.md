@@ -463,8 +463,12 @@ A model saved before the why tools still works with `/why` (its `notes` say
 what it cannot do), `/sweep` and `/tune` (an `overlap_note` instead of
 `overlap`). A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)
 leaves the current model in place; if only the save to disk fails, the reply is a
-500, the new model is current, and the error body says `"current": true` beside
-`error`. An error names the model, never the models directory. See
+500, the new model is current, and the error body says `"current": true` and
+gives the new model's `hash` beside `error`. An error names the model, never the models directory.
+Every reply computed from the current model (`/predict`, `/why`, `/sweep`, `/tune`,
+`/coverage`, `/counterfactual`) has a `hash`: the content hash of the model that
+computed it, so a decision can be logged with the model that made it even when
+another client swaps the model meanwhile. See
 [why.md](why.md) for what each why tool answers. MCP exposes the same operations
 as tools `grove_train` / `grove_predict` / `grove_save` / `grove_load` /
 `grove_model_info` / `grove_why` / `grove_sweep` / `grove_counterfactual` /

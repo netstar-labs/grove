@@ -45,6 +45,7 @@ type CounterfactualResponse struct {
 	Found     []CounterfactualOut `json:"found"`
 	Complete  bool                `json:"complete"`
 	Evaluated int                 `json:"evaluated"`
+	Hash      string              `json:"hash"` // the content hash of the model that computed this reply (D10)
 }
 
 // CounterfactualOut is one answer: the changes, the class and score they
@@ -74,7 +75,7 @@ const maxCFEval = 100_000_000
 
 // Counterfactual finds the cheapest changes for one row with the current model.
 func (s *Server) Counterfactual(req CounterfactualRequest) (CounterfactualResponse, error) {
-	m := s.current()
+	m, hash := s.snapshot()
 	if m == nil {
 		return CounterfactualResponse{}, errNoModel
 	}
@@ -127,7 +128,7 @@ func (s *Server) Counterfactual(req CounterfactualRequest) (CounterfactualRespon
 		}
 		return CounterfactualResponse{}, badInput("%v", err)
 	}
-	resp := CounterfactualResponse{Class: res.Class, Label: label(m, res.Class), Found: []CounterfactualOut{}, Complete: res.Complete, Evaluated: res.Evaluated}
+	resp := CounterfactualResponse{Hash: hash, Class: res.Class, Label: label(m, res.Class), Found: []CounterfactualOut{}, Complete: res.Complete, Evaluated: res.Evaluated}
 	for _, cf := range res.Found {
 		out := CounterfactualOut{Class: cf.Class, Label: label(m, cf.Class), Score: cf.Score, Cost: cf.Cost, Status: cf.Status.String()}
 		for _, ch := range cf.Changes {

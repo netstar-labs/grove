@@ -95,7 +95,7 @@ func (s *Server) Calibrate(req CalibrateRequest) (CalibrateResponse, error) {
 	resp.Overlap, resp.OverlapNote = overlapOut(m, req.Features, req.Labels)
 	if req.Save != "" {
 		if err := s.persist(req.Save, &cp); err != nil {
-			return resp, &notSaved{fmt.Errorf("serve: the calibrated model is current but was not saved: %w", err)}
+			return resp, &notSaved{fmt.Errorf("serve: the calibrated model is current but was not saved: %w", err), hash}
 		}
 		resp.Saved = req.Save
 	}
@@ -130,6 +130,7 @@ type CoverageResponse struct {
 	CalibrationRows bool          `json:"calibration_rows"`
 	Overlap         *OverlapOut   `json:"overlap,omitempty"`
 	OverlapNote     string        `json:"overlap_note,omitempty"`
+	Hash            string        `json:"hash"` // the content hash of the model that computed this reply (D10)
 }
 
 // ClassCovOut is one class's coverage and singletons.
@@ -145,7 +146,7 @@ type ClassCovOut struct {
 
 // Coverage evaluates the current model's calibration on labelled rows.
 func (s *Server) Coverage(req CoverageRequest) (CoverageResponse, error) {
-	m := s.current()
+	m, hash := s.snapshot()
 	if m == nil {
 		return CoverageResponse{}, errNoModel
 	}
@@ -160,7 +161,7 @@ func (s *Server) Coverage(req CoverageRequest) (CoverageResponse, error) {
 		return CoverageResponse{}, badInput("%v", err)
 	}
 	c := m.Conformal
-	resp := CoverageResponse{Alpha: c.Alpha, Mode: c.Mode, Rows: r.Rows, Covered: r.Covered, Coverage: frac(r.Covered, r.Rows),
+	resp := CoverageResponse{Hash: hash, Alpha: c.Alpha, Mode: c.Mode, Rows: r.Rows, Covered: r.Covered, Coverage: frac(r.Covered, r.Rows),
 		Empty: r.Empty, Single: r.Single, Multi: r.Multi, SingleCorrect: r.SingleCorrect, MeanSize: Num(r.MeanSize),
 		CalibrationRows: grove.DataHash(req.Features, req.Labels) == c.DataHash}
 	for _, pc := range r.PerClass {

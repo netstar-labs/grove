@@ -259,7 +259,12 @@ func (s *Server) callTool(req *rpcReq) rpcResp {
 	}
 
 	if err != nil {
-		return result(req.ID, toolText(fmt.Sprintf("error: %v", err), true))
+		text := fmt.Sprintf("error: %v", err)
+		var ns interface{ CurrentHash() string } // a model made current but not saved
+		if errors.As(err, &ns) {
+			text += fmt.Sprintf(" (the current model's hash is %s)", ns.CurrentHash())
+		}
+		return result(req.ID, toolText(text, true))
 	}
 	return toolResult(req.ID, payload)
 }

@@ -423,7 +423,8 @@ content no longer matches the hash it stores. A file with no `hash` field loads
 unchecked, as models from older versions must; so the hash catches corruption
 and accidental edits, not a deliberate one that also removes it. Fields Load
 does not know are ignored and not covered. `Sum` computes the same hash without saving. Pin
-that hash next to any decision threshold or policy tuned against the model:
+that hash next to any decision threshold or policy tuned against the model (over
+HTTP and MCP every scoring reply carries the `hash` of the model that computed it):
 retraining moves the score distribution, and a cut tuned for one model is stale
 for the next.
 

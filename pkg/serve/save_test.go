@@ -52,6 +52,9 @@ func TestSaveFailureReplies(t *testing.T) {
 	if code != 200 || mi.Hash == "" {
 		t.Errorf("the trained model is not current: GET /model %d", code)
 	}
+	if out["hash"] != mi.Hash {
+		t.Errorf("/train, save fails: hash %v, want the current model's %q (D10)", out["hash"], mi.Hash)
+	}
 
 	cX, cy := trainData(200)
 	w, out = hreq(t, h, "POST", "/calibrate", CalibrateRequest{Features: cX, Labels: cy, Save: "x"})

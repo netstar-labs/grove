@@ -904,3 +904,55 @@ func TestMCPNonFiniteScore(t *testing.T) {
 		}
 	}
 }
+
+// A grove_train whose save fails leaves the new model current; the tool error
+// gives its hash, and a later grove_predict reply carries the same hash (D10).
+func TestMCPHashOnFailedSaveAndReplies(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only directory")
+	}
+	dir := filepath.Join(t.TempDir(), "models")
+	if err := os.Mkdir(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	X := [][]float64{{0}, {1}, {0}, {1}, {0}, {1}, {0}, {1}}
+	y := []float64{0, 1, 0, 1, 0, 1, 0, 1}
+	stream := strings.Join([]string{
+		req(1, "tools/call", map[string]any{"name": "grove_train", "arguments": map[string]any{
+			"params": map[string]any{"Objective": "binary", "Rounds": 2}, "features": X, "labels": y, "save": "m"}}),
+		req(2, "tools/call", map[string]any{"name": "grove_model_info", "arguments": map[string]any{}}),
+		req(3, "tools/call", map[string]any{"name": "grove_predict", "arguments": map[string]any{"features": [][]float64{{1}}}}),
+	}, "\n")
+	var out bytes.Buffer
+	if err := New(dir).Serve(strings.NewReader(stream), &out); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var resps []rpcResp
+	for dec.More() {
+		var r rpcResp
+		if err := dec.Decode(&r); err != nil {
+			t.Fatal(err)
+		}
+		resps = append(resps, r)
+	}
+	if len(resps) != 3 {
+		t.Fatalf("got %d responses, want 3", len(resps))
+	}
+	var info, pred struct{ Hash string }
+	if err := json.Unmarshal([]byte(toolResultText(t, resps[1])), &info); err != nil || info.Hash == "" {
+		t.Fatalf("grove_model_info: %v %+v", err, info)
+	}
+	m, _ := resps[0].Result.(map[string]any)
+	text := ""
+	if c, ok := m["content"].([]any); ok && len(c) > 0 {
+		text, _ = c[0].(map[string]any)["text"].(string)
+	}
+	if m["isError"] != true || !strings.Contains(text, "the current model's hash is "+info.Hash) {
+		t.Errorf("grove_train, save fails: %v; want a tool error giving hash %s", m, info.Hash)
+	}
+	if err := json.Unmarshal([]byte(toolResultText(t, resps[2])), &pred); err != nil || pred.Hash != info.Hash {
+		t.Errorf("grove_predict hash %q (%v), want %s", pred.Hash, err, info.Hash)
+	}
+}

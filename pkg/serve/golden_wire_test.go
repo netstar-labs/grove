@@ -52,7 +52,7 @@ var wireCases = []wireCase{
 		want:   "{\"objective\":\"regression\",\"num_class\":1,\"num_feature\":2,\"trees\":2,\"feature_names\":[\"a\",\"b\"],\"importance\":[4,2],\"hash\":\"4a53ebd7b41817d8d955565de78856328291a732c55c05984d1a03c7fc88020a\",\"ranges\":[{\"lo\":0,\"hi\":1,\"seen\":8,\"missing\":0},{\"lo\":0,\"hi\":3,\"seen\":8,\"missing\":0}]}\n",
 		method: "GET", path: "/model"},
 	{name: "predict with assess", code: 200,
-		want:   "{\"values\":[0.625,1.375,1.125,1.125],\"status\":[\"determined\",\"determined\",\"unresolved\",\"outsideScope\"]}\n",
+		want:   "{\"values\":[0.625,1.375,1.125,1.125],\"status\":[\"determined\",\"determined\",\"unresolved\",\"outsideScope\"],\"hash\":\"4a53ebd7b41817d8d955565de78856328291a732c55c05984d1a03c7fc88020a\"}\n",
 		method: "POST", path: "/predict",
 		body: `{"features":[[0.25,1],[0.75,3],[null,1],[2,1]],"assess":true}`},
 	{name: "predict set on an uncalibrated model", code: 409,
@@ -75,12 +75,12 @@ $.ranges[]: hi lo missing seen
 `,
 		method: "POST", path: "/load?name=tiny-binary"},
 	{name: "predict binary", code: 200,
-		keys: `$: classes labels probabilities status
+		keys: `$: classes hash labels probabilities status
 `,
 		method: "POST", path: "/predict",
 		body: `{"features":[[0.25,1],[0.75,3],[null,1]],"assess":true}`},
 	{name: "why", code: 200,
-		keys: `$: rows
+		keys: `$: hash rows
 $.rows[]: class explanation flips issues label probabilities status
 $.rows[].explanation: bias class contribs method raw
 $.rows[].explanation.contribs[]: delta feature name value
@@ -92,12 +92,12 @@ $.rows[].issues[]: feature name reason status value
 `,
 		method: "POST", path: "/why", body: `{"features":[[0.25,1],[0.75,3],[null,1]]}`},
 	{name: "sweep", code: 200,
-		keys: `$: current feature name regimes value
+		keys: `$: current feature hash name regimes value
 $.regimes[]: class hi label lo missing raw score
 `,
 		method: "POST", path: "/sweep", body: `{"row":[0.25,1],"feature":0}`},
 	{name: "tune", code: 200,
-		keys: `$: at_half best brier calibration overlap
+		keys: `$: at_half best brier calibration hash overlap
 $.at_half: accuracy f1 fn fp fpr precision recall tn tp
 $.best: confusion cut cut_exact margin margin_hi margin_lo metric ties value
 $.best.confusion: accuracy f1 fn fp fpr precision recall tn tp
@@ -106,7 +106,7 @@ $.overlap: exact found fraction rows same_data sampled
 `,
 		method: "POST", path: "/tune", body: `{"features":` + wireFeatures16 + `,"labels":` + wireLabels16 + `}`},
 	{name: "counterfactual", code: 200,
-		keys: `$: class complete evaluated found label
+		keys: `$: class complete evaluated found hash label
 $.found[]: changes class cost label score status
 $.found[].changes[]: feature from hi lo name to
 `,
@@ -120,12 +120,12 @@ $.overlap: exact found fraction rows same_data sampled
 		method: "POST", path: "/calibrate",
 		body: `{"features":` + wireFeatures16 + `,"labels":` + wireLabels16 + `,"alpha":0.25}`},
 	{name: "predict binary with set", code: 200,
-		keys: `$: classes labels probabilities set_labels sets status
+		keys: `$: classes hash labels probabilities set_labels sets status
 `,
 		method: "POST", path: "/predict",
 		body: `{"features":[[0.25,1],[0.75,3]],"assess":true,"set":true}`},
 	{name: "coverage", code: 200,
-		keys: `$: alpha calibration_rows coverage covered empty mean_size mode multi overlap per_class rows single single_correct
+		keys: `$: alpha calibration_rows coverage covered empty hash mean_size mode multi overlap per_class rows single single_correct
 $.overlap: exact found fraction rows same_data sampled
 $.per_class[]: alone class coverage covered label right rows
 `,

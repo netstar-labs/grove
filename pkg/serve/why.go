@@ -270,6 +270,7 @@ type WhyRequest struct {
 type WhyResponse struct {
 	Rows  []WhyRow `json:"rows"`
 	Notes []string `json:"notes,omitempty"`
+	Hash  string   `json:"hash"` // the content hash of the model that computed this reply (D10)
 }
 
 // WhyRow is the whole answer for one row: the prediction, whether the model
@@ -358,7 +359,7 @@ type FlipOut struct {
 // model. A model saved before these tools existed still gets a prediction;
 // the tools it cannot support are named in Notes.
 func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
-	m := s.current()
+	m, hash := s.snapshot()
 	if m == nil {
 		return WhyResponse{}, errNoModel
 	}
@@ -383,7 +384,7 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 	if err := checkWhySize(m, len(req.Features)); err != nil {
 		return WhyResponse{}, err
 	}
-	resp := WhyResponse{Rows: make([]WhyRow, len(req.Features))}
+	resp := WhyResponse{Rows: make([]WhyRow, len(req.Features)), Hash: hash}
 	note := func(tool string, err error) {
 		msg := tool + ": " + err.Error()
 		if !slices.Contains(resp.Notes, msg) {
@@ -501,6 +502,7 @@ type SweepResponse struct {
 	Value   Num         `json:"value"`
 	Current int         `json:"current"`
 	Regimes []RegimeOut `json:"regimes"`
+	Hash    string      `json:"hash"` // the content hash of the model that computed this reply (D10)
 }
 
 // RegimeOut is a stretch (lo, hi] of the feature, or the feature missing,
@@ -519,7 +521,7 @@ type RegimeOut struct {
 
 // Sweep returns every regime of one feature for one row.
 func (s *Server) Sweep(req SweepRequest) (SweepResponse, error) {
-	m := s.current()
+	m, hash := s.snapshot()
 	if m == nil {
 		return SweepResponse{}, errNoModel
 	}
@@ -549,7 +551,7 @@ func (s *Server) Sweep(req SweepRequest) (SweepResponse, error) {
 	if err != nil {
 		return SweepResponse{}, err
 	}
-	resp := SweepResponse{Feature: sw.Feature, Name: sw.Name, Value: Num(sw.Value), Current: sw.Current}
+	resp := SweepResponse{Hash: hash, Feature: sw.Feature, Name: sw.Name, Value: Num(sw.Value), Current: sw.Current}
 	for _, r := range sw.Regimes {
 		if err := checkFinite(m, 0, append([]float64{r.Score}, r.Raw...)...); err != nil {
 			return SweepResponse{}, err
@@ -586,6 +588,7 @@ type TuneResponse struct {
 	AtHalf      ConfusionOut `json:"at_half"` // the counts at P = 0.5, for comparison
 	Brier       float64      `json:"brier"`
 	Calibration []CalBinOut  `json:"calibration"`
+	Hash        string       `json:"hash"` // the content hash of the model that computed this reply (D10)
 }
 
 // OverlapOut says how many rows are training rows: same_data when they are
@@ -660,7 +663,7 @@ func orDefault(p *float64, def float64) float64 {
 
 // Tune finds the best Binary cut on labelled rows with the current model.
 func (s *Server) Tune(req TuneRequest) (TuneResponse, error) {
-	m := s.current()
+	m, hash := s.snapshot()
 	if m == nil {
 		return TuneResponse{}, errNoModel
 	}
@@ -700,7 +703,7 @@ func (s *Server) Tune(req TuneRequest) (TuneResponse, error) {
 		return TuneResponse{}, err
 	}
 
-	resp := TuneResponse{AtHalf: confusionOut(grove.ConfusionAt(raw, y, 0)), Brier: brier}
+	resp := TuneResponse{Hash: hash, AtHalf: confusionOut(grove.ConfusionAt(raw, y, 0)), Brier: brier}
 	resp.Overlap, resp.OverlapNote = overlapOut(m, req.Features, req.Labels)
 	resp.Best = CutOut{Metric: mt.Kind, Cut: best.Cut, Margin: best.Margin, MarginLo: Num(best.MarginLo), MarginHi: Num(best.MarginHi),
 		CutExact: cutExact(best), Value: best.Value, Ties: best.Ties, Confusion: confusionOut(best.Confusion)}

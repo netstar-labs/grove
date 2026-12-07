@@ -310,8 +310,9 @@ on macOS and Windows. A request that must change is a
 409, as are `/predict` with `assess` and `/counterfactual` on a model saved
 before grove recorded ranges, and `/predict` with `set` or `/coverage` before `/calibrate`. A refused `/train` or `/calibrate` (bad rows, labels, parameters or save name)
 leaves the current model in place; if only the save to disk fails, the reply is a
-500, the new model is current, and the error body has `"current": true` beside
-`error`. A failed save or load on disk is a 500 and names the model, not the
+500, the new model is current, and the error body has `"current": true` and the
+new model's `hash` beside `error`. Every scoring reply carries the `hash` of the
+model that computed it; log it with the decision. A failed save or load on disk is a 500 and names the model, not the
 models directory; a stored model that will not load (corrupt, or its hash does
 not match) is a 500 too. A model saved
 before the why tools still answers `/why` (listing what it cannot do in
