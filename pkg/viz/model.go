@@ -185,30 +185,16 @@ func Importance(m *grove.Model, o ImportanceOptions) (template.HTML, error) {
 		}
 	}
 	total := 0.0
-	var used, unused []int
 	for f, g := range gain {
 		if math.IsNaN(g) || math.IsInf(g, 0) {
 			return "", fmt.Errorf("viz: feature %d has a gain that is not finite", f)
 		}
 		total += g
-		if g > 0 {
-			used = append(used, f)
-		} else {
-			unused = append(unused, f)
-		}
 	}
+	used, unused := rank(gain)
 	if len(used) == 0 {
 		return "", errors.New("viz: the model has no splits that earned any gain")
 	}
-	slices.SortStableFunc(used, func(a, b int) int {
-		switch {
-		case gain[a] > gain[b]:
-			return -1
-		case gain[a] < gain[b]:
-			return 1
-		}
-		return a - b
-	})
 	top := o.Top
 	if top <= 0 {
 		top = 10

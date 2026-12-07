@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"html/template"
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/netstar-labs/grove"
@@ -61,24 +60,10 @@ func SplitMap(m *grove.Model, x []float64, o SplitMapOptions) (template.HTML, er
 			}
 		}
 	}
-	var order []int
-	for f := range feats {
-		if gain[f] > 0 {
-			order = append(order, f)
-		}
-	}
+	order, _ := rank(gain)
 	if len(order) == 0 {
 		return "", errors.New("viz: the model has no splits that earned any gain")
 	}
-	slices.SortStableFunc(order, func(a, b int) int {
-		switch {
-		case gain[a] > gain[b]:
-			return -1
-		case gain[a] < gain[b]:
-			return 1
-		}
-		return a - b
-	})
 	top := o.Top
 	if top <= 0 {
 		top = 6

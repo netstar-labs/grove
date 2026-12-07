@@ -97,26 +97,10 @@ func ShapImportance(m *grove.Model, X [][]float64, o ShapOptions) (template.HTML
 		}
 	}
 
-	var used, unused []int
-	for f := range mean {
-		if mean[f] > 0 {
-			used = append(used, f)
-		} else {
-			unused = append(unused, f)
-		}
-	}
+	used, unused := rank(mean)
 	if len(used) == 0 {
 		return "", errors.New("viz: no feature moved the score of any of these rows")
 	}
-	slices.SortStableFunc(used, func(a, b int) int {
-		switch {
-		case mean[a] > mean[b]:
-			return -1
-		case mean[a] < mean[b]:
-			return 1
-		}
-		return a - b
-	})
 	top := o.Top
 	if top <= 0 {
 		top = 10

@@ -41,6 +41,7 @@ import (
 	"html/template"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -299,4 +300,26 @@ func plural(n int, one, many string) string {
 		return strconv.Itoa(n) + " " + one
 	}
 	return strconv.Itoa(n) + " " + many
+}
+
+// rank splits the indices of v into those where v > 0, largest first (ties by
+// index), and the rest in index order.
+func rank(v []float64) (used, unused []int) {
+	for i, x := range v {
+		if x > 0 {
+			used = append(used, i)
+		} else {
+			unused = append(unused, i)
+		}
+	}
+	slices.SortStableFunc(used, func(a, b int) int {
+		switch {
+		case v[a] > v[b]:
+			return -1
+		case v[a] < v[b]:
+			return 1
+		}
+		return a - b
+	})
+	return used, unused
 }
