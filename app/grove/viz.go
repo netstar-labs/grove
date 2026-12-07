@@ -75,6 +75,15 @@ func vizCmd(args []string) error {
 		}
 		return vizModel(vizModelArgs{model: *modelPath, in: *in, out: *out, class: *class, top: *top, splits: *splits, rows: *nrows, dependence: *dependence, tables: *tables})
 	}
+	var modelOnly []string
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "rows" || f.Name == "dependence" {
+			modelOnly = append(modelOnly, "-"+f.Name)
+		}
+	})
+	if len(modelOnly) > 0 {
+		return fmt.Errorf("%s apply to the model page: leave -row and -source out to draw it, or leave these out", strings.Join(modelOnly, ", "))
+	}
 	m, header, rows, cols, err := whyInput(*modelPath, *in)
 	if err != nil {
 		return err
@@ -388,6 +397,9 @@ func vizModel(a vizModelArgs) error {
 // score most, the earliest on a tie.
 func treeSection(m *grove.Model, x []float64, class, round int, scale string, raw float64, label string) (viz.Section, error) {
 	rounds := m.TreeCount() / m.NumClass
+	if rounds == 0 {
+		return viz.Section{}, fmt.Errorf("the model has no trees to draw; give -tree -1 to leave the tree out")
+	}
 	if round > rounds {
 		return viz.Section{}, fmt.Errorf("-tree %d: the model has %d rounds", round, rounds)
 	}
@@ -450,6 +462,9 @@ func sweepFeatures(m *grove.Model, e *grove.Explanation, named string, n int) ([
 			if !slices.Contains(out, f) {
 				out = append(out, f)
 			}
+		}
+		if len(out) == 0 {
+			return nil, fmt.Errorf("-feature %q names no feature", named)
 		}
 		return out, nil
 	}
