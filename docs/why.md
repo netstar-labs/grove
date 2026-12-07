@@ -146,8 +146,9 @@ It is exact for the rows given, for the same reason `Sweep` is, and it is cheap:
 row is walked once through each tree carrying the range of regimes that reach the
 node, so the cost is rows times trees however many regimes there are. The sums are
 taken in a different order from `Predict`'s, so a mean agrees with a loop over
-`Predict` to about 1e-13, and regimes whose means differ by less than 1e-12 are
-merged.
+`Predict` to about 1e-13, and regimes whose means differ by at most 1e-12 times
+(1 + the mean's size) are merged: at an output scale near 1e9, steps under about
+1e-3 are merged.
 
 What it is not: a claim about the world or about cause. Setting `f` pairs each
 value with every row's other features, including combinations the data never has

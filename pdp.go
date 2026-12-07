@@ -39,7 +39,9 @@ type PartialDependence struct {
 // one step: the cost is rows times trees, not rows times regimes times trees.
 // The leaf values are summed in a different order from Predict's, so the
 // means agree with Predict to float rounding (about 1e-13), not to the last
-// bit; adjacent regimes whose means differ by less than 1e-12 are merged.
+// bit; adjacent regimes whose means differ by at most 1e-12 times (1 + the
+// mean's size) are merged, so at an output scale near 1e9, steps under about
+// 1e-3 are merged.
 //
 // A partial dependence describes the model on these rows, not the world:
 // setting f to a value pairs it with every row's other features, including
