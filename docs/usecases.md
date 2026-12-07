@@ -287,8 +287,8 @@ tools below are the closest we know of; the list is not exhaustive.
 | Per-prediction attribution | XGBoost and LightGBM `pred_contrib`, the `shap` package, `treeinterpreter` | The same path-dependent TreeSHAP, plus Saabas; no interventional variant or interaction values |
 | Counterfactuals | DiCE, Alibi, OCEAN and other MILP methods, FACET | Those can change more features; grove is exact for one or two features, with rules, and needs no solver |
 | Conformal prediction | MAPIE, crepes | Those offer more methods (cross-conformal, conformalized quantile regression); grove has split conformal, per class or marginal, stored in the model and checked by `coverage` |
-| Plots | `shap` plots, XGBoost `plot_tree`, dtreeviz | grove draws a waterfall, an exact sweep, a split map and one tree path as a single HTML file with no script, no notebook and no plotting dependency; one row per page, not interactive ([viz/](viz/README.md)) |
-| Feature response | Partial dependence and ICE plots | Those sample a grid; `sweep` enumerates the thresholds, so it is exact for one row |
+| Plots | `shap` plots, XGBoost `plot_tree`, dtreeviz | grove draws a waterfall, an exact sweep, a split map and one tree path as a single HTML file with no script, no notebook and no plotting dependency; one row per page, or one page for the model (gain and mean \|Shapley\| importance, exact partial dependence, training ranges); not interactive ([viz/](viz/README.md)) |
+| Feature response | Partial dependence and ICE plots | Those sample a grid; `sweep` enumerates the thresholds, so it is exact for one row, and `PartialDependence` (and the model page) is exact over a set of rows |
 | Out-of-distribution flags | Alibi Detect | Those are statistical and global; `Assess` is per row, follows the row's tree paths and uses learned-missing flags |
 | Threshold choice | scikit-learn `TunedThresholdClassifierCV` | grove searches every distinct score on the rows given, exactly, and reports the interval of equally good cuts |
 | Provenance | MLflow, model cards, DVC | Those keep records in an external registry; a grove model file describes itself |
