@@ -1,0 +1,78 @@
+{
+ "version": 1,
+ "objective": "regression",
+ "num_class": 1,
+ "num_feature": 2,
+ "base": [
+  0.5
+ ],
+ "learning_rate": 0.5,
+ "rounds": [
+  [
+   {
+    "nodes": [
+     {
+      "t": 0.5,
+      "l": 1,
+      "r": 2,
+      "g": 4,
+      "c": 8
+     },
+     {
+      "leaf": true,
+      "v": 0.25,
+      "c": 4
+     },
+     {
+      "leaf": true,
+      "v": 0.75,
+      "c": 4
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "nodes": [
+     {
+      "f": 1,
+      "t": 1.5,
+      "l": 1,
+      "r": 2,
+      "g": 2,
+      "c": 8
+     },
+     {
+      "leaf": true,
+      "v": -0.125,
+      "c": 4
+     },
+     {
+      "leaf": true,
+      "v": 0.125,
+      "c": 4
+     }
+    ]
+   }
+  ]
+ ],
+ "feature_names": [
+  "a",
+  "b"
+ ],
+ "ranges": [
+  {
+   "lo": 0,
+   "hi": 1,
+   "seen": 8,
+   "missing": 0
+  },
+  {
+   "lo": 0,
+   "hi": 3,
+   "seen": 8,
+   "missing": 0
+  }
+ ],
+ "hash": "4a53ebd7b41817d8d955565de78856328291a732c55c05984d1a03c7fc88020a"
+}
