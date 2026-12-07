@@ -92,23 +92,35 @@ func TestTreePathMatchesPredict(t *testing.T) {
 }
 
 // TestTreePathOnThresholds puts a row exactly on every split threshold in the
-// model, where "<=" and "<" disagree.
+// model, where "<=" and "<" disagree, for every kind of model and every class.
 func TestTreePathOnThresholds(t *testing.T) {
-	m, X := treeFixture(t, Binary, 2)
-	for r := range m.Rounds {
-		nodes, _ := m.TreeNodes(r, 0)
-		for _, n := range nodes {
-			if n.Leaf {
-				continue
-			}
-			x := append([]float64(nil), X[0]...)
-			x[n.Feature] = n.Threshold
-			path, err := m.TreePath(r, 0, x)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got, want := nodes[path[len(path)-1]].Value, m.Rounds[r][0].predict(x); got != want {
-				t.Fatalf("round %d, row on threshold %g of feature %d: path leaf %g, predict %g", r, n.Threshold, n.Feature, got, want)
+	cases := []struct {
+		name string
+		obj  string
+		k    int
+	}{{"binary", Binary, 2}, {"multiclass", Multiclass, 3}, {"regression", Regression, 1}}
+	for _, c := range cases {
+		m, X := treeFixture(t, c.obj, c.k)
+		for r := range m.Rounds {
+			for class := 0; class < m.NumClass; class++ {
+				nodes, err := m.TreeNodes(r, class)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, n := range nodes {
+					if n.Leaf {
+						continue
+					}
+					x := append([]float64(nil), X[0]...)
+					x[n.Feature] = n.Threshold
+					path, err := m.TreePath(r, class, x)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got, want := nodes[path[len(path)-1]].Value, m.Rounds[r][class].predict(x); got != want {
+						t.Fatalf("%s: round %d class %d, row on threshold %g of feature %d: path leaf %g, predict %g", c.name, r, class, n.Threshold, n.Feature, got, want)
+					}
+				}
 			}
 		}
 	}
