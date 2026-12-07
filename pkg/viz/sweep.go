@@ -86,6 +86,9 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 	}
 	pad := 0.10 * (d1 - d0)
 	d0, d1 = d0-pad, d1+pad
+	if err := axisOK("sweep", d0, d1); err != nil {
+		return "", err
+	}
 
 	// Vertical domain.
 	y0, y1 := 0.0, 1.0
@@ -103,6 +106,9 @@ func Sweep(s *grove.SweepResult, o SweepOptions) (template.HTML, error) {
 		}
 		p := 0.10 * (y1 - y0)
 		y0, y1 = y0-p, y1+p
+		if err := axisOK("sweep", y0, y1); err != nil {
+			return "", err
+		}
 	}
 
 	const (

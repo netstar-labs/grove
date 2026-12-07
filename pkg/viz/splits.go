@@ -132,6 +132,9 @@ func SplitMap(m *grove.Model, x []float64, o SplitMapOptions) (template.HTML, er
 		}
 		p := 0.03 * (hi - lo)
 		lo, hi = lo-p, hi+p
+		if err := axisOK("split map", lo, hi); err != nil {
+			return "", err
+		}
 		sc := linear{lo, hi, left, right}
 
 		type bin struct {

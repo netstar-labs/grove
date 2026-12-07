@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"html/template"
 	"io"
 	"math"
 	"math/rand"
@@ -479,4 +480,62 @@ func TestChartsOverHugeDomain(t *testing.T) {
 		t.Fatalf("Sweep: %v", err)
 	}
 	wellFormed(t, string(out))
+}
+
+// TestChartsRefuseOverflowingDomain: a domain whose width is not a float64
+// would put NaN into the coordinates, so each chart refuses it.
+func TestChartsRefuseOverflowingDomain(t *testing.T) {
+	big := 1e308
+	check := func(name string, out template.HTML, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "overflows float64") {
+			t.Errorf("%s: err = %v, want an overflow error", name, err)
+		}
+		if strings.Contains(string(out), "NaN") {
+			t.Errorf("%s: output has NaN", name)
+		}
+	}
+
+	out, err := Waterfall(&grove.Explanation{Raw: big, Bias: -big,
+		Contribs: []grove.Contribution{{Name: "a", Delta: big}, {Name: "b", Delta: big}}}, WaterfallOptions{})
+	check("Waterfall", out, err)
+
+	regs := []grove.Regime{
+		{Lo: math.Inf(-1), Hi: -big, Score: 0, Class: 0},
+		{Lo: -big, Hi: big, Score: 1},
+		{Lo: big, Hi: math.Inf(1), Score: 0},
+	}
+	out, err = Sweep(&grove.SweepResult{Name: "a", Value: 0, Regimes: regs, Current: 1}, SweepOptions{Unit: true})
+	check("Sweep x", out, err)
+	rs := []grove.Regime{{Lo: math.Inf(-1), Hi: 0, Score: -big}, {Lo: 0, Hi: math.Inf(1), Score: big}}
+	out, err = Sweep(&grove.SweepResult{Name: "a", Value: 1, Regimes: rs, Current: 1}, SweepOptions{})
+	check("Sweep y", out, err)
+
+	pdx := &grove.PartialDependence{Name: "a", Rows: 3, Regimes: []grove.PDRegime{
+		{Lo: math.Inf(-1), Hi: -big, Mean: []float64{0.2}},
+		{Lo: -big, Hi: big, Mean: []float64{0.4}},
+		{Lo: big, Hi: math.Inf(1), Mean: []float64{0.6}},
+	}}
+	out, err = Dependence([]*grove.PartialDependence{pdx}, DependenceOptions{Unit: true})
+	check("Dependence x", out, err)
+	pdy := &grove.PartialDependence{Name: "a", Rows: 3, Regimes: []grove.PDRegime{
+		{Lo: math.Inf(-1), Hi: 0, Mean: []float64{-big}},
+		{Lo: 0, Hi: math.Inf(1), Mean: []float64{big}},
+	}}
+	out, err = Dependence([]*grove.PartialDependence{pdy}, DependenceOptions{})
+	check("Dependence y", out, err)
+
+	var X [][]float64
+	var y []float64
+	for i := 0; i < 90; i++ {
+		v := []float64{-big, 0, big}[i%3]
+		X = append(X, []float64{v})
+		y = append(y, float64(i%3/2))
+	}
+	m, err := grove.Fit(X, y, grove.Params{Objective: grove.Binary, Rounds: 3, MaxDepth: 2, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err = SplitMap(m, X[0], SplitMapOptions{})
+	check("SplitMap", out, err)
 }

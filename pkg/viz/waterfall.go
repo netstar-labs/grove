@@ -109,6 +109,9 @@ func Waterfall(e *grove.Explanation, o WaterfallOptions) (template.HTML, error) 
 	}
 	pad := 0.06 * (hi - lo)
 	lo, hi = lo-pad, hi+pad
+	if err := axisOK("waterfall", lo, hi); err != nil {
+		return "", err
+	}
 	sc := linear{lo, hi, left, right}
 	plotTop, plotBot := top0, top0+rowH*float64(len(rows))
 	H := plotBot + 44

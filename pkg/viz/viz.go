@@ -36,6 +36,7 @@
 package viz
 
 import (
+	"fmt"
 	"html"
 	"html/template"
 	"io"
@@ -235,6 +236,15 @@ type linear struct{ d0, d1, r0, r1 float64 }
 
 func (s linear) at(v float64) float64 {
 	return s.r0 + (v-s.d0)/(s.d1-s.d0)*(s.r1-s.r0)
+}
+
+// axisOK refuses an axis whose ends or width are not finite: the width is the
+// divisor in linear.at, and an infinite one turns every coordinate into NaN.
+func axisOK(chart string, lo, hi float64) error {
+	if w := hi - lo; math.IsInf(w, 0) || math.IsNaN(w) {
+		return fmt.Errorf("viz: %s axis range overflows float64", chart)
+	}
+	return nil
 }
 
 // ticks returns round tick values covering part of [lo, hi], about n of them.

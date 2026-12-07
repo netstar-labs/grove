@@ -128,6 +128,9 @@ func Dependence(pds []*grove.PartialDependence, o DependenceOptions) (template.H
 	if o.Unit {
 		y0, y1 = math.Max(0, y0), math.Min(1, y1)
 	}
+	if err := axisOK("dependence", y0, y1); err != nil {
+		return "", err
+	}
 
 	const (
 		W, left, right = 760.0, 64.0, 676.0
@@ -188,6 +191,9 @@ func Dependence(pds []*grove.PartialDependence, o DependenceOptions) (template.H
 		}
 		padx := 0.05 * (d1 - d0)
 		d0, d1 = d0-padx, d1+padx
+		if err := axisOK("dependence", d0, d1); err != nil {
+			return "", err
+		}
 		sx := linear{d0, d1, left, right}
 		sy := linear{y0, y1, 0, 0}
 		top := 8 + pitch*float64(i)
