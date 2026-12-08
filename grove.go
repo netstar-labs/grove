@@ -14,6 +14,7 @@ package grove
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"math/rand"
 )
@@ -88,7 +89,7 @@ func (p *Params) fill() error {
 		return errors.New("grove: multiclass requires NumClass >= 2")
 	}
 	if p.Objective == Multiclass && p.NumClass > maxNumClass {
-		return errors.New("grove: NumClass exceeds the maximum of 10000")
+		return fmt.Errorf("grove: NumClass exceeds the maximum of %d", maxNumClass)
 	}
 	// A NaN or infinite knob gives a meaningless model, and one that cannot
 	// be saved: its parameters are recorded in the model's JSON.

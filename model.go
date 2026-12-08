@@ -446,6 +446,9 @@ func (m *Model) validate() error {
 	if m.NumClass < 1 {
 		return fmt.Errorf("grove: num_class %d < 1", m.NumClass)
 	}
+	if m.NumClass > maxNumClass { // the most Fit takes
+		return fmt.Errorf("grove: num_class %d above the maximum %d", m.NumClass, maxNumClass)
+	}
 	// as Fit makes them: one score for Binary and Regression, two or more for
 	// Multiclass (a one-class multiclass model would be scored as Binary)
 	if (m.Objective == Multiclass) != (m.NumClass >= 2) {

@@ -3,6 +3,7 @@ package grove
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -193,5 +194,21 @@ func TestNonFiniteExplanation(t *testing.T) {
 				t.Errorf("Explain: %v; its output is finite here", err)
 			}
 		})
+	}
+}
+
+// num_class sizes what /why and /sweep reply with, so Load takes no more than
+// Fit does: maxNumClass. A model at the bound loads; one class more does not.
+func TestLoadNumClassBound(t *testing.T) {
+	file := func(k int) string {
+		return fmt.Sprintf(`{"version":1,"objective":"multiclass","num_class":%d,"num_feature":1,"base":[%s0],"learning_rate":0.1,"rounds":[]}`,
+			k, strings.Repeat("0,", k-1))
+	}
+	if _, err := Load(strings.NewReader(file(maxNumClass))); err != nil {
+		t.Errorf("num_class %d: %v", maxNumClass, err)
+	}
+	_, err := Load(strings.NewReader(file(maxNumClass + 1)))
+	if want := fmt.Sprintf("num_class %d above the maximum %d", maxNumClass+1, maxNumClass); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("num_class %d: err %v, want %q", maxNumClass+1, err, want)
 	}
 }
