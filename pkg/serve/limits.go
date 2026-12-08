@@ -40,6 +40,14 @@ var (
 	// 200 trees x depth 5 (latency), is 0.1%.
 	maxTrainWork   = 4_000_000_000 // rows x features x trees x depth
 	maxPredictWork = 800_000_000   // rows x trees x depth
+	// /load refuses a model of more features than this. The reply to /load and
+	// GET /model has one importance entry per feature, so a model file of a
+	// few hundred bytes that declares 2^24 features (the library's bound)
+	// would be a 33 MB reply and 130 MB of heap. At this bound a reply is
+	// about 2 MB for a model that uses a few features, which is all a file
+	// that small can describe. The widest model in the docs has well under
+	// 100 features; a /predict row of this many is about 2 MB, inside maxBody.
+	maxModelFeatures = 1 << 20
 )
 
 // mul multiplies two non-negative ints, stopping at MaxInt rather than wrapping.

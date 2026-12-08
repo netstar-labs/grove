@@ -468,7 +468,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 
 | Code | When |
 |---|---|
-| 400 | the request must change: bad JSON, an unknown field (the reply names it), data after the JSON value, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a request over a size limit (the reply names the limit and the value), `bins` outside 1 to 1000 for `/tune`, a fit that cannot be trained |
+| 400 | the request must change: bad JSON, an unknown field (the reply names it), data after the JSON value, a short row (except `/predict`, which scores a short row as neutral, P = 0.5; send `assess` to see it flagged), a null label, an unknown feature, both `margin` and `cut`, too many rows for `/why`, a request over a size limit (the reply names the limit and the value), `bins` outside 1 to 1000 for `/tune`, a fit that cannot be trained, a `/load` of a model of more than 1048576 features |
 | 403 | a browser request from another site that changes state (`Sec-Fetch-Site: cross-site`, or an `Origin` that is not the server's own host); `curl` sends neither header; on a loopback `-http` bind, a `Host` header that is not a loopback name |
 | 404 | `/load` of a name with no saved model |
 | 405 | the wrong method for the path |

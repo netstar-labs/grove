@@ -238,3 +238,39 @@ func TestSaveRefusesNameDifferingOnlyInCase(t *testing.T) {
 		}
 	}
 }
+
+// A model of more features than maxModelFeatures is not loaded: its info reply
+// has one importance entry per feature, which a file of a few hundred bytes
+// can make as large as it likes. The refusal is a 400 that names the cap, and
+// leaves the current model in place.
+func TestLoadRefusesTooManyFeatures(t *testing.T) {
+	dir := t.TempDir()
+	X, y := trainData(100)
+	s := New(dir)
+	tr, err := s.Train(TrainRequest{Params: grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 2}, Features: X, Labels: y, Save: "wide"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := maxModelFeatures
+	maxModelFeatures = 2 // the model has 3 features
+	defer func() { maxModelFeatures = old }()
+
+	other := New(dir)
+	if _, err := other.Load("wide"); !errors.Is(err, errBadInput) || !strings.Contains(err.Error(), "at most 2") {
+		t.Errorf("Load of a 3-feature model with the cap at 2: %v, want a bad-input error naming the cap", err)
+	}
+	if _, err := other.Info(); !errors.Is(err, errNoModel) {
+		t.Errorf("the refused model became current: %v", err)
+	}
+	w, _ := hreq(t, s.Handler(), "POST", "/load?name=wide", nil)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "at most 2") {
+		t.Errorf("/load: %d %s, want 400 naming the cap", w.Code, w.Body)
+	}
+	if mi, err := s.Info(); err != nil || mi.Hash != tr.Hash {
+		t.Errorf("the current model changed after a refused load: %v %v", mi.Hash, err)
+	}
+	maxModelFeatures = old
+	if _, err := other.Load("wide"); err != nil {
+		t.Errorf("Load at the cap: %v", err)
+	}
+}

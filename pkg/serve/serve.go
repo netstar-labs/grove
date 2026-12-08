@@ -321,6 +321,9 @@ func (s *Server) Load(name string) (ModelInfo, error) {
 	if err != nil {
 		return ModelInfo{}, diskErr(name, err)
 	}
+	if m.NumFeature > maxModelFeatures {
+		return ModelInfo{}, badInput("model %q has %d features; at most %d can be loaded", name, m.NumFeature, maxModelFeatures)
+	}
 	hash := m.Hash  // LoadFile verified it
 	if hash == "" { // saved before models carried a hash
 		if hash, err = m.Sum(); err != nil {
