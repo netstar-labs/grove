@@ -306,16 +306,19 @@ func (m *Model) Sweep(x []float64, f int, margin float64) (*SweepResult, error) 
 	if margin != margin {
 		return nil, errors.New("grove: margin is NaN")
 	}
-	return m.sweepFeature(m.newSweepBase(x, f), f, margin), nil
+	r, _ := m.sweepFeature(m.newSweepBase(x, f), f, margin, nil)
+	return r, nil
 }
 
 // sweepFeature is Sweep for a feature already checked, scored through base.
-func (m *Model) sweepFeature(base *sweepBase, f int, margin float64) *SweepResult {
+// prev is the scorer a previous call returned, or nil; it is reused for f, so
+// a sweep of many features allocates one scorer. The scorer is returned.
+func (m *Model) sweepFeature(base *sweepBase, f int, margin float64, prev *sweepScorer) (*SweepResult, *sweepScorer) {
 	x := base.x
 	ts := base.thresholds(f)
 	usesF := len(ts) > 0
 
-	sc := base.scorer(f)
+	sc := base.rescorer(prev, f)
 	at := func(v float64) Regime {
 		raw := sc.rawAt(v)
 		cls, score := m.decide(raw, margin)
@@ -348,7 +351,7 @@ func (m *Model) sweepFeature(base *sweepBase, f int, margin float64) *SweepResul
 		res.Regimes = append(res.Regimes, r)
 	}
 	res.Current = slices.IndexFunc(res.Regimes, func(r Regime) bool { return r.Contains(x[f]) })
-	return res
+	return res, sc
 }
 
 // sweepBase is what a sweep of one input shares across features: each tree's
@@ -415,6 +418,22 @@ func (b *sweepBase) scorer(f int) *sweepScorer {
 	for c := range b.leaf {
 		s.leaf[c] = slices.Clone(b.leaf[c])
 	}
+	return s
+}
+
+// rescorer is a scorer for feature f, reusing s (nil: a new one). Reuse puts
+// back what s's last feature's probes changed: its input value and the leaf
+// values of the trees that split on it. Without that, the next feature would
+// score with the previous feature's last probe.
+func (b *sweepBase) rescorer(s *sweepScorer, f int) *sweepScorer {
+	if s == nil {
+		return b.scorer(f)
+	}
+	s.xs[s.f] = b.x[s.f]
+	for _, u := range b.uses[s.f] {
+		s.leaf[u.class][u.round] = b.leaf[u.class][u.round]
+	}
+	s.f = f
 	return s
 }
 
@@ -541,8 +560,10 @@ func (m *Model) Flips(x []float64, margin float64) ([]Flip, error) {
 		base = m.newSweepBase(x, -1) // one pass over the trees serves every feature's sweep
 	}
 	var out []Flip
+	var sc *sweepScorer
 	for f := 0; f < m.NumFeature; f++ {
-		s := m.sweepFeature(base, f, margin)
+		var s *SweepResult
+		s, sc = m.sweepFeature(base, f, margin, sc)
 		cur := s.Regimes[s.Current]
 		fl := Flip{Feature: f, Name: s.Name, Value: x[f], Missing: -1, Distance: math.Inf(1)}
 		var ordered []Regime // the non-missing regimes, ascending

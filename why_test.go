@@ -991,6 +991,41 @@ func TestFlipsSharesSweepBase(t *testing.T) {
 	}
 }
 
+// Flips reuses one scorer across features. Each feature's sweep through the
+// reused scorer is bit for bit the sweep Sweep gives from a fresh one, in any
+// feature order: a probe of one feature must not leave its leaf values or its
+// input value behind for the next.
+func TestFlipsReusedScorerMatchesFresh(t *testing.T) {
+	rng := rand.New(rand.NewSource(11))
+	checked := 0
+	for _, nm := range whyModels(t) {
+		m := nm.m
+		for k := 0; k < 10; k++ {
+			x := slices.Clone(nm.X[rng.Intn(len(nm.X))])
+			if k%3 == 2 {
+				x[rng.Intn(len(x))] = math.NaN()
+			}
+			base := m.newSweepBase(x, -1)
+			var sc *sweepScorer
+			for _, f := range rng.Perm(m.NumFeature) {
+				var got *SweepResult
+				got, sc = m.sweepFeature(base, f, 0.3, sc)
+				want, err := m.Sweep(x, f, 0.3)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if g, w := sweepBits(got), sweepBits(want); g != w {
+					t.Fatalf("%s f%d x %v: reused scorer\n%swant\n%s", nm.name, f, x, g, w)
+				}
+				checked++
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("nothing checked")
+	}
+}
+
 // A middle interval wider than MaxFloat64 gets a finite margin inside it: the
 // plain midpoint lo + (hi-lo)/2 overflows to +Inf there.
 func TestTuneCutMiddleMarginWiderThanMaxFloat(t *testing.T) {
