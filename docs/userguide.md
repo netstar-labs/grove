@@ -411,6 +411,8 @@ save models. Keep it on loopback (the default) or a unix socket, or put it
 behind an authenticating proxy. `-http :8080` listens on every interface.
 On a shared host, use `127.0.0.1` in client URLs, not `localhost`, or use `-unix`
 with the socket in a directory only you can open (0700).
+The server does not limit how much it writes to `-dir`; put `-dir` on a
+filesystem where that is acceptable.
 A browser request from another site that is not GET, HEAD or OPTIONS gets a 403,
 so a web page cannot drive the server; `curl` and other tools that send no
 `Origin` or `Sec-Fetch-Site` header are not affected. On a loopback `-http`
