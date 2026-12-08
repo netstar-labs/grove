@@ -28,7 +28,7 @@
     `/why` and `/sweep` work outside their limits (A3-8, A3-3), unbounded concurrent bodies (A3-7), and a refused
     body that kept its connection (A3-4).
   - **The published advisory GHSA-96pg-j2gq-3j35 says 2eb1fea closes a refused body's connection; it did not**
-    (A3-4). A correction is drafted for the owner; publish it with the fix release.
+    (A3-4). Corrected: GHSA-96pg-j2gq-3j35 now points to GHSA-wmjq-j2xv-rrf3, published with v0.7.0.
   - **Crafted model files** could crash the process (A3-6), amplify replies (A3-3, A3-13, A3-18), hang `/load`
     (A3-14) or leave an unencodable model current (A3-17); the CLI printed control characters and wrote formula
     cells (A3-21).

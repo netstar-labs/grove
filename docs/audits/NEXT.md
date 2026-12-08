@@ -1,14 +1,13 @@
 # Next wave
 
-**Status:** blocked: the owner merges the wave, cuts the fix release, and publishes the advisory correction
-(GHSA-96pg-j2gq-3j35 edit plus a new advisory for what 0.6.0 left open) with it. The A3 fixes describe the
-issues in their commits and record, so push the branch, the release and the advisories together. D8 and A3-16
-are open.
-
-Wave `audit/2026-12-07-w1` ran A1 (diff-scoped, viz), A6 and A3, in that order, and applied the A3 fixes the
-owner approved. Its records:
+**Status:** ready. Wave `audit/2026-12-07-w1` (A1 on viz, A6, A3 and the A3 fixes) is merged into `main`
+and released as v0.7.0. Security advisory
+[GHSA-wmjq-j2xv-rrf3](https://github.com/netstar-labs/grove/security/advisories/GHSA-wmjq-j2xv-rrf3) is
+published with 0.7.0 as the patched version, and
+[GHSA-96pg-j2gq-3j35](https://github.com/netstar-labs/grove/security/advisories/GHSA-96pg-j2gq-3j35) carries an
+update pointing to it. D8 and A3-16 are open. Records:
 [2026-12-07-A1](2026-12-07-A1/audit-findings.md), [2026-12-07-A6](2026-12-07-A6/format-compatibility.md),
-[2026-12-07-A3](2026-12-07-A3/threat-model.md). The branch is not merged or pushed.
+[2026-12-07-A3](2026-12-07-A3/threat-model.md).
 
 **Repo:** github.com/netstar-labs/grove. It is public, stdlib-only, and uses `GOWORK=off`. CI is ubuntu amd64.
 Gate: the conventions §7 list plus `./build/test`.
