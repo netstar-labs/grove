@@ -5,7 +5,7 @@
 | Tree | 396433e, read as a clean export (scope: full; the server, MCP, CLI and viz code). The wave branch moved after the export only in `pkg/serve`'s reply shape: 55bc562 (D10) and 0aabf56 (A3F-9). |
 | Tier · budget | L · the "any other pass" row: 4 lenses / 25 skeptics / 4.5 h allowed · 4 lenses (7 launches: 3 relaunched after an agent auth timeout) / 11 skeptics (9 single, 2 batches) / about 2 h 25 min used, including the D10 and D11 fixes made in the same window |
 | Model | Opus 5.5 for orchestration · Sonnet for lenses and skeptics |
-| Result | 22 candidates plus 1 found in this pass's own fix: 15 confirmed (1 HIGH, 6 MEDIUM, 8 LOW), 4 deliberate, 1 plausible (INFO), 1 refuted, 1 comment fix; A3F-9 fixed (0aabf56). Every confirmed finding is open and ask-first (A3 §3); none is fixed in this pass. Detail of the open findings is held for a private advisory (conventions §10). Full gate green on 0aabf56 (gofmt, vet, staticcheck 2026.2.2, deadcode, build, race, tidy, govulncheck v1.9.0: no vulnerabilities, 8 fuzz targets × 30 s, `./build/test`); byte oracle identical to the pre-fix tree. |
+| Result | 22 candidates plus 1 found in this pass's own fix: 15 confirmed (1 HIGH, 6 MEDIUM, 8 LOW), 4 deliberate, 1 plausible (INFO), 1 refuted, 1 comment fix; A3F-9 fixed (0aabf56). The owner approved every fix (2026-12-08): 26 commits on `audit/2026-12-07-w1` fix all 15 confirmed findings, write the 4 deliberate ones' doc sentences and the comment fix; each behaviour fix ships a test that fails on the pre-fix tree, and the HIGH fix had a skeptic on its diff (holds). A3-16 and the residuals below are open. Full gate green on 5fdb3ab (gofmt, vet, staticcheck 2026.2.2, deadcode, build, race, tidy, govulncheck v1.9.0: no vulnerabilities, 8 fuzz targets × 30 s, `./build/test`); byte oracle identical to the pre-fix tree. |
 
 **Top line.**
 - **What held.**
@@ -20,14 +20,27 @@
     nesting and 500k notifications are handled. A 5700-call argument fuzz produced no panic.
   - **The per-request work limits hold at their boundaries** on the routes they cover. This includes the
     wave-2 skeptic's gap fixes e91d971, 32f30df and ec5dc31, and D4, D5 and D11.
-- **What broke.**
-  - **One HIGH and six MEDIUM availability findings** reachable through B1 or B3. Two of them reopen fixes the
-    2026-12-06 run recorded as done. Details: see advisory.
-  - **The published advisory GHSA-96pg-j2gq-3j35 needs the owner's review:** one of the fixes it lists does not
-    hold in every case (A3-4). Details: see advisory.
-- **What is open.** All 15 confirmed findings, the doc sentences for the 4 deliberate ones, and the logging
-  question (A3-16). Each has a proposed fix waiting for the owner's approval. A fuzz or resource-bound harness
-  for the server goes to L1 once the fixes land.
+- **What broke, now fixed on the branch.**
+  - **`/train` did not bound tree nodes (A3-1, HIGH).** A small request within every limit could grow tens of
+    millions of nodes (about 35 GB, extrapolated). The fit now stops at 2,000,000 nodes: the original shape is
+    refused after 2.7 s at 367 MB.
+  - **Six MEDIUM availability findings** reachable through B1 or B3: counterfactual cost and memory (A3-2, A3-5),
+    `/why` and `/sweep` work outside their limits (A3-8, A3-3), unbounded concurrent bodies (A3-7), and a refused
+    body that kept its connection (A3-4).
+  - **The published advisory GHSA-96pg-j2gq-3j35 says 2eb1fea closes a refused body's connection; it did not**
+    (A3-4). A correction is drafted for the owner; publish it with the fix release.
+  - **Crafted model files** could crash the process (A3-6), amplify replies (A3-3, A3-13, A3-18), hang `/load`
+    (A3-14) or leave an unencodable model current (A3-17); the CLI printed control characters and wrote formula
+    cells (A3-21).
+- **What is open.**
+  - A3-16: no log line for a model swap or save (owner's choice).
+  - A fit still runs to the end, or to the node cap, after its client disconnects (`Fit` takes no context).
+  - Several `/train` requests at once can each use about 1 GB: the in-flight budget counts body bytes, and a
+    `/train` body is small.
+  - The depth guard stops a stack overflow, not CPU: a library or CLI caller asking for SHAP on a crafted tree just
+    under 100,000 levels deep still waits a long time. The server's `/why` limit bounds that path.
+  - A real browser run for A1-26; L1 `type:test` issues for a resource-bound harness and an HTTP fuzz that reads
+    each connection to EOF.
 
 ## The model
 
@@ -73,42 +86,57 @@ SHA-256 content hashing.
 ## Findings
 
 Severity is ranked for the position that reaches the finding. Every DoS verdict rests on a measured number
-from a crafted input. The numbers, PoCs and proposed fixes are held for the private advisory, not this file.
+from a crafted input. Each fix's regression test is named in its commit.
 
 | ID | Title | Severity | Verdict | Disposition | Anchor |
 |---|---|---|---|---|---|
-| A3-1 | see advisory (B1, B3; position 1, 4) | HIGH | CONFIRMED | open, ask-first | advisory |
-| A3-2 | see advisory (B4 then B1, B3; position 3, 1) | MEDIUM | CONFIRMED | open, ask-first | advisory |
-| A3-3 | see advisory (B4 then B1, B3; position 3) | MEDIUM | CONFIRMED (one route; the other refuted) | open, ask-first | advisory |
-| A3-4 | see advisory (B1; position 1); bears on GHSA-96pg-j2gq-3j35 | MEDIUM | CONFIRMED | open, ask-first | advisory |
-| A3-5 | see advisory (B1, B3; position 1, 4) | MEDIUM | CONFIRMED | open, ask-first | advisory |
-| A3-7 | see advisory (B1; position 1) | MEDIUM | CONFIRMED | open, ask-first | advisory |
-| A3-8 | see advisory (B4 then B1, B3; position 3; LOW for position 1) | MEDIUM | CONFIRMED | open, ask-first | advisory |
-| A3-6 | see advisory (B4; position 3) | LOW-MEDIUM | CONFIRMED | open, ask-first | advisory |
-| A3-9 | see advisory (B1; position 2) | LOW | CONFIRMED | open, ask-first (doc fix) | advisory |
-| A3-13 | see advisory (B4; position 3) | LOW | CONFIRMED | open, ask-first | advisory |
-| A3-14 | see advisory (B4, B6; position 2) | LOW | CONFIRMED | open, ask-first | advisory |
-| A3-17 | see advisory (B4; position 3) | LOW | CONFIRMED | open, ask-first | advisory |
-| A3-18 | see advisory (B3, B4; position 3, 4) | LOW | CONFIRMED | open, ask-first | advisory |
-| A3-21 | see advisory (B4, B5, B7; position 3) | LOW | CONFIRMED | open, ask-first | advisory |
-| A3-22 | see advisory (B5; position 3) | LOW | CONFIRMED | open, ask-first | advisory |
-| A3-19 | see advisory (a code comment understates a bound) | LOW | CONFIRMED | open, comment fix | advisory |
-| A3-12 | DNS rebinding reaches a wildcard bind (`-http :8080`); the user guide's "a web page cannot drive the server" reads as unconditional | LOW-MEDIUM | DELIBERATE | doc sentence | `pkg/serve/hostguard.go`, `docs/userguide.md` |
-| A3-10 | see advisory (B1, B3, B6) | LOW | DELIBERATE | doc sentence | advisory |
-| A3-11 | see advisory (B3, B6) | LOW | DELIBERATE | doc sentence | advisory |
-| A3-15 | see advisory (B2, B6) | LOW | DELIBERATE | doc sentence | advisory |
-| A3-16 | No log line for a model swap or save (Repudiation) | INFO | PLAUSIBLE | owner's choice: one stderr line per swap or save | `pkg/serve`, `pkg/mcp` |
-| A3F-9 | The D11 error re-hashed the whole model on every failing row | LOW | CONFIRMED | fixed in 0aabf56 | `pkg/serve/serve.go` `checkFinite` |
+| A3-1 | `/train` limits do not bound tree nodes, so memory and fit time were unbounded | HIGH | CONFIRMED | fixed 22f5ff2 (`Options.MaxNodes`; `/train` 2,000,000 nodes); skeptic on the diff: holds | `boost.go`, `tree.go`, `pkg/serve/limits.go` |
+| A3-2 | Counterfactual pair preparation recomputed every tree's score per pair (cubic in features), outside the budget | MEDIUM | CONFIRMED | fixed f022b16 (scores memoised; pair visits capped apart from `Evaluated`, D1 kept) | `counterfactual.go` |
+| A3-3 | `/why` and `/sweep` did not count the class count; `Load` took any `num_class` (crafted file) | MEDIUM | CONFIRMED (crafted file); REFUTED via `/train` | fixed 766511e, 2dd63b9 | `pkg/serve/why.go`, `model.go` |
+| A3-4 | A refused or timed-out body kept its connection; a body sent to a route that reads none got no reply | MEDIUM | CONFIRMED | fixed b429207 | `pkg/serve/serve.go` `decode`, `app/grove/httpserver.go` |
+| A3-5 | Counterfactual grid memory grows with classes; the budget counts cells | MEDIUM | CONFIRMED | fixed 36d2f10 (grid cap; incomplete, not charged) | `counterfactual.go` |
+| A3-7 | No limit on concurrent body-bearing requests (about 41 bytes of memory per body byte) | MEDIUM | CONFIRMED | fixed b3dc5bd, 5fdb3ab (128 MiB in-flight budget for bodies over 256 KiB; 503 + `Retry-After`) | `pkg/serve/serve.go` `post` |
+| A3-8 | `/why`'s flips cost and `/sweep` were outside the work limit (crafted model; LOW via `/train`) | MEDIUM | CONFIRMED | fixed baf1e63 (perf), b2b0791 | `why.go`, `pkg/serve/limits.go` |
+| A3-6 | A crafted deep tree overflowed the stack in SHAP, partial dependence and counterfactuals | LOW-MEDIUM | CONFIRMED | fixed 946786c (refused past 100,000 levels; `Load` unchanged, D9) | `trees.go` `checkDepth` |
+| A3-9 | Docs used `localhost`, which another local user can take on `[::1]` | LOW | CONFIRMED | fixed 4e74f48 (docs) | `docs/howto.md`, examples |
+| A3-13 | A tiny crafted model declaring 2^24 features made 33 MB `/model` replies and `grove info` output | LOW | CONFIRMED | fixed b4ad43d, b71bc25, b5663a6 (`/load` and `/train` at most 2^20 features) | `pkg/serve`, `app/grove` |
+| A3-14 | A FIFO in `-dir` hung `/load` and the MCP session | LOW | CONFIRMED | fixed c44e70d (regular files only) | `pkg/serve/serve.go` `Load` |
+| A3-17 | Gains that sum past the float range: `/load` swapped in a model whose replies cannot encode; `/calibrate` NaN was a 400 | LOW | CONFIRMED | fixed 5fea2cd (`Load` and `Fit` refuse; `/calibrate` is the D11 500) | `model.go`, `pkg/serve/conformal.go` |
+| A3-18 | Feature and class names had no length cap (reply amplification) | LOW | CONFIRMED | fixed c27a11b (1024 bytes in `Load`, `Save`, `/train`) | `model.go`, `pkg/serve/serve.go` |
+| A3-21 | The CLI printed control characters from names and wrote formula cells to CSV | LOW | CONFIRMED | fixed 786b790 | `app/grove` |
+| A3-22 | The CLI's CSV reader used about 48 bytes per input byte on wide records | LOW | CONFIRMED | fixed e6a8225 (65536 fields a record) | `app/grove/helpers.go` |
+| A3-19 | The `maxBody` comment said about 1 GB; measured about 1.3 GiB | LOW | CONFIRMED | fixed 03e6f5f (comment) | `pkg/serve/serve.go` |
+| A3-12 | DNS rebinding reaches a wildcard bind; the user guide read as unconditional | LOW-MEDIUM | DELIBERATE | doc sentence 2f92bee | `docs/userguide.md` |
+| A3-10 | The server does not limit what it writes to `-dir` | LOW | DELIBERATE | doc sentence 33cf92e | `docs/userguide.md` |
+| A3-11 | Save replaces an existing file of that name | LOW | DELIBERATE | doc sentence 9645f5d (and the `grove_save` description) | `docs/userguide.md`, `pkg/mcp/mcp.go` |
+| A3-15 | Saved files and the unix socket take their mode from the umask | LOW | DELIBERATE | doc sentence d534f64 | `docs/userguide.md` |
+| A3-16 | No log line for a model swap or save (Repudiation) | INFO | PLAUSIBLE | open: owner's choice | `pkg/serve`, `pkg/mcp` |
+| A3F-9 | The D11 error re-hashed the whole model on every failing row | LOW | CONFIRMED | fixed 0aabf56 | `pkg/serve/serve.go` `checkFinite` |
 
-There is no prose section: the one HIGH (A3-1) is open, so its attack scenario and PoC path go in the
-advisory. Its fix ships with the PoC turned into a regression test once the owner approves it.
+Files that loaded before and are now refused, all crafted (no `Fit` output is among them): `num_class` above
+10000, split gains that sum past the float range, a name over 1024 bytes; `/load` (not `Load`) also refuses
+more than 2^20 features. `Fit` now refuses labels so large that importance overflows (about 1e154), where it
+used to return a model nothing could encode. D11's "no file that loads today is refused" held for D11's own
+change; these are A3's.
+
+## A3-1: `/train` grew unbounded trees
+
+- **Position:** any client of the listener (another local user on loopback, anyone on a `-http :8080` bind) or
+  an MCP agent through `grove_train`. Browser pages are refused by the cross-site checks.
+- **Steps:** one `/train` within every 0.6.0 limit: one feature, a thousand rows, depth 12, half-row
+  subsampling, a tiny `MinChildWeight` and many rounds. Each tree grows hundreds of nodes; the limits counted
+  rows × features × trees × depth, never nodes.
+- **Impact:** about 480 bytes a node at peak: 1.24 GB at 10,000 trees, 2.33 GB at 20,000 (measured), about
+  35 GB at the 300,000 trees the limits allowed (extrapolated); the fit kept running after the client left.
+- **PoC path:** `TestTrainNodeLimit` (`pkg/serve/trainnodes_test.go`) and `TestFitWithMaxNodes`
+  (`grove_test.go`), with the cap lowered; the full-size shape is refused after 2.7 s at 367 MB.
 
 ## Refuted
 
 - **A3-20, no Content-Type check on JSON routes.** CrossOriginProtection refuses every cross-site variant
   whatever the Content-Type. A rebinding page is same-origin, so a Content-Type check would not stop it either.
-- **A3-3, one of its two routes.** The route through a model the server trains does not reach the cost; the
-  crafted-file route stands (see advisory).
+- **A3-3 through `/train`.** A model the server trains (at most 10000 classes, within the row limits) keeps
+  `/sweep` and `/why` replies within the existing limits' order; only a crafted file reached the cost.
 
 ## Re-verify of the 2026-12-06 connector findings
 
