@@ -320,6 +320,12 @@ score are, or partly are, the training rows; `coverage` also warns when its
 rows are the calibration rows. `eval`, `tune`, `calibrate` and `coverage`
 refuse a label that is not one of the model's classes, and name the line.
 `eval` also refuses a model whose class names repeat, and names the repeated one.
+`predict` writes a text cell (the source and the class) that a spreadsheet would
+read as a formula, one starting with `=`, `+`, `@` or `-` (unless the cell is a
+number such as `-5`), with a leading `'`. Every command prints a feature or class
+name, or a CSV cell, with each control character (escape, tab, newline, DEL and
+the C1 range) and invalid UTF-8 replaced by U+FFFD, so a model or a CSV cannot
+steer the terminal.
 `predict -assess` adds a `status` column, and
 `predict -set` a `set` column (`{legit}`, `{legit|phish}`, `{}` for empty) on a
 calibrated model. `why` and `info` show the set and the calibration. The CLI

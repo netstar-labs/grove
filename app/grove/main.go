@@ -86,9 +86,15 @@ func main() {
 		usage()
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "grove:", strings.TrimPrefix(err.Error(), "grove: "))
+		fmt.Fprintln(os.Stderr, errLine(err))
 		os.Exit(1)
 	}
+}
+
+// errLine is what main prints for a failed command, safe to print: an error
+// can carry a name from a model or a CSV.
+func errLine(err error) string {
+	return "grove: " + termSafe(strings.TrimPrefix(err.Error(), "grove: "))
 }
 
 func usage() {
@@ -347,7 +353,7 @@ func train(args []string) error {
 		return err
 	}
 	fmt.Printf("trained %s model: %d rows, %d features, %d classes %v, %d trees -> %s\n",
-		p.Objective, len(X), len(featNames), len(classes), classes, m.TreeCount(), *out)
+		p.Objective, len(X), len(featNames), len(classes), termSafeAll(classes), m.TreeCount(), *out)
 	pv := m.Provenance
 	if pv.ValGroups > 0 {
 		fmt.Printf("early-stopping hold-out: %d of %d groups (%d rows)\n", pv.ValGroups, len(groups), pv.Rows-pv.TrainRows-pv.ZeroWeightRows)
@@ -469,14 +475,14 @@ func predict(args []string) error {
 		}
 		src := ""
 		if srcCol >= 0 {
-			src = r[srcCol]
+			src = sheetSafe(termSafe(r[srcCol]))
 		}
 		var rec []string
 		if m.Objective == grove.Regression { // the value; no probability
 			rec = []string{src, strconv.FormatFloat(m.PredictValue(x), 'g', -1, 64), ""}
 		} else {
 			cls, p := m.PredictClassProba(x) // one ensemble pass for class + probability
-			rec = []string{src, className(m, cls), strconv.FormatFloat(p, 'f', 4, 64)}
+			rec = []string{src, sheetSafe(className(m, cls)), strconv.FormatFloat(p, 'f', 4, 64)}
 		}
 		if *assess {
 			a, err := m.Assess(x)
@@ -485,7 +491,7 @@ func predict(args []string) error {
 			}
 			st := a.Status.String()
 			for _, is := range a.Issues {
-				st += "; " + is.Name + ": " + is.Reason
+				st += "; " + termSafe(is.Name) + ": " + termSafe(is.Reason)
 			}
 			rec = append(rec, st)
 		}
@@ -572,7 +578,7 @@ func eval(args []string) error {
 			return fmt.Errorf("line %d: %w", lines[i], err)
 		}
 		predIdx := m.PredictClass(x)
-		predName := className(m, predIdx)
+		predName := rawClassName(m, predIdx)
 		actual := r[tCol]
 		aIdx := slices.Index(classes, actual)
 		if predName == actual {
@@ -633,7 +639,7 @@ func eval(args []string) error {
 	}
 	fmt.Println("actual→predicted:")
 	for _, k := range slices.Sorted(maps.Keys(confusion)) {
-		fmt.Printf("  %-28s %d\n", k, confusion[k])
+		fmt.Printf("  %-28s %d\n", termSafe(k), confusion[k])
 	}
 	return nil
 }
@@ -647,9 +653,10 @@ func ratio(a, b int) float64 {
 	return float64(a) / float64(b)
 }
 
+// truncStr cuts s to w bytes and makes it safe to print.
 func truncStr(s string, w int) string {
 	if len(s) > w {
-		return s[:w]
+		s = s[:w]
 	}
-	return s
+	return termSafe(s)
 }

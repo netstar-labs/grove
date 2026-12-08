@@ -138,7 +138,7 @@ func printCounterfactuals(m *grove.Model, header, r []string, ri int, x []float6
 				if ch.To == math.Nextafter(ch.Lo, math.Inf(1)) { // the trees send Lo itself the other way
 					to = "just above " + fmtNum(ch.Lo)
 				}
-				parts = append(parts, fmt.Sprintf("%s %s -> %s (any of %s)", ch.Name, fmtNum(ch.From), to, span(ch.Lo, ch.Hi)))
+				parts = append(parts, fmt.Sprintf("%s %s -> %s (any of %s)", termSafe(ch.Name), fmtNum(ch.From), to, span(ch.Lo, ch.Hi)))
 			}
 			st := ""
 			if cf.Status != grove.Determined {

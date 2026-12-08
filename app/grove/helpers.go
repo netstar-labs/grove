@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/netstar-labs/grove"
 )
@@ -157,7 +159,51 @@ func loadModelAndRows(modelPath, in string) (m *grove.Model, header []string, ro
 	return
 }
 
-func className(m *grove.Model, cls int) string {
+// termSafe returns s with every control character (C0, DEL and C1, tab and
+// newline included) and every invalid UTF-8 byte replaced by U+FFFD, so a name
+// or cell from a model file or a CSV cannot write escape sequences (set the
+// terminal title, move the cursor) when it is printed. Other Unicode stays.
+func termSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return utf8.RuneError
+		}
+		return r
+	}, s)
+}
+
+// termSafeAll is termSafe on each of names, for printing a list.
+func termSafeAll(names []string) []string {
+	out := make([]string, len(names))
+	for i, s := range names {
+		out[i] = termSafe(s)
+	}
+	return out
+}
+
+// sheetSafe returns the text cell s with a leading ' when a spreadsheet would
+// read it as a formula: one starting with =, +, @, tab or CR, or with - unless
+// the whole cell is a number. Only text cells go through it, never numbers.
+func sheetSafe(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '@', '\t', '\r':
+		return "'" + s
+	case '-':
+		if _, err := strconv.ParseFloat(s, 64); err != nil {
+			return "'" + s
+		}
+	}
+	return s
+}
+
+// className names class cls for output, safe to print. Use rawClassName to
+// compare it with a label.
+func className(m *grove.Model, cls int) string { return termSafe(rawClassName(m, cls)) }
+
+func rawClassName(m *grove.Model, cls int) string {
 	if cls >= 0 && cls < len(m.Classes) {
 		return m.Classes[cls]
 	}

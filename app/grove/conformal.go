@@ -74,7 +74,7 @@ func printCalibration(m *grove.Model) {
 		return
 	}
 	fmt.Printf("conformal: alpha %g (%s at least %s of the time), mode %s, %d calibration rows, data hash %s\n",
-		c.Alpha, holdsWhat(m), pct(1-c.Alpha), c.Mode, c.Rows, c.DataHash)
+		c.Alpha, holdsWhat(m), pct(1-c.Alpha), c.Mode, c.Rows, termSafe(c.DataHash))
 	if m.Objective == grove.Regression {
 		t := c.Thresholds[0]
 		if t.All {

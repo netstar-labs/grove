@@ -39,7 +39,7 @@ func info(args []string) error {
 	}
 	fmt.Printf("objective: %s, %d features, %d trees", m.Objective, m.NumFeature, m.TreeCount())
 	if len(m.Classes) > 0 {
-		fmt.Printf(", classes %v", m.Classes)
+		fmt.Printf(", classes %v", termSafeAll(m.Classes))
 	}
 	fmt.Println()
 	if pv := m.Provenance; pv != nil {
@@ -51,7 +51,7 @@ func info(args []string) error {
 		if pv.ZeroWeightRows > 0 {
 			grew += fmt.Sprintf("; %d weighed 0", pv.ZeroWeightRows)
 		}
-		fmt.Printf("trained:   %d rows (%s), data hash %s\n", pv.Rows, grew, pv.DataHash)
+		fmt.Printf("trained:   %d rows (%s), data hash %s\n", pv.Rows, grew, termSafe(pv.DataHash))
 		es := "off"
 		if p.EarlyStop > 0 {
 			es = fmt.Sprintf("%d rounds on a %g hold-out", p.EarlyStop, p.ValFraction)
@@ -147,17 +147,17 @@ func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel st
 
 	switch a, err := m.Assess(x); {
 	case err != nil:
-		fmt.Printf("status: not assessed (%v)\n", err)
+		fmt.Printf("status: not assessed (%s)\n", termSafe(err.Error()))
 	case a.Status == grove.Determined:
 		fmt.Println("status: determined (every feature this row's paths read is inside the training data)")
 	default:
 		fmt.Printf("status: %s; the model has no evidence for this row:\n", a.Status)
 		for _, is := range a.Issues {
 			if is.Feature < 0 {
-				fmt.Printf("  %s\n", is.Reason)
+				fmt.Printf("  %s\n", termSafe(is.Reason))
 				continue
 			}
-			fmt.Printf("  %s = %s: %s\n", is.Name, fmtNum(is.Value), is.Reason)
+			fmt.Printf("  %s = %s: %s\n", termSafe(is.Name), fmtNum(is.Value), termSafe(is.Reason))
 		}
 	}
 
@@ -167,7 +167,7 @@ func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel st
 	}
 	e, err := explain(x, ec)
 	if err != nil {
-		fmt.Printf("why: not available (%v)\n", err)
+		fmt.Printf("why: not available (%s)\n", termSafe(err.Error()))
 	} else {
 		fmt.Printf("why (%s%s: bias %s, total %s):\n", how, scale, fmtSigned(e.Bias), fmtSigned(e.Raw))
 		for i, c := range e.Contribs {
@@ -175,7 +175,7 @@ func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel st
 				fmt.Printf("  ... %d more\n", len(e.Contribs)-top)
 				break
 			}
-			fmt.Printf("  %9s  %s = %s\n", fmtSigned(c.Delta), c.Name, fmtNum(c.Value))
+			fmt.Printf("  %9s  %s = %s\n", fmtSigned(c.Delta), termSafe(c.Name), fmtNum(c.Value))
 		}
 	}
 
@@ -226,7 +226,7 @@ func whyRow(m *grove.Model, header, r []string, ri int, x []float64, cutLabel st
 func rowLabel(header, r []string, ri int) string {
 	label := fmt.Sprintf("row %d", ri+1)
 	if sc := slices.Index(header, "source"); sc >= 0 && r[sc] != "" {
-		label += " (" + r[sc] + ")"
+		label += " (" + termSafe(r[sc]) + ")"
 	}
 	return label
 }
@@ -332,7 +332,7 @@ func sweep(args []string) error {
 	case m.NumClass == 1:
 		scoreName = "P(" + className(m, 1) + ")"
 	}
-	fmt.Printf("%s for row %d (value %s), other features fixed", s.Name, sel[0]+1, fmtNum(s.Value))
+	fmt.Printf("%s for row %d (value %s), other features fixed", termSafe(s.Name), sel[0]+1, fmtNum(s.Value))
 	if m.NumClass == 1 && m.Objective != grove.Regression {
 		fmt.Printf(", cut %s", cutLabel)
 	}
@@ -458,7 +458,7 @@ func printOverlap(m *grove.Model, X [][]float64, y []float64) {
 	o, err := m.Overlap(X, y)
 	switch {
 	case err != nil:
-		fmt.Printf("in-sample check: not available (%v)\n", err)
+		fmt.Printf("in-sample check: not available (%s)\n", termSafe(err.Error()))
 	case o.SameData:
 		fmt.Println("WARNING: these are exactly the training rows; every number below is in-sample and optimistic")
 	case o.Found > 0:
@@ -568,9 +568,10 @@ func featuresMissing(header, row []string, cols []int) ([]float64, error) {
 	return x, nil
 }
 
+// featName names feature f for output, safe to print.
 func featName(m *grove.Model, f int) string {
 	if f < len(m.FeatureNames) {
-		return m.FeatureNames[f]
+		return termSafe(m.FeatureNames[f])
 	}
 	return fmt.Sprintf("f%d", f)
 }
