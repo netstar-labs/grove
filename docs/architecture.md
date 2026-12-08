@@ -410,9 +410,13 @@ when the server's state is the problem: no model, `/predict` asking to assess a
 model without ranges, a set asked of an uncalibrated model;
 `/why` on an older model answers what it can and lists the rest in `notes`.
 `/why` costs a Sweep per feature per row, so a request is limited to
-10000 / features rows and rows × nodes × depth to 10000000; `/predict` with
-`assess` is the bulk path. `/train` and `/predict` have size limits too (300000
-trees, 2000000 and 600000 rows × classes), and limits on their cost:
+10000 / features rows, rows × nodes × depth to 10000000, rows × (distinct
+thresholds + features) × trees to 500000000 for its flips, and rows × classes
+to 600000; `/sweep` is limited to 500000000 (the feature's distinct thresholds
++ 1) × trees and 600000 regimes × classes. `/predict` with `assess` is the bulk
+path. `/train` and `/predict` have size limits too (300000 trees, 2000000 and
+600000 rows × classes, and 2000000 tree nodes for `/train`), and limits on
+their cost:
 4000000000 rows × features × trees × depth for `/train`, 800000000
 rows × trees × depth for `/predict` and for `/tune`, `/calibrate` and
 `/coverage`, which score every row. The HTTP server
