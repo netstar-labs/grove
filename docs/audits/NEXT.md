@@ -5,7 +5,7 @@ and released as v0.7.0. Security advisory
 [GHSA-wmjq-j2xv-rrf3](https://github.com/netstar-labs/grove/security/advisories/GHSA-wmjq-j2xv-rrf3) is
 published with 0.7.0 as the patched version, and
 [GHSA-96pg-j2gq-3j35](https://github.com/netstar-labs/grove/security/advisories/GHSA-96pg-j2gq-3j35) carries an
-update pointing to it. D8 and A3-16 are open. Records:
+update pointing to it. D8 is open; A3-16 is decided (a log line, 541713b). Records:
 [2026-12-07-A1](2026-12-07-A1/audit-findings.md), [2026-12-07-A6](2026-12-07-A6/format-compatibility.md),
 [2026-12-07-A3](2026-12-07-A3/threat-model.md).
 
@@ -16,8 +16,8 @@ Gate: the conventions §7 list plus `./build/test`.
 
 Start a fresh session. Branch from `main` after the wave merges. Then:
 
-1. **Decide A3-16**, logging of model swaps and saves, and **D8**
-   ([2026-12-07-A1/decisions.md](2026-12-07-A1/decisions.md)): CLI refusal to write over its own input.
+1. **Decide D8** ([2026-12-07-A1/decisions.md](2026-12-07-A1/decisions.md)): CLI refusal to write over its
+   own input.
 2. **File L1 `type:test` issues** for a resource-bound harness over the server routes and an HTTP-level fuzz
    that reads each connection to EOF.
 3. **Run a real browser against a loopback server for A1-26.** A3 sent the browser's headers from a scripted

@@ -5,7 +5,7 @@
 | Tree | 396433e, read as a clean export (scope: full; the server, MCP, CLI and viz code). The wave branch moved after the export only in `pkg/serve`'s reply shape: 55bc562 (D10) and 0aabf56 (A3F-9). |
 | Tier · budget | L · the "any other pass" row: 4 lenses / 25 skeptics / 4.5 h allowed · 4 lenses (7 launches: 3 relaunched after an agent auth timeout) / 11 skeptics (9 single, 2 batches) / about 2 h 25 min used, including the D10 and D11 fixes made in the same window |
 | Model | Opus 5.5 for orchestration · Sonnet for lenses and skeptics |
-| Result | 22 candidates plus 1 found in this pass's own fix: 15 confirmed (1 HIGH, 6 MEDIUM, 8 LOW), 4 deliberate, 1 plausible (INFO), 1 refuted, 1 comment fix; A3F-9 fixed (0aabf56). The owner approved every fix (2026-12-08): 26 commits on `audit/2026-12-07-w1` fix all 15 confirmed findings, write the 4 deliberate ones' doc sentences and the comment fix; each behaviour fix ships a test that fails on the pre-fix tree, and the HIGH fix had a skeptic on its diff (holds). A3-16 and the residuals below are open. Full gate green on 5fdb3ab (gofmt, vet, staticcheck 2026.2.2, deadcode, build, race, tidy, govulncheck v1.9.0: no vulnerabilities, 8 fuzz targets × 30 s, `./build/test`); byte oracle identical to the pre-fix tree. |
+| Result | 22 candidates plus 1 found in this pass's own fix: 15 confirmed (1 HIGH, 6 MEDIUM, 8 LOW), 4 deliberate, 1 plausible (INFO), 1 refuted, 1 comment fix; A3F-9 fixed (0aabf56). The owner approved every fix (2026-12-08): 26 commits on `audit/2026-12-07-w1` fix all 15 confirmed findings, write the 4 deliberate ones' doc sentences and the comment fix; each behaviour fix ships a test that fails on the pre-fix tree, and the HIGH fix had a skeptic on its diff (holds). A3-16 was added on the owner's decision (541713b); the residuals below are open. Full gate green on 5fdb3ab (gofmt, vet, staticcheck 2026.2.2, deadcode, build, race, tidy, govulncheck v1.9.0: no vulnerabilities, 8 fuzz targets × 30 s, `./build/test`); byte oracle identical to the pre-fix tree. |
 
 **Top line.**
 - **What held.**
@@ -33,7 +33,6 @@
     (A3-14) or leave an unencodable model current (A3-17); the CLI printed control characters and wrote formula
     cells (A3-21).
 - **What is open.**
-  - A3-16: no log line for a model swap or save (owner's choice).
   - A fit still runs to the end, or to the node cap, after its client disconnects (`Fit` takes no context).
   - Several `/train` requests at once can each use about 1 GB: the in-flight budget counts body bytes, and a
     `/train` body is small.
@@ -110,7 +109,7 @@ from a crafted input. Each fix's regression test is named in its commit.
 | A3-10 | The server does not limit what it writes to `-dir` | LOW | DELIBERATE | doc sentence 33cf92e | `docs/userguide.md` |
 | A3-11 | Save replaces an existing file of that name | LOW | DELIBERATE | doc sentence 9645f5d (and the `grove_save` description) | `docs/userguide.md`, `pkg/mcp/mcp.go` |
 | A3-15 | Saved files and the unix socket take their mode from the umask | LOW | DELIBERATE | doc sentence d534f64 | `docs/userguide.md` |
-| A3-16 | No log line for a model swap or save (Repudiation) | INFO | PLAUSIBLE | open: owner's choice | `pkg/serve`, `pkg/mcp` |
+| A3-16 | No log line for a model swap or save (Repudiation) | INFO | PLAUSIBLE | owner decided 2026-12-08: added 541713b (one stderr line per change and save, with hash and name) | `pkg/serve`, `pkg/mcp` |
 | A3F-9 | The D11 error re-hashed the whole model on every failing row | LOW | CONFIRMED | fixed 0aabf56 | `pkg/serve/serve.go` `checkFinite` |
 
 Files that loaded before and are now refused, all crafted (no `Fit` output is among them): `num_class` above
