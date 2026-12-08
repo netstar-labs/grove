@@ -344,7 +344,7 @@ var tools = []map[string]any{
 	},
 	{
 		"name":        "grove_save",
-		"description": "Persist the current model under a name.",
+		"description": "Persist the current model under a name; replaces an existing file of that name.",
 		"inputSchema": obj(map[string]any{"name": str()}, "name"),
 	},
 	{

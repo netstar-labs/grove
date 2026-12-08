@@ -434,7 +434,7 @@ HTTP endpoints (the unix socket serves the same mux):
 | `POST /tune` | `{features, labels, metric?, fp_cost?, fn_cost?, min_precision?, bins? (1 to 1000, default 10)}`; `/predict`'s limits | `best` cut and exact `margin`, counts, `at_half`, `calibration`, `brier`, `overlap` (or `overlap_note` for an older model) |
 | `POST /calibrate` | `{features, labels, alpha? (0.1), mode? ("class" \| "marginal"), save?}`; `/predict`'s limits | the `calibration`, `min_rows`, the new `hash` and `previous_hash`, `overlap`; the calibrated model becomes current |
 | `POST /coverage` | `{features, labels}`; `/predict`'s limits | `coverage` overall and `per_class` (with `alone` / `right` singletons), `empty` / `single` / `multi`, `mean_size`, `calibration_rows`, `overlap` |
-| `POST /save?name=` | — | `{saved}` |
+| `POST /save?name=` | — | `{saved}`; replaces an existing file of that name |
 | `POST /load?name=` | — | model metadata (reloads from disk) |
 | `GET /model` | — | current model metadata: also `hash`, `ranges`, `provenance`, `monotone`, `conformal` |
 
