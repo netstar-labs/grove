@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 
 	"github.com/netstar-labs/grove/pkg/serve"
 )
@@ -23,7 +24,13 @@ import (
 var maxLine = 32 << 20
 
 // Server wraps the shared serve core.
-type Server struct{ core *serve.Server }
+type Server struct {
+	core *serve.Server
+
+	// Log, when not nil, gets a line for every change of the current model
+	// and every save, as serve.Server.Log does. Set it before Serve.
+	Log *log.Logger
+}
 
 // New returns an MCP server saving/loading models under dir.
 func New(dir string) *Server { return &Server{core: serve.New(dir)} }
@@ -56,6 +63,7 @@ type rpcErr struct {
 // error and its rest is discarded. Blank lines are skipped. Serve returns an
 // error only when it cannot read in or write out.
 func (s *Server) Serve(in io.Reader, out io.Writer) error {
+	s.core.Log = s.Log
 	rd := bufio.NewReaderSize(in, 64<<10)
 	enc := json.NewEncoder(out)
 	for {

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -31,10 +32,32 @@ type Server struct {
 	model *grove.Model
 	hash  string // model's content hash, computed once: the model never changes once current
 	dir   string
+
+	// Log, when not nil, gets one line for every change of the current model
+	// (train, load, calibrate) and every save, with the model's content hash
+	// and the name, so an operator can tell afterwards which model answered
+	// when. Requests carry no identity, so neither does the line. Set it before
+	// serving.
+	Log *log.Logger
 }
 
 // New returns a server that saves/loads models under dir (created if absent).
 func New(dir string) *Server { return &Server{dir: dir} }
+
+// logf writes a line to s.Log, if there is one.
+func (s *Server) logf(format string, args ...any) {
+	if s.Log != nil {
+		s.Log.Printf(format, args...)
+	}
+}
+
+// was names the model a change replaced, for the log.
+func was(hash string) string {
+	if hash == "" {
+		return "none"
+	}
+	return hash
+}
 
 // ---- wire types -------------------------------------------------------------
 
@@ -161,14 +184,14 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	if err != nil {
 		return TrainResponse{}, err
 	}
-	s.setModel(m, hash)
+	s.setModel(m, hash, "train")
 
 	resp := TrainResponse{
 		Objective: m.Objective, NumClass: m.NumClass, Trees: m.TreeCount(),
 		Classes: m.Classes, Importance: m.Importance(), Hash: hash,
 	}
 	if req.Save != "" {
-		if err := s.persist(req.Save, m); err != nil {
+		if err := s.persist(req.Save, m, hash); err != nil {
 			return resp, &notSaved{fmt.Errorf("serve: the new model is current but was not saved: %w", err), hash}
 		}
 		resp.Saved = req.Save
@@ -304,11 +327,11 @@ func (s *Server) Predict(req PredictRequest) (PredictResponse, error) {
 
 // Save persists the current model under name.
 func (s *Server) Save(name string) error {
-	m := s.current()
+	m, hash := s.snapshot()
 	if m == nil {
 		return errNoModel
 	}
-	return s.persist(name, m)
+	return s.persist(name, m, hash)
 }
 
 // Load reads a saved model and makes it current.
@@ -342,7 +365,7 @@ func (s *Server) Load(name string) (ModelInfo, error) {
 			return ModelInfo{}, err
 		}
 	}
-	s.setModel(m, hash)
+	s.setModel(m, hash, fmt.Sprintf("load %q", name))
 	return info(m, hash), nil
 }
 
@@ -365,16 +388,13 @@ func (s *Server) snapshot() (*grove.Model, string) {
 	return s.model, s.hash
 }
 
-func (s *Server) current() *grove.Model {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.model
-}
-
-func (s *Server) setModel(m *grove.Model, hash string) {
+// setModel makes m current and logs the change as what (train, load "name").
+func (s *Server) setModel(m *grove.Model, hash, what string) {
 	s.mu.Lock()
+	prev := s.hash
 	s.model, s.hash = m, hash
 	s.mu.Unlock()
+	s.logf("%s: current model %s (was %s)", what, hash, was(prev))
 }
 
 func info(m *grove.Model, hash string) ModelInfo {
@@ -430,8 +450,8 @@ func (s *Server) checkCase(name string) error {
 	return nil
 }
 
-// persist writes m to dir/<safe name>.json.
-func (s *Server) persist(name string, m *grove.Model) error {
+// persist writes m, whose content hash is hash, to dir/<safe name>.json.
+func (s *Server) persist(name string, m *grove.Model, hash string) error {
 	path, err := s.path(name)
 	if err != nil {
 		return err
@@ -445,6 +465,7 @@ func (s *Server) persist(name string, m *grove.Model) error {
 	if err := m.SaveFile(path); err != nil {
 		return diskErr(name, err)
 	}
+	s.logf("save %q: model %s", name, hash)
 	return nil
 }
 

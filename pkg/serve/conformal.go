@@ -95,11 +95,12 @@ func (s *Server) Calibrate(req CalibrateRequest) (CalibrateResponse, error) {
 	}
 	s.model, s.hash = &cp, hash
 	s.mu.Unlock()
+	s.logf("calibrate: current model %s (was %s)", hash, was(prev))
 
 	resp := CalibrateResponse{Calibration: c, MinRows: grove.ConformalMinRows(alpha), Hash: hash, PreviousHash: prev}
 	resp.Overlap, resp.OverlapNote = overlapOut(m, req.Features, req.Labels)
 	if req.Save != "" {
-		if err := s.persist(req.Save, &cp); err != nil {
+		if err := s.persist(req.Save, &cp, hash); err != nil {
 			return resp, &notSaved{fmt.Errorf("serve: the calibrated model is current but was not saved: %w", err), hash}
 		}
 		resp.Saved = req.Save

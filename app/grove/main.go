@@ -28,6 +28,7 @@ import (
 	"encoding/csv"
 	"flag"
 	"fmt"
+	"log"
 	"maps"
 	"math"
 	"net"
@@ -117,7 +118,9 @@ func serveCmd(args []string) error {
 		return fmt.Errorf("serve: enable at least one of -http / -unix")
 	}
 
-	h := serve.New(*dir).Handler()
+	srv := serve.New(*dir)
+	srv.Log = opLog()
+	h := srv.Handler()
 	errc := make(chan error, 2)
 	if *unixPath != "" {
 		ln, err := listenUnix(*unixPath)
@@ -134,6 +137,10 @@ func serveCmd(args []string) error {
 	}
 	return <-errc
 }
+
+// opLog is the operator's log for serve and mcp: model changes and saves, on
+// stderr, timestamped.
+func opLog() *log.Logger { return log.New(os.Stderr, "grove: ", log.LstdFlags|log.Lmsgprefix) }
 
 // listenUnix listens on a unix socket at path. It clears away only a stale
 // socket: a file that is not a socket, or a socket another server still
@@ -165,7 +172,9 @@ func mcpCmd(args []string) error {
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	return mcp.New(*dir).Serve(os.Stdin, os.Stdout)
+	m := mcp.New(*dir)
+	m.Log = opLog() // stderr: stdout carries the protocol
+	return m.Serve(os.Stdin, os.Stdout)
 }
 
 // ---- train -----------------------------------------------------------------

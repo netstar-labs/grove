@@ -424,6 +424,10 @@ with the socket in a directory only you can open (0700).
 The server does not limit how much it writes to `-dir`; put `-dir` on a
 filesystem where that is acceptable.
 Saved models get the file mode the process umask gives (0666 less the umask).
+Both commands write one timestamped line to stderr for every change of the
+current model and every save, with the model's hash and name, for example
+`grove: load "fraud": current model 3f9c… (was a07e…)`. Requests carry no
+identity, so the line says what changed, not who changed it.
 A browser request from another site that is not GET, HEAD or OPTIONS gets a 403;
 `curl` and other tools that send no `Origin` or `Sec-Fetch-Site` header are not
 affected. On a loopback `-http` address, a request whose `Host` is not

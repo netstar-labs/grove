@@ -327,7 +327,7 @@ func TestCalibrateModelChanged(t *testing.T) {
 	if _, err := s.Train(TrainRequest{Params: grove.Params{Objective: grove.Binary, Rounds: 5}, Features: X, Labels: y}); err != nil {
 		t.Fatal(err)
 	}
-	first := s.current()
+	first, _ := s.snapshot()
 	calibrateHook = func() { // a /train lands while the calibration is computed
 		if _, err := s.Train(TrainRequest{Params: grove.Params{Objective: grove.Binary, Rounds: 6}, Features: X, Labels: y}); err != nil {
 			t.Fatal(err)
@@ -337,7 +337,7 @@ func TestCalibrateModelChanged(t *testing.T) {
 	if _, err := s.Calibrate(CalibrateRequest{Features: X, Labels: y}); err != errModelChanged {
 		t.Errorf("err %v, want errModelChanged", err)
 	}
-	if cur := s.current(); cur == first || cur.Conformal != nil {
+	if cur, _ := s.snapshot(); cur == first || cur.Conformal != nil {
 		t.Error("the newer model was replaced, or calibrated with the old model's calibration")
 	}
 }
