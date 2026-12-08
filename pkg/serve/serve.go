@@ -639,9 +639,12 @@ func (s *Server) hInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 // maxBody caps a request body. It is what bounds one request's memory:
-// decoding takes about 1.5 to 3 times a realistic body's size, but up to about
-// 31 times a hostile one's (millions of one-number rows), so 32 MiB is about
-// 1 GB at worst. A variable only so a test can lower it.
+// decoding takes about 1.5 to 3 times a realistic body's size, but about 41
+// times a hostile one's (millions of tiny rows, `[[null],[],...]`: measured
+// 392 MB for 8 MiB, 733 MB for 16 MiB), so 32 MiB is about 1.3 GiB at worst.
+// Requests decode at the same time, so maxInFlight limits the bodies being
+// handled to four maximum ones together: about 5 GiB at worst, not 1.3 GiB
+// times the number of clients. A variable only so a test can lower it.
 var maxBody int64 = 32 << 20
 
 // bodyReadTimeout is how long a request has to send its body once its headers

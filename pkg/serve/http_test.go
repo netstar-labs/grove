@@ -379,10 +379,10 @@ func TestLabelledWorkLimit(t *testing.T) {
 	}
 }
 
-// TestBodyCapSize: the real cap is 32 MiB. Decoding takes up to about 31 times
-// a hostile body's size in memory (8M one-number rows), so the cap is what
-// bounds one request's memory: a body just over 32 MiB is a 413, one just
-// under it is decoded.
+// TestBodyCapSize: the real cap is 32 MiB. Decoding takes up to about 41 times
+// a hostile body's size in memory (millions of tiny rows, `[[null],[],...]`),
+// so the cap is what bounds one request's memory: a body just over 32 MiB is a
+// 413, one just under it is decoded.
 func TestBodyCapSize(t *testing.T) {
 	h := New(t.TempDir()).Handler()
 	body := func(n int) string { // a valid /predict body of exactly n bytes, padded with spaces
