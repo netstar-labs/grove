@@ -187,9 +187,9 @@ func waitInFlight(t *testing.T, n int64) {
 // its connection closes), a small one still fits, and once the first is gone
 // the same large request is served.
 func TestInFlightBodyBudget(t *testing.T) {
-	oldMax, oldIn := maxBody, maxInFlight
-	maxBody, maxInFlight = 900, 1000
-	defer func() { maxBody, maxInFlight = oldMax, oldIn }()
+	oldMax, oldIn, oldFree := maxBody, maxInFlight, admitFree
+	maxBody, maxInFlight, admitFree = 900, 1000, 150
+	defer func() { maxBody, maxInFlight, admitFree = oldMax, oldIn, oldFree }()
 	srv := httptest.NewServer(New(t.TempDir()).Handler())
 	defer srv.Close()
 	addr := srv.Listener.Addr().String()
@@ -217,13 +217,17 @@ func TestInFlightBodyBudget(t *testing.T) {
 			t.Errorf("%q over the budget: %d, Retry-After %q; want 503 and 1", head, resp.StatusCode, resp.Header.Get("Retry-After"))
 		}
 	}
-	small := pad(100)
-	small200 := open(fmt.Sprintf("Content-Length: %d\r\n", len(small)), small) // 800 + 100 fits
-	_ = small200.SetReadDeadline(time.Now().Add(2 * time.Second))
-	if resp, err := http.ReadResponse(bufio.NewReader(small200), nil); err != nil || resp.StatusCode != http.StatusConflict {
-		t.Errorf("a small body beside the first: %v %v, want 409 (no model: past the decoder)", resp, err)
+	second := open("Content-Length: 200\r\n", "{") // the budget is now full: 800 + 200
+	waitInFlight(t, 1000)
+	small := pad(100) // at most admitFree: admitted even with the budget full, so slow senders cannot lock out small requests
+	c100 := open(fmt.Sprintf("Content-Length: %d\r\n", len(small)), small)
+	_ = c100.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if resp, err := http.ReadResponse(bufio.NewReader(c100), nil); err != nil || resp.StatusCode != http.StatusConflict {
+		t.Errorf("a small body with the budget full: %v %v, want 409 (no model: past the decoder)", resp, err)
 	}
+	waitInFlight(t, 1000)
 
+	second.Close()
 	first.Close()
 	waitInFlight(t, 0)
 	big := pad(800)

@@ -305,9 +305,10 @@ far less), `/predict` at 800000000 rows × trees × depth (about five seconds).
 `/tune`, `/calibrate` and `/coverage` score every row, so they take `/predict`'s
 limits. A request over a limit is a 400 that names it. A body is at most 32 MiB
 (a 413 over it), which binds before the row limits once rows are more than a few
-numbers wide: about 150000 rows of 20 features fit. The bodies of the requests
-being handled together are at most 128 MiB; past that a request is a 503 with
-`Retry-After: 1` until another finishes.
+numbers wide: about 150000 rows of 20 features fit. The bodies over 256 KiB of the
+requests being handled together are at most 128 MiB; past that such a request
+is a 503 with `Retry-After: 1` until another finishes. A body of 256 KiB or less
+is always admitted.
 
 Endpoints: `POST /train`, `POST /predict`, `POST /why`, `POST /sweep`,
 `POST /counterfactual`, `POST /tune`, `POST /calibrate`, `POST /coverage`, `POST /save?name=`,

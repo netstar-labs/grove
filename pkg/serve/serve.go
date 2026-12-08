@@ -550,9 +550,15 @@ func (s *Server) Handler() http.Handler {
 // unknown (chunked) or larger; decoding a refused or hostile body still takes
 // many times its size in memory (see maxBody), and nothing else limits how
 // many are decoded at once. A request that would pass the budget is a 503 at
-// once, its body unread. Small bodies do not meet it in practice: it is four
-// maximum bodies. A variable only so a test can lower it.
+// once, its body unread. A variable only so a test can lower it.
 var maxInFlight = 4 * maxBody
+
+// admitFree is the largest declared body that is not charged to maxInFlight.
+// Otherwise four slow clients that each declare a maximum body could hold the
+// whole budget for bodyReadTimeout and turn every other request away; a body
+// this small costs at most about 10 MB to decode. A variable only so a test
+// can lower it.
+var admitFree int64 = 256 << 10
 
 // inFlight is the weight of the requests being handled, in bytes.
 var inFlight atomic.Int64
@@ -581,7 +587,10 @@ func post[Req, Resp any](fn func(Req) (Resp, error)) http.HandlerFunc {
 		if weight < 0 || weight > maxBody {
 			weight = maxBody
 		}
-		if !admit(weight) {
+		if weight <= admitFree {
+			weight = 0 // small: always admitted, not charged
+		}
+		if weight > 0 && !admit(weight) {
 			// Not read, so net/http would read the rest of a small body before
 			// it closed the connection: pass the deadline, as decode does.
 			_ = http.NewResponseController(w).SetReadDeadline(time.Now())
@@ -657,9 +666,10 @@ func (s *Server) hInfo(w http.ResponseWriter, r *http.Request) {
 // decoding takes about 1.5 to 3 times a realistic body's size, but about 41
 // times a hostile one's (millions of tiny rows, `[[null],[],...]`: measured
 // 392 MB for 8 MiB, 733 MB for 16 MiB), so 32 MiB is about 1.3 GiB at worst.
-// Requests decode at the same time, so maxInFlight limits the bodies being
-// handled to four maximum ones together: about 5 GiB at worst, not 1.3 GiB
-// times the number of clients. A variable only so a test can lower it.
+// Requests decode at the same time, so maxInFlight limits the bodies over
+// admitFree being handled to four maximum ones together: about 5 GiB at worst,
+// not 1.3 GiB times the number of clients. Bodies up to admitFree are not
+// counted; each costs at most about 10 MB. A variable only so a test can lower it.
 var maxBody int64 = 32 << 20
 
 // bodyReadTimeout is how long a request has to send its body once its headers
