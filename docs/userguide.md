@@ -413,12 +413,13 @@ On a shared host, use `127.0.0.1` in client URLs, not `localhost`, or use `-unix
 with the socket in a directory only you can open (0700).
 The server does not limit how much it writes to `-dir`; put `-dir` on a
 filesystem where that is acceptable.
-A browser request from another site that is not GET, HEAD or OPTIONS gets a 403,
-so a web page cannot drive the server; `curl` and other tools that send no
-`Origin` or `Sec-Fetch-Site` header are not affected. On a loopback `-http`
-address, a request whose `Host` is not `localhost`, `127.0.0.1`, `::1` or the
-listen host also gets a 403 (this stops DNS rebinding); a `-http :8080` bind and
-the unix socket are not checked.
+A browser request from another site that is not GET, HEAD or OPTIONS gets a 403;
+`curl` and other tools that send no `Origin` or `Sec-Fetch-Site` header are not
+affected. On a loopback `-http` address, a request whose `Host` is not
+`localhost`, `127.0.0.1`, `::1` or the listen host also gets a 403 (this stops
+DNS rebinding), so a web page cannot drive the server. A `-http :8080` bind and
+the unix socket are not checked: a page can reach a wildcard bind through DNS
+rebinding, so bind a wildcard only on a network you trust.
 `serve -unix PATH` replaces a stale socket at PATH. It refuses a path that is
 another kind of file, or a socket another server is listening on, and leaves it.
 
