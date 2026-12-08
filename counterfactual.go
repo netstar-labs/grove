@@ -104,7 +104,8 @@ type treeRef struct{ round, class int }
 // feature's weight, summed over the changed features. Values stay inside the
 // training range and the rules; a missing value is never changed or filled
 // (Flips lists fills). It needs a model with ranges (ErrNoSchema otherwise)
-// and a classifier.
+// and a classifier, and refuses a tree deeper than 100,000 levels (only a
+// crafted file has one).
 func (m *Model) Counterfactuals(x []float64, opts CounterfactualOptions) (*CounterfactualResult, error) {
 	if m.Objective == Regression {
 		return nil, errors.New("grove: regression has no class to change")
@@ -149,6 +150,9 @@ func (m *Model) Counterfactuals(x []float64, opts CounterfactualOptions) (*Count
 	cur, _ := m.decide(m.rawScores(x), opts.Margin)
 	if t := opts.Target; t != nil && (*t < 0 || *t >= nc || *t == cur) {
 		return nil, fmt.Errorf("grove: target class %d: must be another class in [0,%d)", *t, nc)
+	}
+	if err := m.checkDepth(-1); err != nil {
+		return nil, err
 	}
 	s := &cfSearch{m: m, x: x, opts: opts, cur: cur, n: n, budget: budget, res: &CounterfactualResult{Class: cur}}
 	if err := s.prepare(); err != nil {

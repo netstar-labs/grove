@@ -27,7 +27,8 @@ type PartialDependence struct {
 // PartialDependence averages the model's output over the rows X while feature f
 // is set, on every row at once, to each value in turn. The output layout is
 // Predict's: P(class 1) for Binary, one probability per class for Multiclass,
-// the value for Regression.
+// the value for Regression. It returns an error for a tree deeper than 100,000
+// levels (only a crafted file has one).
 //
 // It is exact for the rows given, not sampled along the feature: a tree
 // compares f only with its split thresholds (the same ones Sweep uses), so
@@ -58,6 +59,9 @@ func (m *Model) PartialDependence(X [][]float64, f int) (*PartialDependence, err
 		if len(x) < m.NumFeature {
 			return nil, fmt.Errorf("grove: row %d has %d features, model needs %d", i+1, len(x), m.NumFeature)
 		}
+	}
+	if err := m.checkDepth(-1); err != nil {
+		return nil, err
 	}
 	ts := m.thresholds(f)
 	nreg := len(ts) + 1 // regime i holds (ts[i-1], ts[i]]; the last is above every threshold

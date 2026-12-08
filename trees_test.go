@@ -151,3 +151,43 @@ func TestTreeNodesIsACopyAndErrors(t *testing.T) {
 		t.Error("a short row should be an error, not a panic")
 	}
 }
+
+// chainModel is one Binary tree that is a chain: each split's left child is the
+// next split, its right child a leaf, down to the given depth in edges.
+func chainModel(depth int) *Model {
+	nodes := make([]node, 2*depth+1)
+	for i := 0; i < depth; i++ {
+		nodes[i] = node{Feature: 0, Threshold: float64(i), Left: i + 1, Right: depth + 1 + i, Cover: 10}
+		nodes[depth+1+i] = node{Leaf: true, Value: 0.1, Cover: 1}
+	}
+	nodes[depth] = node{Leaf: true, Value: -0.1, Cover: 1}
+	return &Model{Version: modelVersion, Objective: Binary, NumClass: 1, NumFeature: 1, Base: []float64{0},
+		Ranges: []Range{{Lo: 0, Hi: 100, Seen: 10}}, Rounds: [][]tree{{{Nodes: nodes}}}}
+}
+
+// A tree deeper than maxWalkDepth is refused by every method that walks a tree
+// recursively, with an error instead of a stack overflow; one exactly at the
+// limit is still walked. The limit is lowered here so the tree stays small.
+func TestWalkDepthGuard(t *testing.T) {
+	defer func(v int) { maxWalkDepth = v }(maxWalkDepth)
+	maxWalkDepth = 8
+	x := []float64{3}
+	for _, depth := range []int{8, 9, 40} {
+		m := chainModel(depth)
+		want := depth > maxWalkDepth
+		_, errS := m.SHAP(x, 0)
+		_, errP := m.PartialDependence([][]float64{x}, 0)
+		_, errC := m.Counterfactuals(x, CounterfactualOptions{})
+		for name, err := range map[string]error{"SHAP": errS, "PartialDependence": errP, "Counterfactuals": errC} {
+			if got := errors.Is(err, errTooDeep); got != want || (!want && err != nil) {
+				t.Errorf("%s on a tree of depth %d (limit %d): error %v, want too deep: %v", name, depth, maxWalkDepth, err, want)
+			}
+		}
+	}
+	// a deep tree after a shallow one still counts
+	m := chainModel(40)
+	m.Rounds = append([][]tree{{chainModel(2).Rounds[0][0]}}, m.Rounds...)
+	if _, err := m.SHAP(x, 0); !errors.Is(err, errTooDeep) {
+		t.Errorf("a deep tree in a later round: %v", err)
+	}
+}

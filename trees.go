@@ -3,6 +3,7 @@ package grove
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Node is a read-only view of one node of one tree, for drawing and auditing a
@@ -21,6 +22,45 @@ type Node struct {
 	Gain        float64 // split gain: what the split bought on the training rows
 	Cover       float64 // summed hessian of the training rows that reached the node; 0 in a model saved before it was recorded
 	DefaultLeft bool
+}
+
+// maxWalkDepth is the deepest tree that SHAP, PartialDependence and
+// Counterfactuals will walk. They recurse one call per level, and a crafted
+// file (Load has no depth limit; Fit stops at 64) can name a tree so deep that
+// the recursion overflows the goroutine stack, which cannot be recovered. At
+// about 100 to 160 bytes a level the stack gives out near three million levels
+// on the default 1 GB maximum, so this is far above any trained tree and far
+// below the crash.
+var maxWalkDepth = 100_000
+
+// errTooDeep is what those methods return for a tree deeper than maxWalkDepth.
+var errTooDeep = errors.New("grove: a tree is too deep to walk recursively; SHAP, partial dependence and counterfactuals refuse it (Predict has no such limit)")
+
+// checkDepth returns errTooDeep when a tree of the class (every class when
+// class < 0) is more than maxWalkDepth edges deep. A tree's children come after
+// their parent (Load checks it), so one forward pass over the nodes gives every
+// depth, and the pass stops at the first node too deep.
+func (m *Model) checkDepth(class int) error {
+	var d []int
+	for _, round := range m.Rounds {
+		for c := range round {
+			if class >= 0 && c != class {
+				continue
+			}
+			nodes := round[c].Nodes
+			d = slices.Grow(d[:0], len(nodes))[:len(nodes)]
+			clear(d)
+			for i := range nodes {
+				if d[i] > maxWalkDepth {
+					return errTooDeep
+				}
+				if n := &nodes[i]; !n.Leaf {
+					d[n.Left], d[n.Right] = d[i]+1, d[i]+1
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // ErrTree reports a round or class that names no tree.

@@ -193,6 +193,9 @@ exactly; `Margin(cut)` converts a probability.
   size. At a leaf, each feature's Shapley weight is read off by unwinding it
   from those weights. A feature met twice on a path is unwound and re-added, so
   repeats count once. O(leaves × depth²) per tree.
+  SHAP, partial dependence and counterfactuals walk a tree by recursion, so
+  they refuse a tree more than 100,000 levels deep (one forward pass checks it
+  once per call); `Fit` stops at 64, so only a crafted file has one.
 - **Explain** is the path attribution of Saabas. One backward pass over a
   tree's node array gives every node's expected value (the cover-weighted mean
   of its children; children always follow their parent in the array). Each step

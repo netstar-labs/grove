@@ -17,7 +17,8 @@ import (
 // a tree's leaves per tree, against Explain's one path. Use class 0 for
 // Binary and Regression. A missing value is a known value that follows the
 // split's default direction, as in Predict. It returns ErrNoCover for a model
-// with a node that has no cover, and ErrNonFinite when the result is not
+// with a node that has no cover, an error for a tree deeper than 100,000 levels
+// (only a crafted file has one), and ErrNonFinite when the result is not
 // finite.
 func (m *Model) SHAP(x []float64, class int) (*Explanation, error) {
 	if len(x) < m.NumFeature {
@@ -25,6 +26,9 @@ func (m *Model) SHAP(x []float64, class int) (*Explanation, error) {
 	}
 	if class < 0 || class >= m.NumClass {
 		return nil, fmt.Errorf("grove: class %d out of range [0,%d)", class, m.NumClass)
+	}
+	if err := m.checkDepth(class); err != nil {
+		return nil, err
 	}
 	phi := make([]float64, m.NumFeature)
 	e := &Explanation{Class: class, Bias: m.Base[class]}
