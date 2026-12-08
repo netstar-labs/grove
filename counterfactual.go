@@ -80,8 +80,8 @@ type Counterfactual struct {
 
 // CounterfactualResult is the input's own class and the answers, cheapest
 // first. Complete reports that the search ran to the end, so Found is exactly
-// the N cheapest; when false, the search needed more than MaxEval and cheaper
-// answers may exist.
+// the N cheapest; when false, the search needed more than MaxEval, or visited
+// more than 16 million pairs of features, and cheaper answers may exist.
 type CounterfactualResult struct {
 	Class     int
 	Found     []Counterfactual
@@ -232,6 +232,10 @@ func (s *cfSearch) searchPairs(single []float64) {
 		if s.over() || e.lb >= s.bound() {
 			return
 		}
+		if s.pairs++; s.pairs > maxPairVisits {
+			s.out = true // like a spent budget, but not charged to Evaluated
+			return
+		}
 		if e.q+1 < len(order) {
 			h[0] = mk(e.p, e.q+1)
 		} else {
@@ -242,6 +246,13 @@ func (s *cfSearch) searchPairs(single []float64) {
 		s.searchPair(e.lo, e.hi, min(single[e.lo], single[e.hi]))
 	}
 }
+
+// maxPairVisits bounds how many pairs of features one search visits. It is
+// counted apart from Evaluated, which stays one per grid cell. A visit is cheap
+// but not free (a clone of the base scores and a bound over the pair's trees), so
+// with about 1e5 features that have moves the pair walk alone would run for
+// minutes. A search that reaches the cap stops with Complete false.
+var maxPairVisits = 1 << 24
 
 // cfSearch is the state of one Counterfactuals call.
 type cfSearch struct {
@@ -262,6 +273,8 @@ type cfSearch struct {
 	diff   []float64               // scratch for grid: the difference arrays
 	cells  []float64               // scratch for grid: the scores it returns, valid until the next call
 	out    bool                    // the budget ran out
+	pairs  int                     // pairs visited so far, counted apart from res.Evaluated
+	raw0   []float64               // x's raw scores, computed once; baseWithout clones it per call
 }
 
 func (s *cfSearch) over() bool { return s.out }
@@ -425,7 +438,10 @@ func (s *cfSearch) involved(fs ...int) []treeRef {
 
 // baseWithout is x's raw scores less the given trees' contributions.
 func (s *cfSearch) baseWithout(trees []treeRef) []float64 {
-	base := s.m.rawScores(s.x)
+	if s.raw0 == nil {
+		s.raw0 = s.m.rawScores(s.x)
+	}
+	base := slices.Clone(s.raw0)
 	for _, t := range trees {
 		base[t.class] -= s.m.Rounds[t.round][t.class].predict(s.x)
 	}

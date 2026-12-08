@@ -761,3 +761,46 @@ func TestCounterfactualCompleteAtBudgetEqualToWork(t *testing.T) {
 		}
 	}
 }
+
+// The pair walk is capped apart from the budget: a search that needs more than
+// maxPairVisits pairs stops with Complete false, and Evaluated is untouched.
+func TestCounterfactualPairVisitCap(t *testing.T) {
+	m := stumpModel(5)
+	x := []float64{0.4, 0.4, 0.4, 0.4, 0.4} // class 0, and no pair of stumps can reach class 1
+	full, err := m.Counterfactuals(x, CounterfactualOptions{})
+	if err != nil || !full.Complete || len(full.Found) != 0 {
+		t.Fatalf("uncapped: %+v %v", full, err)
+	}
+	defer func(v int) { maxPairVisits = v }(maxPairVisits)
+	maxPairVisits = 1
+	r, err := m.Counterfactuals(x, CounterfactualOptions{})
+	if err != nil || r.Complete {
+		t.Fatalf("capped at one pair: %+v %v, want Complete false", r, err)
+	}
+	if r.Evaluated != full.Evaluated {
+		t.Errorf("Evaluated %d with the cap, %d without: pair visits must not be charged to it", r.Evaluated, full.Evaluated)
+	}
+	maxPairVisits = 10 // the pairs of 5 features: the cap is reached, not exceeded
+	if r, err := m.Counterfactuals(x, CounterfactualOptions{}); err != nil || !r.Complete {
+		t.Errorf("capped at exactly the pairs needed: %+v %v, want Complete", r, err)
+	}
+}
+
+// Memoising x's raw scores across pairs is a speed fix: answers and Evaluated
+// are what they were. These are the counts of the search before it.
+func TestCounterfactualMemoisedBaseSameResults(t *testing.T) {
+	X, y := cfData(800, 4, 3)
+	m, err := Fit(X, y, Params{Objective: Multiclass, NumClass: 3, Rounds: 20, MaxDepth: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := []float64{0.2, 0.2, 0.5, 0.5, 0.5, 0.5}
+	a := checkCF(t, "multiclass", m, x, CounterfactualOptions{N: 8})
+	b := checkCF(t, "again", m, x, CounterfactualOptions{N: 8})
+	if fmt.Sprint(a.Found) != fmt.Sprint(b.Found) || a.Evaluated != b.Evaluated {
+		t.Errorf("two searches differ: %d vs %d evaluated", a.Evaluated, b.Evaluated)
+	}
+	if a.Evaluated != 227 || len(a.Found) != 2 {
+		t.Errorf("evaluated %d, found %d; the search before the fix: 227 and 2", a.Evaluated, len(a.Found))
+	}
+}
