@@ -83,6 +83,9 @@ func checkTrainSize(req TrainRequest) error {
 	if len(req.Features) > 0 {
 		features = len(req.Features[0])
 	}
+	if features > maxModelFeatures { // a model /load would refuse: Save would write a file this server cannot read back
+		return badInput("%d features; at most %d per request", features, maxModelFeatures)
+	}
 	if depth <= 0 {
 		depth = grove.Default(grove.Binary, 0).MaxDepth // what Fit fills in
 	}
