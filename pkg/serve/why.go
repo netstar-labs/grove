@@ -384,6 +384,9 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 	if err := checkWhySize(m, len(req.Features)); err != nil {
 		return WhyResponse{}, err
 	}
+	if err := checkFlipsSize(m, len(req.Features)); err != nil {
+		return WhyResponse{}, err
+	}
 	resp := WhyResponse{Rows: make([]WhyRow, len(req.Features)), Hash: hash}
 	note := func(tool string, err error) {
 		msg := tool + ": " + err.Error()
@@ -546,6 +549,9 @@ func (s *Server) Sweep(req SweepRequest) (SweepResponse, error) {
 		}
 	default:
 		return SweepResponse{}, badInput("give feature or feature_name")
+	}
+	if err := checkSweepSize(m, f); err != nil {
+		return SweepResponse{}, err
 	}
 	sw, err := m.Sweep(req.Row, f, margin)
 	if err != nil {

@@ -106,6 +106,17 @@ func checkRowSize(rows, k, limit int) error {
 	return nil
 }
 
+// A probe of /why's flips or of /sweep scores a row with one feature set to one
+// value, and sums every tree's leaf: the cost is probes x trees, not the
+// rows x nodes x depth of checkWhySize. A feature has one probe per distinct
+// threshold and one more. It costs 5.5 ns per probe x tree when every tree
+// splits on the feature, 8 on a loaded laptop (arm64, 5000 stumps). So 50000
+// stumps on one feature, 150000 nodes, pass checkWhySize for 66 rows, yet one
+// row costs 21 s. The limit allows about 4 s. The largest documented use,
+// 2 rows on the largest example model (sensors: 969 distinct thresholds,
+// 6 features, 450 trees, 438750 a row), is 0.18% of it.
+var maxSweepWork = 500_000_000 // probes x trees
+
 // checkWhySize refuses a /why of more than maxWhyTreeWork rows x nodes x depth,
 // which follows the cost of a row's explanation: it visits every node, and
 // the work at each leaf grows with the depth squared. The older limit on
@@ -137,4 +148,51 @@ func modelShape(m *grove.Model) (nodes, depth int) {
 		}
 	}
 	return nodes, depth
+}
+
+// sweepShape returns the number of distinct thresholds the trees compare
+// feature only with (the sum over features if only is negative) and the number
+// of trees: what the probes of a sweep are counted from. It counts the
+// thresholds in one pass, as Sweep's sweepBase does, not sorted.
+func sweepShape(m *grove.Model, only int) (thresholds, trees int) {
+	type split struct {
+		f int
+		t float64
+	}
+	seen := map[split]struct{}{}
+	for _, round := range m.Rounds {
+		trees += len(round)
+		for _, t := range round {
+			for _, n := range t.Nodes {
+				if !n.Leaf && (only < 0 || n.Feature == only) {
+					seen[split{n.Feature, n.Threshold}] = struct{}{}
+				}
+			}
+		}
+	}
+	return len(seen), trees
+}
+
+// checkFlipsSize refuses a /why whose flips would cost more than maxSweepWork:
+// each row probes every feature at each of its distinct thresholds, and once
+// more for the feature alone. A regression model has no flips.
+func checkFlipsSize(m *grove.Model, rows int) error {
+	if m.Objective == grove.Regression {
+		return nil
+	}
+	thresholds, trees := sweepShape(m, -1)
+	if work := mul(mul(rows, thresholds+m.NumFeature), trees); work > maxSweepWork {
+		return badInput("%d rows x (%d distinct thresholds + %d features) x %d trees = %d; at most %d per request (use /predict with assess for many rows)", rows, thresholds, m.NumFeature, trees, work, maxSweepWork)
+	}
+	return nil
+}
+
+// checkSweepSize refuses a /sweep of feature f that would cost more than
+// maxSweepWork: one probe per distinct threshold of f and one more.
+func checkSweepSize(m *grove.Model, f int) error {
+	thresholds, trees := sweepShape(m, f)
+	if work := mul(thresholds+1, trees); work > maxSweepWork {
+		return badInput("feature %d: (%d distinct thresholds + 1) x %d trees = %d; at most %d per request", f, thresholds, trees, work, maxSweepWork)
+	}
+	return nil
 }

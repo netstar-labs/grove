@@ -291,10 +291,13 @@ take seconds a row; set `max_eval` lower to bound a request
 `/why` sweeps every feature of every row, which costs far more than scoring
 (tens of milliseconds a row on a large model), so a request takes at most
 10000 / features rows, and at most 10000000 rows × nodes × depth (the model's
-total tree nodes and its deepest tree). For many rows, use `/predict` with
-`assess`. `/train` takes at most 300000 trees (`Rounds` × classes) and 2000000
-rows × classes, and `/predict` at most 600000 rows × classes. Cost is limited
-too: `/train` at 4000000000 rows × features × trees × depth (about a minute in
+total tree nodes and its deepest tree), and at most 500000000 rows × (distinct
+thresholds over all features + features) × trees (about four seconds; a
+regression model has no flips and is not charged this). `/sweep` takes at most
+500000000 (the feature's distinct thresholds + 1) × trees. For many rows, use
+`/predict` with `assess`. `/train` takes at most 300000 trees (`Rounds` ×
+classes) and 2000000 rows × classes, and `/predict` at most 600000 rows ×
+classes. Cost is limited too: `/train` at 4000000000 rows × features × trees × depth (about a minute in
 the slowest shape measured, a few hundred rows of many features; most fits take
 far less), `/predict` at 800000000 rows × trees × depth (about five seconds).
 `/tune`, `/calibrate` and `/coverage` score every row, so they take `/predict`'s
