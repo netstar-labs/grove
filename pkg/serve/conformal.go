@@ -3,6 +3,8 @@ package serve
 import (
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 
 	"github.com/netstar-labs/grove"
 )
@@ -74,6 +76,9 @@ func (s *Server) Calibrate(req CalibrateRequest) (CalibrateResponse, error) {
 	if err != nil {
 		return CalibrateResponse{}, badInput("%v", err)
 	}
+	if err := nonFiniteScores(m, prev, req.Features, c); err != nil {
+		return CalibrateResponse{}, err
+	}
 	cp := *m // trees are shared and never written; only the calibration differs
 	cp.Conformal, cp.Hash = c, ""
 	hash, err := cp.Sum()
@@ -100,6 +105,28 @@ func (s *Server) Calibrate(req CalibrateRequest) (CalibrateResponse, error) {
 		resp.Saved = req.Save
 	}
 	return resp, nil
+}
+
+// nonFiniteScores is the nonFinite error for the first row the model scores as
+// NaN or ±Inf, when that left a threshold of c that is not finite (which cannot
+// be encoded). A model whose leaves overflow is the model's fault, as in
+// /predict. It is nil when every threshold is finite.
+func nonFiniteScores(m *grove.Model, hash string, X [][]float64, c *grove.Conformal) error {
+	if !slices.ContainsFunc(c.Thresholds, func(t grove.ConformalThreshold) bool {
+		return math.IsNaN(t.Q) || math.IsInf(t.Q, 0)
+	}) {
+		return nil
+	}
+	for i, x := range X {
+		scores := []float64{m.PredictValue(x)}
+		if m.Objective != grove.Regression {
+			scores = m.Predict(x)
+		}
+		if err := checkFinite(hash, i, scores...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CoverageRequest checks the current model's calibration on labelled rows

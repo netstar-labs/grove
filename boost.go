@@ -425,7 +425,8 @@ func groupHoldout(groups []int, nv int, r *rand.Rand) (val, train []int, held in
 
 // finite reports whether every number the model saves is finite: the base
 // scores, leaf values, and each split's threshold, gain and cover. A split's
-// gain squares a gradient sum, so it overflows first.
+// gain squares a gradient sum, so it overflows first. It also reports whether
+// each feature's importance, the sum of its gains, is finite, as Load needs.
 func (m *Model) finite() bool {
 	ok := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 	for _, b := range m.Base {
@@ -442,7 +443,7 @@ func (m *Model) finite() bool {
 			}
 		}
 	}
-	return true
+	return m.importanceOverflow() < 0
 }
 
 // valLoss is the mean held-out loss used for early stopping: squared error for

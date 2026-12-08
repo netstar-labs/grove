@@ -309,9 +309,10 @@ alpha in (0,1), the threshold count against mode and classes, each `q` in
 range (0 to 1 for a classifier, at least 0 for Regression), and no negative row
 counts. `Load` also refuses a Multiclass model with fewer than two classes,
 which would be scored as Binary, a version below 1 (or none), a `num_feature`
-above 2^24, and any data after the model but white space. `Save` refuses a
-version below 1 and `Fit` more than 2^24 features, so neither writes a file
-`Load` refuses. Labels are checked as class indices in
+above 2^24, a `num_class` above 10000, a feature whose split gains sum past the
+float range, and any data after the model but white space. `Save` refuses a
+version below 1 and `Fit` more than 2^24 features or 10000 classes, or gains
+that sum past the float range, so neither writes a file `Load` refuses. Labels are checked as class indices in
 floating point before any conversion to int, because converting NaN, an
 infinity or a value past int's range gives a different int on amd64 than on
 arm64.

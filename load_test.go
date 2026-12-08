@@ -212,3 +212,45 @@ func TestLoadNumClassBound(t *testing.T) {
 		t.Errorf("num_class %d: err %v, want %q", maxNumClass+1, err, want)
 	}
 }
+
+// Importance adds each feature's gains, and every reply that carries it is
+// JSON, so Load refuses a model whose gains are each finite but sum past the
+// float range: it would otherwise load, and then fail to encode its own info.
+func TestLoadRefusesOverflowingImportance(t *testing.T) {
+	const head = `{"version":1,"objective":"regression","num_class":1,"num_feature":2,"base":[0],"learning_rate":0.1,"rounds":[[{"nodes":[`
+	leaf := `{"leaf":true,"v":1}`
+	two := func(f2 string) string { // the root splits feature 0, its left child feature f2
+		return head + `{"f":0,"t":0.5,"l":1,"r":2,"g":1e308},{"f":` + f2 + `,"t":0.5,"l":3,"r":4,"g":1e308},` + leaf + `,` + leaf + `,` + leaf + `]}]]}`
+	}
+	if _, err := Load(strings.NewReader(two("1"))); err != nil { // two features, one gain each
+		t.Errorf("1e308 on two features: %v", err)
+	}
+	_, err := Load(strings.NewReader(two("0")))
+	if err == nil || !strings.Contains(err.Error(), "split gains on feature 0 sum past the float64 range") {
+		t.Errorf("1e308 twice on one feature: err %v, want a refusal", err)
+	}
+}
+
+// Fit writes only what Load takes: a fit whose finite gains sum past the float
+// range is refused, as one whose gain overflows is. Labels of 1e154 grow two
+// roots of about 1e308 on the one feature; 1e153 is ordinary.
+func TestFitRefusesOverflowingImportance(t *testing.T) {
+	X := [][]float64{{0}, {1}, {2}, {3}}
+	fit := func(a float64) (*Model, error) {
+		return Fit(X, []float64{-a, a, -a, a}, Params{Objective: Regression, Rounds: 6, MaxDepth: 2, LearningRate: 1, Lambda: -1, MinChildWeight: 0.5})
+	}
+	m, err := fit(1e153)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := m.Save(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(&buf); err != nil {
+		t.Errorf("a fit's own file: %v", err)
+	}
+	if _, err := fit(1e154); err == nil || !strings.Contains(err.Error(), "overflowed") {
+		t.Errorf("labels 1e154: err %v, want the overflow refusal", err)
+	}
+}

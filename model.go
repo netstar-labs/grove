@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -296,6 +297,17 @@ func (m *Model) Importance() []float64 {
 	return imp
 }
 
+// importanceOverflow returns the first feature whose importance is not finite,
+// its split gains each finite but summing past the float64 range, or -1.
+func (m *Model) importanceOverflow() int {
+	for f, g := range m.Importance() {
+		if math.IsNaN(g) || math.IsInf(g, 0) {
+			return f
+		}
+	}
+	return -1
+}
+
 // TreeCount reports the total number of trees in the ensemble.
 func (m *Model) TreeCount() int { return len(m.Rounds) * m.NumClass }
 
@@ -494,6 +506,11 @@ func (m *Model) validate() error {
 				return fmt.Errorf("grove: round %d class %d: %w", r, c, err)
 			}
 		}
+	}
+	// Importance sums gains: finite ones can still overflow, and every reply
+	// that carries it (info, /train) would fail to encode.
+	if f := m.importanceOverflow(); f >= 0 {
+		return fmt.Errorf("grove: the split gains on feature %d sum past the float64 range", f)
 	}
 	return nil
 }
