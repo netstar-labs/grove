@@ -186,6 +186,9 @@ func checkNames(req TrainRequest) error {
 		}
 		seen := make(map[string]bool, len(names))
 		for _, n := range names {
+			if len(n) > grove.MaxNameBytes {
+				return badInput("feature_names has a name of %d bytes; at most %d", len(n), grove.MaxNameBytes)
+			}
 			if seen[n] {
 				return badInput("feature_names has a duplicate name %q", n)
 			}
@@ -194,6 +197,11 @@ func checkNames(req TrainRequest) error {
 	}
 	if len(req.Classes) == 0 {
 		return nil
+	}
+	for _, n := range req.Classes {
+		if len(n) > grove.MaxNameBytes {
+			return badInput("classes has a name of %d bytes; at most %d", len(n), grove.MaxNameBytes)
+		}
 	}
 	var want int
 	switch req.Params.Objective {

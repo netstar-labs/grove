@@ -297,6 +297,27 @@ func (m *Model) Importance() []float64 {
 	return imp
 }
 
+// MaxNameBytes is the longest feature or class name Load takes, and the most
+// the server's /train accepts: a name is repeated in every reply that names a
+// feature or class, so an unbounded one multiplies a small request's reply.
+// Save refuses a longer one, so no file is written that Load would refuse.
+const MaxNameBytes = 1024
+
+// checkNames refuses a feature or class name over MaxNameBytes.
+func (m *Model) checkNames() error {
+	for i, n := range m.FeatureNames {
+		if len(n) > MaxNameBytes {
+			return fmt.Errorf("grove: feature name %d is %d bytes; at most %d", i, len(n), MaxNameBytes)
+		}
+	}
+	for i, n := range m.Classes {
+		if len(n) > MaxNameBytes {
+			return fmt.Errorf("grove: class name %d is %d bytes; at most %d", i, len(n), MaxNameBytes)
+		}
+	}
+	return nil
+}
+
 // importanceOverflow returns the first feature whose importance is not finite,
 // its split gains each finite but summing past the float64 range, or -1.
 func (m *Model) importanceOverflow() int {
@@ -320,6 +341,9 @@ func (m *Model) Save(w io.Writer) error {
 	c := *m
 	if c.Version < baseVersion {
 		return errVersion(c.Version)
+	}
+	if err := c.checkNames(); err != nil {
+		return err
 	}
 	sum, err := c.Sum()
 	if err != nil {
@@ -474,6 +498,9 @@ func (m *Model) validate() error {
 	}
 	if m.NumFeature > maxNumFeature {
 		return fmt.Errorf("grove: num_feature %d above the maximum %d", m.NumFeature, maxNumFeature)
+	}
+	if err := m.checkNames(); err != nil {
+		return err
 	}
 	if m.Ranges != nil && len(m.Ranges) != m.NumFeature {
 		return fmt.Errorf("grove: ranges has %d entries, want num_feature %d", len(m.Ranges), m.NumFeature)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 )
@@ -252,5 +253,32 @@ func TestFitRefusesOverflowingImportance(t *testing.T) {
 	}
 	if _, err := fit(1e154); err == nil || !strings.Contains(err.Error(), "overflowed") {
 		t.Errorf("labels 1e154: err %v, want the overflow refusal", err)
+	}
+}
+
+// A name comes back in every reply that names a feature or a class, so Load
+// takes none over MaxNameBytes, and Save writes none Load would refuse.
+func TestNameLength(t *testing.T) {
+	const head = `{"version":1,"objective":"regression","num_class":1,"num_feature":1,"base":[0],"learning_rate":0.1,"rounds":[],`
+	for _, field := range []string{"feature_names", "classes"} {
+		file := func(n int) string { return head + `"` + field + `":["` + strings.Repeat("x", n) + `"]}` }
+		if _, err := Load(strings.NewReader(file(MaxNameBytes))); err != nil {
+			t.Errorf("%s: a name of %d bytes: %v", field, MaxNameBytes, err)
+		}
+		if _, err := Load(strings.NewReader(file(MaxNameBytes + 1))); err == nil || !strings.Contains(err.Error(), "at most 1024") {
+			t.Errorf("%s: a name of %d bytes: err %v, want a refusal", field, MaxNameBytes+1, err)
+		}
+	}
+	m, err := Load(strings.NewReader(minimalModel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.FeatureNames = []string{strings.Repeat("é", MaxNameBytes/2+1)} // bytes, not characters
+	if err := m.Save(io.Discard); err == nil || !strings.Contains(err.Error(), "feature name 0 is 1026 bytes") {
+		t.Errorf("Save with a long name: err %v, want a refusal", err)
+	}
+	m.FeatureNames = []string{strings.Repeat("é", MaxNameBytes/2)}
+	if err := m.Save(io.Discard); err != nil {
+		t.Errorf("Save with a name of %d bytes: %v", MaxNameBytes, err)
 	}
 }
