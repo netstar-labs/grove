@@ -381,6 +381,9 @@ func (s *Server) Why(req WhyRequest) (WhyResponse, error) {
 	if limit := max(1, maxWhyWork/max(1, m.NumFeature)); len(req.Features) > limit {
 		return WhyResponse{}, badInput("%d rows; at most %d per request for a %d-feature model (use /predict with assess for many rows)", len(req.Features), limit, m.NumFeature)
 	}
+	if err := checkRowSize(len(req.Features), max(1, m.NumClass), maxPredictRows); err != nil {
+		return WhyResponse{}, err
+	}
 	if err := checkWhySize(m, len(req.Features)); err != nil {
 		return WhyResponse{}, err
 	}

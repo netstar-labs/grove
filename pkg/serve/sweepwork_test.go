@@ -2,6 +2,7 @@ package serve
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -104,5 +105,34 @@ func TestSweepWorkLimitHeadroom(t *testing.T) {
 	}
 	if s := float64(maxSweepWork) * 8e-9; s > 5 {
 		t.Errorf("a request at the limit can run about %.0f s at 8 ns per probe x tree", s)
+	}
+}
+
+// A /why carries K probabilities a row, and a /sweep K raw scores a regime, so
+// both are bounded by rows x classes against maxPredictRows, as /predict is.
+// Neither relies on the work limit, which is lifted here.
+func TestWhySweepClassLimit(t *testing.T) {
+	lower(t, &maxSweepWork, math.MaxInt)
+	h, X, ths, _ := sweepServer(t, grove.Params{Objective: grove.Multiclass, NumClass: 3, Rounds: 8, MaxDepth: 3})
+	lower(t, &maxPredictRows, 2*3) // two rows of three classes
+	if w, out := hreq(t, h, "POST", "/why", WhyRequest{Features: X[:2]}); w.Code != 200 {
+		t.Errorf("/why at the limit: %d %v, want 200", w.Code, out)
+	}
+	w, out := hreq(t, h, "POST", "/why", WhyRequest{Features: X[:3]})
+	want := "3 rows x 3 classes = 9; at most 6"
+	if msg, _ := out["error"].(string); w.Code != http.StatusBadRequest || !strings.Contains(msg, want) {
+		t.Errorf("/why over the limit: %d %v, want 400 containing %q", w.Code, out, want)
+	}
+	for f := range ths {
+		lower(t, &maxPredictRows, (ths[f]+1)*3) // one raw score per class in each regime
+		if w, out := hreq(t, h, "POST", "/sweep", SweepRequest{Row: X[0], Feature: &f}); w.Code != 200 {
+			t.Errorf("/sweep feature %d at the limit: %d %v, want 200", f, w.Code, out)
+		}
+		lower(t, &maxPredictRows, (ths[f]+1)*3-1)
+		w, out := hreq(t, h, "POST", "/sweep", SweepRequest{Row: X[0], Feature: &f})
+		want := fmt.Sprintf("feature %d: (%d distinct thresholds + 1) regimes x 3 classes = %d; at most %d", f, ths[f], (ths[f]+1)*3, (ths[f]+1)*3-1)
+		if msg, _ := out["error"].(string); w.Code != http.StatusBadRequest || !strings.Contains(msg, want) {
+			t.Errorf("/sweep feature %d over the limit: %d %v, want 400 containing %q", f, w.Code, out, want)
+		}
 	}
 }

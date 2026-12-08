@@ -293,8 +293,9 @@ take seconds a row; set `max_eval` lower to bound a request
 10000 / features rows, and at most 10000000 rows × nodes × depth (the model's
 total tree nodes and its deepest tree), and at most 500000000 rows × (distinct
 thresholds over all features + features) × trees (about four seconds; a
-regression model has no flips and is not charged this). `/sweep` takes at most
-500000000 (the feature's distinct thresholds + 1) × trees. For many rows, use
+regression model has no flips and is not charged this), and at most 600000
+rows × classes. `/sweep` takes at most 500000000 (the feature's distinct
+thresholds + 1) × trees, and 600000 (thresholds + 1) × classes. For many rows, use
 `/predict` with `assess`. `/train` takes at most 300000 trees (`Rounds` ×
 classes) and 2000000 rows × classes, and `/predict` at most 600000 rows ×
 classes. Cost is limited too: `/train` at 4000000000 rows × features × trees × depth (about a minute in

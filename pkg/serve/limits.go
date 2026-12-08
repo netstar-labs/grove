@@ -188,11 +188,17 @@ func checkFlipsSize(m *grove.Model, rows int) error {
 }
 
 // checkSweepSize refuses a /sweep of feature f that would cost more than
-// maxSweepWork: one probe per distinct threshold of f and one more.
+// maxSweepWork: one probe per distinct threshold of f and one more. It also
+// refuses a reply of more than maxPredictRows regimes x classes, each regime
+// carrying a raw score per class.
 func checkSweepSize(m *grove.Model, f int) error {
 	thresholds, trees := sweepShape(m, f)
 	if work := mul(thresholds+1, trees); work > maxSweepWork {
 		return badInput("feature %d: (%d distinct thresholds + 1) x %d trees = %d; at most %d per request", f, thresholds, trees, work, maxSweepWork)
+	}
+	k := max(1, m.NumClass)
+	if n := mul(thresholds+1, k); n > maxPredictRows {
+		return badInput("feature %d: (%d distinct thresholds + 1) regimes x %d classes = %d; at most %d per request", f, thresholds, k, n, maxPredictRows)
 	}
 	return nil
 }
