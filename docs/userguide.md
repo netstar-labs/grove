@@ -170,6 +170,7 @@ grove predict -model model.json -in data.csv
 grove eval -model model.json -in data.csv -target type
 
 # info — content hash (verified), training provenance, monotone constraints, per-feature training range and gain
+# (a feature with no name and zero gain is counted in one line, not listed)
 grove info -model model.json
 
 # why — per row: prediction, whether the model can speak to it, what drove it,

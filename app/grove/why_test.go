@@ -196,3 +196,45 @@ func TestWhyMethod(t *testing.T) {
 		t.Errorf("-method lime: %v", err)
 	}
 }
+
+// A model that declares millions of features lists the named ones and those
+// with gain, and says how many it left out; a model whose every feature is
+// named lists them all.
+func TestInfoOmitsUnnamedZeroGainFeatures(t *testing.T) {
+	dir := t.TempDir()
+	var sb strings.Builder
+	sb.WriteString("a,b,label\n")
+	for i := range 60 {
+		lbl := "no"
+		if i%2 == 0 {
+			lbl = "yes"
+		}
+		fmt.Fprintf(&sb, "%d,%d,%s\n", i%2*10+i%3, i%5, lbl)
+	}
+	data := writeCSV(t, dir, "d.csv", sb.String())
+	path := filepath.Join(dir, "m.json")
+	out := run(t, train, "-in", data, "-target", "label", "-rounds", "4", "-out", path)
+	if !strings.Contains(out, "top features") {
+		t.Fatal(out)
+	}
+	m, err := grove.LoadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := run(t, info, "-model", path); strings.Contains(out, "not listed") || !strings.Contains(out, "\na ") || !strings.Contains(out, "\nb ") {
+		t.Errorf("a fully named model must list every feature, with no footer:\n%s", out)
+	}
+
+	m.NumFeature, m.Ranges = 5000, nil // declared, never named, never split on
+	wide := filepath.Join(dir, "wide.json")
+	if err := m.SaveFile(wide); err != nil {
+		t.Fatal(err)
+	}
+	out = run(t, info, "-model", wide)
+	if n := strings.Count(out, "\n"); n > 20 {
+		t.Errorf("info printed %d lines for a model with 5000 declared features:\n%.600s", n, out)
+	}
+	if want := "(4998 features with no name and zero gain not listed)\n"; !strings.Contains(out, want) {
+		t.Errorf("info lacks %q:\n%.600s", want, out)
+	}
+}

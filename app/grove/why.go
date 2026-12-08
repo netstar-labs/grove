@@ -80,7 +80,12 @@ func info(args []string) error {
 	printCalibration(m)
 	imp := m.Importance()
 	fmt.Printf("%-28s %12s %12s %8s %8s %12s\n", "feature", "train min", "train max", "seen", "missing", "gain")
+	omitted := 0 // features with no name and no gain: a model can declare millions
 	for f := 0; f < m.NumFeature; f++ {
+		if f >= len(m.FeatureNames) && imp[f] == 0 {
+			omitted++
+			continue
+		}
 		lo, hi, seen, miss := "-", "-", "-", "-"
 		if f < len(m.Ranges) {
 			r := m.Ranges[f]
@@ -90,6 +95,9 @@ func info(args []string) error {
 			}
 		}
 		fmt.Printf("%-28s %12s %12s %8s %8s %12.1f\n", truncStr(featName(m, f), 28), lo, hi, seen, miss, imp[f])
+	}
+	if omitted > 0 {
+		fmt.Printf("(%d features with no name and zero gain not listed)\n", omitted)
 	}
 	return nil
 }
