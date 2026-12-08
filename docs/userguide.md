@@ -413,6 +413,7 @@ On a shared host, use `127.0.0.1` in client URLs, not `localhost`, or use `-unix
 with the socket in a directory only you can open (0700).
 The server does not limit how much it writes to `-dir`; put `-dir` on a
 filesystem where that is acceptable.
+Saved models get the file mode the process umask gives (0666 less the umask).
 A browser request from another site that is not GET, HEAD or OPTIONS gets a 403;
 `curl` and other tools that send no `Origin` or `Sec-Fetch-Site` header are not
 affected. On a loopback `-http` address, a request whose `Host` is not
@@ -422,6 +423,8 @@ the unix socket are not checked: a page can reach a wildcard bind through DNS
 rebinding, so bind a wildcard only on a network you trust.
 `serve -unix PATH` replaces a stale socket at PATH. It refuses a path that is
 another kind of file, or a socket another server is listening on, and leaves it.
+The socket's mode follows the umask; put it in a directory only you can open
+(0700).
 
 HTTP endpoints (the unix socket serves the same mux):
 
