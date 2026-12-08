@@ -1,6 +1,7 @@
 package grove
 
 import (
+	"errors"
 	"math"
 	"runtime"
 	"strconv"
@@ -72,6 +73,8 @@ type treeParams struct {
 	// mono holds a monotone constraint per feature (+1 rising, -1 falling,
 	// 0 free), or nil for none; nil keeps the unconstrained arithmetic.
 	mono []int
+	// room is how many nodes the tree may have, or 0 for no cap.
+	room int
 }
 
 // Building a node's histogram fans out across workers only when it pays: at
@@ -137,12 +140,22 @@ type builder struct {
 	// overflow is set when the root's own score overflows, which leaves every
 	// gain NaN so that no split can win. Fit reports it as a failed fit.
 	overflow bool
+	// capped is set when the tree would pass treeParams.room; growing stops
+	// there, so a cap bounds memory as the tree grows, not after it.
+	capped bool
 }
 
+// buildTree's two ways to fail: the gradient sums were too large to compare
+// splits (see builder.overflow), or the tree would pass treeParams.room.
+var (
+	errTreeOverflow = errors.New("grove: tree gradient sums overflowed")
+	errNodeCap      = errors.New("grove: tree passed its node cap")
+)
+
 // buildTree grows a single regression tree over idx, taking histogram buffers
-// from the shared arena. It reports false when the gradient sums were too
-// large to compare splits (see builder.overflow).
-func buildTree(bt [][]uint8, edges [][]float64, g, h []float64, idx []int, p treeParams, ar *arena) (tree, bool) {
+// from the shared arena. It returns errTreeOverflow or errNodeCap when the tree
+// could not be built.
+func buildTree(bt [][]uint8, edges [][]float64, g, h []float64, idx []int, p treeParams, ar *arena) (tree, error) {
 	nWorkers := 1
 	if ar.d >= minParFeatures {
 		nWorkers = min(runtime.GOMAXPROCS(0), ar.d) // both at least 1 here
@@ -151,7 +164,13 @@ func buildTree(bt [][]uint8, edges [][]float64, g, h []float64, idx []int, p tre
 	hg, hh := ar.get()
 	b.buildHist(idx, hg, hh)
 	b.grow(idx, 0, hg, hh, math.Inf(-1), math.Inf(1))
-	return *b.t, !b.overflow
+	switch {
+	case b.capped:
+		return tree{}, errNodeCap
+	case b.overflow:
+		return tree{}, errTreeOverflow
+	}
+	return *b.t, nil
 }
 
 // score is the regularized similarity term G²/(H+λ) that appears three times in
@@ -163,6 +182,11 @@ func score(G, H, lambda float64) float64 { return G * G / (H + lambda) }
 // With monotone constraints, every leaf value in the subtree (before the
 // learning rate) lies in [lo, hi].
 func (b *builder) grow(idx []int, depth int, hg, hh []float64, lo, hi float64) int {
+	if b.capped || b.p.room > 0 && len(b.t.Nodes) >= b.p.room {
+		b.capped = true // the tree is discarded; unwind without growing more
+		b.ar.put(hg, hh)
+		return 0
+	}
 	// node totals: feature 0 occupies indices [0, nb[0]); every sample lands in
 	// one of its bins, so summing that region is the node's (G,H).
 	var G, H float64

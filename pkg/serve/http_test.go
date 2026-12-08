@@ -257,6 +257,7 @@ func TestWorkLimitsHeadroom(t *testing.T) {
 		{"train rows x classes", maxTrainRows, 6160 * 3},
 		{"predict rows x classes", maxPredictRows, 5187},
 		{"why rows x nodes x depth", maxWhyTreeWork, 2 * 9706 * 4},
+		{"train nodes", maxTrainNodes, 9706}, // the largest example model
 		// the largest documented HTTP requests (latency README): a /train of
 		// 3000 rows x 5 features x 200 trees at depth 5, a /predict of 1000 rows
 		{"train rows x features x trees x depth", maxTrainWork, 3000 * 5 * 200 * 5},
@@ -266,10 +267,11 @@ func TestWorkLimitsHeadroom(t *testing.T) {
 			t.Errorf("%s: limit %d is under 100 x the documented %d", c.name, c.limit, c.using)
 		}
 	}
-	// The slowest fit measured per unit was 13.4 ns per row x feature x tree x
-	// depth (256 rows x 20000 features, depth 6, on an arm64 laptop); 1000+ rows
-	// of few features run 1.6 to 7. A /train at the limit must stay near a minute
-	// even in that shape.
+	// The slowest fit measured per unit over many features was 13.4 ns per row x
+	// feature x tree x depth (256 rows x 20000 features, depth 6, on an arm64
+	// laptop); 1000+ rows of few features run 1.6 to 7. A /train at the limit
+	// must stay near a minute even in that shape. (Deep trees over one feature
+	// ran 27 ns; maxTrainNodes bounds that shape.)
 	if s := float64(maxTrainWork) * 13.4e-9; s > 75 {
 		t.Errorf("a /train at the limit can run about %.0f s in the slowest shape measured", s)
 	}

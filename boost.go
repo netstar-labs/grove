@@ -41,6 +41,11 @@ type Options struct {
 	// checks that every tree keeps them. Nil, or all zeros, constrains
 	// nothing.
 	Monotone []int
+	// MaxNodes caps the tree nodes the fit may grow, all trees together, and
+	// bounds its memory: about 500 bytes a node at the peak. The fit stops with
+	// an error as soon as the next node would pass it, and it counts the
+	// trees early stopping later drops. 0 is no cap. Not saved with the model.
+	MaxNodes int
 }
 
 // FitWith is Fit with per-row options: groups for the early-stopping hold-out
@@ -73,6 +78,9 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 	p, groups, w, mono := o.Params, o.Groups, o.Weights, o.Monotone
 	if err := p.fill(); err != nil {
 		return nil, err
+	}
+	if o.MaxNodes < 0 {
+		return nil, errors.New("grove: MaxNodes must not be negative")
 	}
 	n := len(X)
 	if n == 0 || len(y) != n {
@@ -268,6 +276,26 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 
 	ar := newArena(bnr.edges) // node-histogram buffer pool, shared across all trees
 
+	// build grows one tree, within what is left of MaxNodes.
+	nodes := 0
+	build := func(g, h []float64, idx []int) (tree, error) {
+		if o.MaxNodes > 0 {
+			if tp.room = o.MaxNodes - nodes; tp.room <= 0 {
+				return tree{}, errNodeCap
+			}
+		}
+		t, err := buildTree(bt, bnr.edges, g, h, idx, tp, ar)
+		nodes += len(t.Nodes)
+		return t, err
+	}
+	// failed is the fit's error for a tree build's.
+	failed := func(err error) error {
+		if err == errNodeCap {
+			return fmt.Errorf("grove: the fit would pass MaxNodes, %d tree nodes; lower Rounds or MaxDepth, or raise MinChildWeight or Gamma", o.MaxNodes)
+		}
+		return overflowed
+	}
+
 	bestRound, bestLoss, since := -1, math.Inf(1), 0
 	for round := 0; round < p.Rounds; round++ {
 		trees := make([]tree, k)
@@ -287,9 +315,9 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 					h[i] *= w[i]
 				}
 			}
-			t, ok := buildTree(bt, bnr.edges, g, h, sample(), tp, ar)
-			if !ok {
-				return nil, overflowed
+			t, err := build(g, h, sample())
+			if err != nil {
+				return nil, failed(err)
 			}
 			for i := range raw {
 				raw[i][0] += t.predict(X[i])
@@ -312,9 +340,9 @@ func fit(X [][]float64, y []float64, o Options) (*Model, error) {
 				}
 			}
 			for c := 0; c < k; c++ {
-				t, ok := buildTree(bt, bnr.edges, gc[c], hc[c], sample(), tp, ar)
-				if !ok {
-					return nil, overflowed
+				t, err := build(gc[c], hc[c], sample())
+				if err != nil {
+					return nil, failed(err)
 				}
 				for i := range raw {
 					raw[i][c] += t.predict(X[i])

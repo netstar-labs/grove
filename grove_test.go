@@ -2,6 +2,7 @@ package grove
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"math"
 	"math/rand"
@@ -595,5 +596,47 @@ func TestFitRefusesNegativeGamma(t *testing.T) {
 	}
 	if _, err := Fit(X, y, Params{Rounds: 3, Gamma: 0.5}); err != nil {
 		t.Errorf("Gamma 0.5: %v", err)
+	}
+}
+
+// MaxNodes caps the nodes of every tree the fit grows. A fit that needs no
+// more than the cap is the uncapped fit, bit for bit; one more node and the
+// fit is refused, for Binary and for Multiclass (where the cap spans the
+// classes' trees) alike.
+func TestFitWithMaxNodes(t *testing.T) {
+	X, y := genXOR(300, 5)
+	for _, p := range []Params{
+		{Rounds: 20, MaxDepth: 5, MinChildWeight: 1e-6},
+		{Objective: Multiclass, NumClass: 3, Rounds: 8, MaxDepth: 5, MinChildWeight: 1e-6},
+	} {
+		Xf, yf := X, y
+		if p.Objective == Multiclass {
+			Xf, yf = gen3(300, 5)
+		}
+		free, err := FitWith(Xf, yf, Options{Params: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		total := 0
+		for _, round := range free.Rounds {
+			for _, tr := range round {
+				total += len(tr.Nodes)
+			}
+		}
+		capped, err := FitWith(Xf, yf, Options{Params: p, MaxNodes: total})
+		if err != nil {
+			t.Fatalf("%s: MaxNodes = the %d nodes it needs: %v", p.Objective, total, err)
+		}
+		a, _ := free.Sum()
+		if b, _ := capped.Sum(); a != b {
+			t.Errorf("%s: a cap it does not reach changed the model", p.Objective)
+		}
+		_, err = FitWith(Xf, yf, Options{Params: p, MaxNodes: total - 1})
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("MaxNodes, %d tree nodes", total-1)) {
+			t.Errorf("%s: MaxNodes %d (one under): error %v, want a refusal naming it", p.Objective, total-1, err)
+		}
+	}
+	if _, err := FitWith(X, y, Options{MaxNodes: -1}); err == nil {
+		t.Error("negative MaxNodes accepted")
 	}
 }

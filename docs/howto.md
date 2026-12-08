@@ -297,8 +297,9 @@ regression model has no flips and is not charged this), and at most 600000
 rows × classes. `/sweep` takes at most 500000000 (the feature's distinct
 thresholds + 1) × trees, and 600000 (thresholds + 1) × classes. For many rows, use
 `/predict` with `assess`. `/train` takes at most 300000 trees (`Rounds` ×
-classes) and 2000000 rows × classes, and `/predict` at most 600000 rows ×
-classes. Cost is limited too: `/train` at 4000000000 rows × features × trees × depth (about a minute in
+classes), 2000000 rows × classes and 2000000 tree nodes in all (about 1 GB while
+it fits), and `/predict` at most 600000 rows × classes. Cost is limited too:
+`/train` at 4000000000 rows × features × trees × depth (about a minute in
 the slowest shape measured, a few hundred rows of many features; most fits take
 far less), `/predict` at 800000000 rows × trees × depth (about five seconds).
 `/tune`, `/calibrate` and `/coverage` score every row, so they take `/predict`'s

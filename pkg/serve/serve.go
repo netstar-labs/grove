@@ -150,7 +150,7 @@ func (s *Server) Train(req TrainRequest) (TrainResponse, error) {
 	if err := checkTrainSize(req); err != nil {
 		return TrainResponse{}, err
 	}
-	m, err := grove.FitWith(req.Features, req.Labels, grove.Options{Params: req.Params, Groups: req.Groups, Weights: req.Weights, Monotone: req.Monotone})
+	m, err := grove.FitWith(req.Features, req.Labels, grove.Options{Params: req.Params, Groups: req.Groups, Weights: req.Weights, Monotone: req.Monotone, MaxNodes: maxTrainNodes})
 	if err != nil {
 		return TrainResponse{}, err
 	}

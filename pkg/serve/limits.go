@@ -11,7 +11,8 @@ import (
 // (docs/howto.md and the example walkthroughs):
 //
 //	/train    3000 rounds (fraud README, with early stopping), 1 class: 3000 trees;
-//	          10446 rows (fraud) or 6160 rows x 3 classes (trading): 18480
+//	          10446 rows (fraud) or 6160 rows x 3 classes (trading): 18480;
+//	          9706 nodes (the largest example model)
 //	/predict  5187 rows (fraud test set, scored with the CLI); 1000 over HTTP (latency)
 //	/why      2 rows (phishing README) on the largest example model: 9706 nodes, depth 4
 //
@@ -21,15 +22,22 @@ var (
 	maxTrainRows   = 2_000_000  // rows x classes
 	maxPredictRows = 600_000    // rows x classes
 	maxWhyTreeWork = 10_000_000 // rows x nodes x depth
+	// A fit holds about 480 bytes a node at its peak (measured through Train:
+	// 1.24 GB at 10000 trees of 245 nodes), so this is about 1 GB. The limits
+	// above do not bound it: one feature, deep trees and a small MinChildWeight
+	// grow a tree of hundreds of nodes from a few rows.
+	maxTrainNodes = 2_000_000 // nodes, all trees of the fit
 	// Run time follows the product, which the limits above do not bound
 	// together. Scoring costs about 6 ns per row x tree x depth. A fit costs
-	// 1.6 to 2 ns per row x feature x tree x depth on thousands of rows, but up
+	// 1.6 to 2 ns per row x feature x tree x depth on thousands of rows, up
 	// to 13.4 ns on a few hundred rows of many features, where each node's scan
-	// of every feature's bins outweighs the rows (measured on an arm64 laptop).
-	// These allow about a minute of fitting in that slowest shape, and about
-	// 5 s of scoring. The largest documented fit, 10446 rows x 11 features x
-	// 800 trees x depth 4 (fraud loop), is 9% of the limit; the largest HTTP
-	// /predict, 1000 rows x 200 trees x depth 5 (latency), is 0.1%.
+	// of every feature's bins outweighs the rows, and about 27 ns on deep trees
+	// over one feature (measured on an arm64 laptop). The first limit allows about a minute of fitting in the many-
+	// feature shape, and about 5 s of scoring. In the deep shape it would allow
+	// nearly two minutes and some 35 GB, so maxTrainNodes bounds that. The
+	// largest documented fit, 10446 rows x 11 features x 800 trees x depth 4
+	// (fraud loop), is 9% of the limit; the largest HTTP /predict, 1000 rows x
+	// 200 trees x depth 5 (latency), is 0.1%.
 	maxTrainWork   = 4_000_000_000 // rows x features x trees x depth
 	maxPredictWork = 800_000_000   // rows x trees x depth
 )

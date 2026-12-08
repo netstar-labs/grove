@@ -274,8 +274,8 @@ func TestMonotoneSubnormal(t *testing.T) {
 				for i := range g {
 					g[i], h[i] = cur[i]-y[i], 1
 				}
-				tr, ok := buildTree(bt, bnr.edges, g, h, iota0(n), tp, ar)
-				if !ok {
+				tr, err := buildTree(bt, bnr.edges, g, h, iota0(n), tp, ar)
+				if err != nil {
 					t.Fatalf("seed %d, %+d: overflow", seed, c)
 				}
 				for i := range cur {
