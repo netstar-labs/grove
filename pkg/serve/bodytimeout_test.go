@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -106,5 +107,67 @@ func TestRefusedBodyIsNotDrained(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusBadRequest || !resp.Close {
 		t.Errorf("a bad body: %d, close %v; want 400 and Connection: close", resp.StatusCode, resp.Close)
+	}
+}
+
+// expectReplyThenClose reads the server's reply on c and then requires the
+// server to close the connection within d: a read to EOF, not a timeout.
+func expectReplyThenClose(t *testing.T, c net.Conn, d time.Duration) *http.Response {
+	t.Helper()
+	_ = c.SetReadDeadline(time.Now().Add(d))
+	rd := bufio.NewReader(c)
+	resp, err := http.ReadResponse(rd, nil)
+	if err != nil {
+		t.Fatalf("no reply within %v: %v", d, err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if _, err := rd.ReadByte(); err != io.EOF {
+		t.Fatalf("the server did not close the connection within %v after a %d (read: %v)", d, resp.StatusCode, err)
+	}
+	return resp
+}
+
+// A refused body is not only answered but released: the server closes the
+// connection at once, even though the client has sent a fraction of the body
+// it declared (or no end to a chunked one) and has stopped. net/http would
+// otherwise read the rest of a small body with no deadline and hold the
+// socket until the client closed it.
+func TestRefusedBodyClosesTheConnection(t *testing.T) {
+	srv := httptest.NewServer(New(t.TempDir()).Handler())
+	defer srv.Close()
+	for _, c := range []struct{ name, head, body string }{
+		{"bad first byte, Content-Length", "Content-Length: 100000\r\n", "x"},
+		{"bad chunked body", "Transfer-Encoding: chunked\r\n", "10\r\nxxxxxxxxxxxxxxxx\r\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			fmt.Fprintf(conn, "POST /predict HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\n%s\r\n%s", srv.Listener.Addr(), c.head, c.body)
+			if resp := expectReplyThenClose(t, conn, 2*time.Second); resp.StatusCode != http.StatusBadRequest {
+				t.Errorf("%d, want 400", resp.StatusCode)
+			}
+		})
+	}
+}
+
+// A body that is too slow (408) is released too.
+func TestStalledBodyClosesTheConnection(t *testing.T) {
+	old := bodyReadTimeout
+	bodyReadTimeout = 200 * time.Millisecond
+	defer func() { bodyReadTimeout = old }()
+	srv := httptest.NewServer(New(t.TempDir()).Handler())
+	defer srv.Close()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "POST /predict HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n{", srv.Listener.Addr())
+	if resp := expectReplyThenClose(t, conn, 3*time.Second); resp.StatusCode != http.StatusRequestTimeout {
+		t.Errorf("%d, want 408", resp.StatusCode)
 	}
 }

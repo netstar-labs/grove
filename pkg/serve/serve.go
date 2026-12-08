@@ -612,11 +612,23 @@ var bodyReadTimeout = time.Minute
 // default), and so is anything but white space after the value. An error is a
 // 400, a 413 when the body is over maxBody, or a 408 when it is not all sent
 // within bodyReadTimeout. The deadline is lifted once the body is read, so the
-// work the request asks for has no deadline.
+// work the request asks for has no deadline; after a refusal it is set to now,
+// so the connection closes without waiting for the rest of the body.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(bodyReadTimeout)) // not supported by a test recorder: no deadline there
-	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	ok := false
+	defer func() {
+		if ok {
+			_ = rc.SetReadDeadline(time.Time{})
+		} else {
+			// A refused body: net/http reads what is left of a small one
+			// before it closes the connection, and with no deadline a client
+			// that stops sending holds the socket. With the deadline passed
+			// that read fails at once.
+			_ = rc.SetReadDeadline(time.Now())
+		}
+	}()
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(v)
@@ -642,6 +654,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 		writeErr(w, code, err)
 		return false
 	}
+	ok = true
 	return true
 }
 
