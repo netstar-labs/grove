@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/netstar-labs/grove"
@@ -529,12 +530,52 @@ func (s *Server) Handler() http.Handler {
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 
+// maxInFlight is the most body bytes the requests being handled may declare
+// together. A request weighs its Content-Length, or maxBody when that is
+// unknown (chunked) or larger; decoding a refused or hostile body still takes
+// many times its size in memory (see maxBody), and nothing else limits how
+// many are decoded at once. A request that would pass the budget is a 503 at
+// once, its body unread. Small bodies do not meet it in practice: it is four
+// maximum bodies. A variable only so a test can lower it.
+var maxInFlight = 4 * maxBody
+
+// inFlight is the weight of the requests being handled, in bytes.
+var inFlight atomic.Int64
+
+// admit adds n to inFlight unless that passes maxInFlight.
+func admit(n int64) bool {
+	for {
+		cur := inFlight.Load()
+		if cur+n > maxInFlight {
+			return false
+		}
+		if inFlight.CompareAndSwap(cur, cur+n) {
+			return true
+		}
+	}
+}
+
 // post decodes a JSON body of type Req, calls a core method, and writes its
 // response — the shared shape of the body-taking handlers. An error is a 409
 // when it is the server's state (no model, or a model too old for the tool),
-// and a 400 otherwise.
+// and a 400 otherwise. A request is a 503 with Retry-After when the bodies
+// being handled already weigh maxInFlight.
 func post[Req, Resp any](fn func(Req) (Resp, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		weight := r.ContentLength
+		if weight < 0 || weight > maxBody {
+			weight = maxBody
+		}
+		if !admit(weight) {
+			// Not read, so net/http would read the rest of a small body before
+			// it closed the connection: pass the deadline, as decode does.
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+			w.Header().Set("Retry-After", "1")
+			w.Header().Set("Connection", "close")
+			writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("the server is busy with other requests' bodies (at most %d bytes at once); retry in a moment", maxInFlight))
+			return
+		}
+		defer inFlight.Add(-weight)
 		var req Req
 		if !decode(w, r, &req) {
 			return

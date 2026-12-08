@@ -476,6 +476,7 @@ a missing value as `null` and an open end of a range as `"+Inf"` / `"-Inf"`.
 | 408 | the body was not all sent within a minute of the headers |
 | 413 | a body over 32 MiB (about 150000 rows of 20 features; split a larger batch, or score it with `grove predict`) |
 | 500 | the disk fails on a save (`/save`, or the `save` of `/train` or `/calibrate`, which then also says `"current": true`: the new model is current but not saved), or on `/load`, or a stored model will not load (corrupt, or its hash does not match); a model that scores a row as NaN or ±Inf in `/predict`, `/why` or `/sweep` (its leaf values overflow; the error names the model's hash and the row); a reply that cannot be encoded; a bug, never a 200 with an empty body |
+| 503 | the bodies of the requests being handled already add up to 128 MiB, counting each request's `Content-Length` (32 MiB for a chunked one); the reply has `Retry-After: 1` and the connection closes. Retry in a moment |
 
 A model saved before the why tools still works with `/why` (its `notes` say
 what it cannot do), `/sweep` and `/tune` (an `overlap_note` instead of

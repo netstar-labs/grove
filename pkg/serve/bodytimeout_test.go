@@ -171,3 +171,66 @@ func TestStalledBodyClosesTheConnection(t *testing.T) {
 		t.Errorf("%d, want 408", resp.StatusCode)
 	}
 }
+
+// waitInFlight waits until the weight of the requests being handled is n.
+func waitInFlight(t *testing.T, n int64) {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); inFlight.Load() != n; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("in-flight weight is %d, want %d", inFlight.Load(), n)
+		}
+	}
+}
+
+// Requests are admitted by the bytes their bodies declare: while one holds
+// most of the budget, one that would pass it is a 503 with Retry-After (and
+// its connection closes), a small one still fits, and once the first is gone
+// the same large request is served.
+func TestInFlightBodyBudget(t *testing.T) {
+	oldMax, oldIn := maxBody, maxInFlight
+	maxBody, maxInFlight = 900, 1000
+	defer func() { maxBody, maxInFlight = oldMax, oldIn }()
+	srv := httptest.NewServer(New(t.TempDir()).Handler())
+	defer srv.Close()
+	addr := srv.Listener.Addr().String()
+	open := func(head string, body string) net.Conn {
+		t.Helper()
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		fmt.Fprintf(c, "POST /predict HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\n%s\r\n%s", addr, head, body)
+		return c
+	}
+	pad := func(n int) string { // a valid /predict body of n bytes
+		const a, b = `{"features":`, `[[1,2]]}`
+		return a + strings.Repeat(" ", n-len(a)-len(b)) + b
+	}
+
+	first := open("Content-Length: 800\r\n", "{") // holds 800 of 1000 while its body is unfinished
+	waitInFlight(t, 800)
+
+	for _, head := range []string{"Content-Length: 800\r\n", "Transfer-Encoding: chunked\r\n"} { // 800, and maxBody (900), would pass 1000
+		resp := expectReplyThenClose(t, open(head, "1\r\n{\r\n"), 2*time.Second)
+		if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") != "1" {
+			t.Errorf("%q over the budget: %d, Retry-After %q; want 503 and 1", head, resp.StatusCode, resp.Header.Get("Retry-After"))
+		}
+	}
+	small := pad(100)
+	small200 := open(fmt.Sprintf("Content-Length: %d\r\n", len(small)), small) // 800 + 100 fits
+	_ = small200.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if resp, err := http.ReadResponse(bufio.NewReader(small200), nil); err != nil || resp.StatusCode != http.StatusConflict {
+		t.Errorf("a small body beside the first: %v %v, want 409 (no model: past the decoder)", resp, err)
+	}
+
+	first.Close()
+	waitInFlight(t, 0)
+	big := pad(800)
+	c := open(fmt.Sprintf("Content-Length: %d\r\n", len(big)), big)
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if resp, err := http.ReadResponse(bufio.NewReader(c), nil); err != nil || resp.StatusCode != http.StatusConflict {
+		t.Errorf("the large body after the first was released: %v %v, want 409", resp, err)
+	}
+	waitInFlight(t, 0)
+}
