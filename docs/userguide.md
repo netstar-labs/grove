@@ -154,7 +154,7 @@ The CLI operates on any CSV feature matrix with a header row. Non-feature column
 the header is an error, but the default list may name columns a file lacks. Every remaining column must be
 numeric, and `-target` names the label column; its cells are trimmed and may not
 be empty. A byte-order mark at the start of the file (Excel's "CSV UTF-8") is
-ignored. Two columns may not share a name. A word left over after the flags is
+ignored. Two columns may not share a name, and a line may hold at most 65536 fields (commas inside quotes count). A word left over after the flags is
 an error, and a boolean flag is turned off with `-flag=false`, not `-flag false`.
 
 ```sh

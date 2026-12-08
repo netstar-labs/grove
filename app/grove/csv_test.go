@@ -275,3 +275,28 @@ func TestTrainSeedZeroIsTheDefaultSeed(t *testing.T) {
 		t.Error("-seed 0 and -seed 1 fit different models, but 0 is the default seed 1")
 	}
 }
+
+// A record with more fields than maxFields is refused before the reader parses
+// it, with the line and the cap; one at the cap is read.
+func TestReadCSVCapsFieldsPerRecord(t *testing.T) {
+	old := maxFields
+	maxFields = 3
+	defer func() { maxFields = old }()
+	dir := t.TempDir()
+	for _, c := range []struct{ name, text, want string }{
+		{"wide header", "a,b,c,d\n1,2,3,4\n", "line 1: more than 3 fields"},
+		{"wide row", "a,b\n1,2\n\n1,2,3,4,5\n", "line 4: more than 3 fields"},
+		{"after a quoted line break", "a,b\n\"x\ny\",2\n1,2,3,4\n", "line 4: more than 3 fields"},
+		{"at the cap", "a,b,c\n1,2,3\n", ""},
+	} {
+		_, rows, _, err := readCSV(writeCSV(t, dir, "w.csv", c.text))
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: %v", c.name, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: error %v, want one with %q", c.name, err, c.want)
+		case c.want == "" && len(rows) != 1:
+			t.Errorf("%s: %d rows, want 1", c.name, len(rows))
+		}
+	}
+}

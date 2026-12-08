@@ -55,6 +55,39 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 	return fmt.Errorf("unexpected argument %q", w)
 }
 
+// maxFields is the most fields one CSV record may have. The standard reader
+// parses a whole record before it returns it, at about 48 bytes of memory per
+// input byte for tiny fields, so one long line could take a gigabyte. Every
+// example dataset has 13 columns or fewer; 65536 is far above any dataset the
+// CLI trains in memory, and a record at the cap takes a few MB.
+var maxFields = 1 << 16
+
+// fieldCap passes r through and fails the read, with the line number, as soon
+// as one line holds more than maxFields fields, which the reader would
+// otherwise parse whole. It counts commas, quoted or not, so a quoted cell with
+// tens of thousands of commas is refused too.
+type fieldCap struct {
+	r      io.Reader
+	line   int // line of the next byte, from 1
+	commas int // commas so far on this line
+}
+
+func (f *fieldCap) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	for i, b := range p[:n] {
+		switch b {
+		case '\n':
+			f.line++
+			f.commas = 0
+		case ',':
+			if f.commas++; f.commas >= maxFields {
+				return i, fmt.Errorf("line %d: more than %d fields in one record; split the file or drop columns", f.line, maxFields)
+			}
+		}
+	}
+	return n, err
+}
+
 // readCSV loads a CSV with a header row, returning the header and data rows.
 // lines[i] is the line of the file that rows[i] starts on. It is not i+2: the
 // reader skips blank lines, and a quoted cell can span several lines.
@@ -66,7 +99,7 @@ func readCSV(path string) (header []string, rows [][]string, lines []int, err er
 	defer f.Close()
 	var recs [][]string
 	var recLines []int
-	r := csv.NewReader(f)
+	r := csv.NewReader(&fieldCap{r: f, line: 1})
 	for {
 		rec, err := r.Read()
 		if err == io.EOF {
