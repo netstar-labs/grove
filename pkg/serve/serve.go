@@ -317,6 +317,18 @@ func (s *Server) Load(name string) (ModelInfo, error) {
 	if err != nil {
 		return ModelInfo{}, err
 	}
+	// Only a regular file is opened: open(2) of a FIFO blocks until something
+	// writes to it, which would hold this request (and an MCP session) forever.
+	// Stat, not Lstat, because a model file may be a symlink. A file replaced
+	// by a FIFO between this and the open is not caught; whoever can do that
+	// can already write the models directory.
+	fi, err := os.Stat(path)
+	if err != nil {
+		return ModelInfo{}, diskErr(name, err) // a missing file is os.ErrNotExist, a 404
+	}
+	if !fi.Mode().IsRegular() {
+		return ModelInfo{}, badInput("model %q is not a regular file", name)
+	}
 	m, err := grove.LoadFile(path)
 	if err != nil {
 		return ModelInfo{}, diskErr(name, err)

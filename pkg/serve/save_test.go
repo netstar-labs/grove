@@ -136,7 +136,7 @@ func TestLoadFailureReplies(t *testing.T) {
 		{"a%2Fb", http.StatusBadRequest, false},
 		{"corrupt", http.StatusInternalServerError, false},
 		{"badhash", http.StatusInternalServerError, false},
-		{"adir", http.StatusInternalServerError, false},
+		{"adir", http.StatusBadRequest, false}, // not a regular file: Load does not open it
 		{"noaccess", http.StatusInternalServerError, os.Geteuid() == 0},
 	} {
 		if c.skip {
