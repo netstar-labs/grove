@@ -80,8 +80,9 @@ type Counterfactual struct {
 
 // CounterfactualResult is the input's own class and the answers, cheapest
 // first. Complete reports that the search ran to the end, so Found is exactly
-// the N cheapest; when false, the search needed more than MaxEval, or visited
-// more than 16 million pairs of features, and cheaper answers may exist.
+// the N cheapest; when false, the search needed more than MaxEval, visited more
+// than 16 million pairs of features, or met a pair whose grid was too big to
+// build, and cheaper answers may exist.
 type CounterfactualResult struct {
 	Class     int
 	Found     []Counterfactual
@@ -167,7 +168,7 @@ func (m *Model) Counterfactuals(x []float64, opts CounterfactualOptions) (*Count
 	if maxF == 2 {
 		s.searchPairs(single)
 	}
-	s.res.Complete = !s.over()
+	s.res.Complete = !s.over() && !s.skip
 	return s.res, nil
 }
 
@@ -254,6 +255,16 @@ func (s *cfSearch) searchPairs(single []float64) {
 // minutes. A search that reaches the cap stops with Complete false.
 var maxPairVisits = 1 << 24
 
+// maxGridCells bounds one pair's grid: the classes times (I+1)(J+1) floats of
+// difference array, for I and J moves of the two features, and as many scores
+// again. It is about 128 MiB of float64 for each of the two, more than any pair
+// of a binary model needs (I = J = 4000), and it is what stops a model with
+// thousands of classes from needing gigabytes in one request: every class's
+// layer is needed to find the argmax, so the grid grows with the class count
+// while the budget (I*J, one per cell) does not. A pair over the cap is left
+// out and the search reports Complete false; the answers it finds are unchanged.
+var maxGridCells = 1 << 24
+
 // cfSearch is the state of one Counterfactuals call.
 type cfSearch struct {
 	m      *Model
@@ -273,6 +284,7 @@ type cfSearch struct {
 	diff   []float64               // scratch for grid: the difference arrays
 	cells  []float64               // scratch for grid: the scores it returns, valid until the next call
 	out    bool                    // the budget ran out
+	skip   bool                    // a pair was left out for its grid's size, so the search is not complete
 	pairs  int                     // pairs visited so far, counted apart from res.Evaluated
 	raw0   []float64               // x's raw scores, computed once; baseWithout clones it per call
 }
@@ -558,6 +570,10 @@ func (s *cfSearch) searchPair(f, g int, limit float64) {
 	trees := s.involved(f, g)
 	base := s.baseWithout(trees)
 	if !s.possible(base, trees, f, g, min(limit, s.bound())) {
+		return
+	}
+	if len(base)*(len(mf)+1)*(len(mg)+1) > maxGridCells {
+		s.skip = true
 		return
 	}
 	if !s.spend(len(mf) * len(mg)) {

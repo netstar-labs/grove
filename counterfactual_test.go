@@ -804,3 +804,38 @@ func TestCounterfactualMemoisedBaseSameResults(t *testing.T) {
 		t.Errorf("evaluated %d, found %d; the search before the fix: 227 and 2", a.Evaluated, len(a.Found))
 	}
 }
+
+// A pair's grid holds a layer per class, so its memory grows with the class
+// count while the budget counts one per cell. A pair whose grid is over
+// maxGridCells is left out and the search says Complete false; nothing else
+// about it changes, and a pair left out is not charged to Evaluated.
+func TestCounterfactualGridCap(t *testing.T) {
+	X, y := cfData(800, 4, 3)
+	m, err := Fit(X, y, Params{Objective: Multiclass, NumClass: 3, Rounds: 20, MaxDepth: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := []float64{0.2, 0.2, 0.5, 0.5, 0.5, 0.5}
+	full := checkCF(t, "uncapped", m, x, CounterfactualOptions{N: 8})
+	if len(full.Found) == 0 {
+		t.Fatal("the model gives no pair answer to cap")
+	}
+	defer func(v int) { maxGridCells = v }(maxGridCells)
+	maxGridCells = 1000000 // roomy: the same search
+	if r, _ := m.Counterfactuals(x, CounterfactualOptions{N: 8}); !r.Complete || fmt.Sprint(r.Found) != fmt.Sprint(full.Found) || r.Evaluated != full.Evaluated {
+		t.Errorf("a roomy cap changed the search: %+v", r)
+	}
+	maxGridCells = 100 // every grid of three classes is bigger
+	r, err := m.Counterfactuals(x, CounterfactualOptions{N: 8})
+	if err != nil || r.Complete {
+		t.Fatalf("pair grids over the cap: %+v %v, want Complete false", r, err)
+	}
+	if r.Evaluated >= full.Evaluated {
+		t.Errorf("Evaluated %d, with pairs left out it should be under %d", r.Evaluated, full.Evaluated)
+	}
+	for _, cf := range r.Found {
+		if len(cf.Changes) > 1 {
+			t.Errorf("a pair answer came from a pair left out: %+v", cf)
+		}
+	}
+}

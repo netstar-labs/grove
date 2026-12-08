@@ -280,6 +280,9 @@ Work is counted in changed inputs scored (a pair's grid counts one per cell)
 and capped by `MaxEval` (100,000,000); `Complete` says whether the search ran
 to the end within the cap. The pair walk has its own cap, 16,777,216 pairs
 visited, kept apart from that count; reaching it also gives `Complete` false.
+So does a pair whose grid is too big to build (classes times (I+1)(J+1) over
+16,777,216 floats, so a model with thousands of classes): that pair is left out
+and the answers found are unchanged.
 Measured on 50-feature, 300-round, depth-6 binary models: with two
 features carrying the signal, 88 ms a row; with twenty, 0.17 s a row on
 average and 0.25 s at worst. On 5-class, 40-feature models: 100 trees of
