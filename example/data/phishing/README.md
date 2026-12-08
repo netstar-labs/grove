@@ -339,14 +339,14 @@ both.
 ```sh
 mkdir -p models && cp model.json models/phish.json
 grove serve -dir models &        # loopback only; it has no authentication
-curl -s -X POST 'localhost:8080/load?name=phish'
+curl -s -X POST '127.0.0.1:8080/load?name=phish'
 ```
 
 Rows go as JSON, one array per row in the model's feature order, with `null`
 for a missing value (`fastflux` and `noips` from `review.csv`):
 
 ```
-$ curl -s localhost:8080/why -d '{"features":[[12,5,14,33,1,1,1.585],[25,10,null,34,1,1,2.75]]}' \
+$ curl -s 127.0.0.1:8080/why -d '{"features":[[12,5,14,33,1,1,1.585],[25,10,null,34,1,1,2.75]]}' \
     | jq -c '.rows[] | {label, status, top: .explanation.contribs[0].name}'
 {"label":"phish","status":"determined","top":"domain_age_days"}
 {"label":"legit","status":"unresolved","top":"ip_count"}

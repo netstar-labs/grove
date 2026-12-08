@@ -171,10 +171,13 @@ grove serve -http 127.0.0.1:8080 -dir models   # loopback by default; add -unix 
 > The server has **no authentication**. It defaults to loopback; keep it on
 > loopback or a unix socket, or front it with a proxy that authenticates before
 > exposing it (`-http :8080` binds all interfaces).
+>
+> On a shared host, use `127.0.0.1` in client URLs, not `localhost`, or use `-unix`
+> with the socket in a directory only you can open (0700).
 
 ```sh
 # receive raw data → train → save
-curl -s localhost:8080/train -d '{
+curl -s 127.0.0.1:8080/train -d '{
   "params": {"Objective":"multiclass","NumClass":3,"Rounds":120,"MaxDepth":4},
   "features": [[0.1,0.5],[0.9,0.2], ...],
   "labels":   [0,2, ...],
@@ -184,11 +187,11 @@ curl -s localhost:8080/train -d '{
 # → {"objective":"multiclass","num_class":3,"trees":360,"classes":[...],"importance":[...],"hash":"f202...","saved":"demo"}
 
 # reload into any server (survives a restart) and score
-curl -s -XPOST 'localhost:8080/load?name=demo'
-curl -s localhost:8080/predict -d '{"features":[[0.9,0.2]]}'
+curl -s -XPOST '127.0.0.1:8080/load?name=demo'
+curl -s 127.0.0.1:8080/predict -d '{"features":[[0.9,0.2]]}'
 # → {"classes":[2],"labels":["high"],"probabilities":[[...]]}
 
-curl -s localhost:8080/model     # metadata: objective, classes, trees, importance, hash, ranges, provenance
+curl -s 127.0.0.1:8080/model     # metadata: objective, classes, trees, importance, hash, ranges, provenance
 ```
 
 A missing feature value is `null`, in training rows and in rows to score.
@@ -202,10 +205,10 @@ not their numbers; [example/data/latency](../example/data/latency/README.md)
 is a full HTTP session on shipped data:
 
 ```sh
-curl -s localhost:8080/predict -d '{"features":[[50,30],[5000,30],[50,null]],"assess":true}'
+curl -s 127.0.0.1:8080/predict -d '{"features":[[50,30],[5000,30],[50,null]],"assess":true}'
 # → {..., "status":["determined","outsideScope","determined"]}
 
-curl -s localhost:8080/why -d '{"features":[[50,null]],"method":"saabas"}'
+curl -s 127.0.0.1:8080/why -d '{"features":[[50,null]],"method":"saabas"}'
 # → {"rows":[{"class":0,"label":"benign","probabilities":[0.2416],"status":"determined",
 #     "explanation":{"method":"saabas","class":0,"raw":-1.1437,"bias":-2.4331,
 #       "contribs":[{"feature":0,"name":"age","value":50,"delta":2.9956},
@@ -216,45 +219,45 @@ curl -s localhost:8080/why -d '{"features":[[50,null]],"method":"saabas"}'
 #               "distance":null,...}]}]}
 
 # without "method", the default: the same row as Shapley values (TreeSHAP), same bias and total, a fair split
-curl -s localhost:8080/why -d '{"features":[[50,null]]}'
+curl -s 127.0.0.1:8080/why -d '{"features":[[50,null]]}'
 # → "explanation":{"method":"shap", the same raw and bias, each delta a Shapley value}
 
-curl -s localhost:8080/sweep -d '{"row":[50,30],"feature_name":"ips"}'
+curl -s 127.0.0.1:8080/sweep -d '{"row":[50,30],"feature_name":"ips"}'
 # → {"feature":1,"name":"ips","value":30,"current":9,
 #    "regimes":[{"lo":"-Inf","hi":4.5,"class":0,...}, ..., {"lo":21.5,"hi":"+Inf","class":1,...},
 #               {"lo":null,"hi":null,"missing":true,"class":0,...}]}
 
 # the cheapest changes, to one or two features, that change the class
-curl -s localhost:8080/counterfactual -d '{"row":[50,30]}'
+curl -s 127.0.0.1:8080/counterfactual -d '{"row":[50,30]}'
 # → {"class":1,"label":"bad","found":[
 #     {"changes":[{"feature":0,"name":"age","from":50,"to":100.50000000000001,"lo":100.5,"hi":108.5}],
 #      "class":0,"label":"benign","score":0.0188,"cost":0.0506,"status":"determined"},
 #     {"changes":[{"feature":1,"name":"ips","from":30,"to":20.5,"lo":17.5,"hi":20.5}],
 #      "class":0,"label":"benign","score":0.0256,"cost":0.1939,"status":"determined"}],
 #    "complete":true,"evaluated":1053}
-curl -s localhost:8080/counterfactual -d '{"row":[50,30],"rules":{"age":{"fixed":true}}}'
+curl -s 127.0.0.1:8080/counterfactual -d '{"row":[50,30],"rules":{"age":{"fixed":true}}}'
 # → only the ips change; "evaluated":6
 
-curl -s localhost:8080/tune -d '{"features":[...held-out rows...],"labels":[...],"metric":"f1"}'
+curl -s 127.0.0.1:8080/tune -d '{"features":[...held-out rows...],"labels":[...],"metric":"f1"}'
 # → {"overlap":{"same_data":false,"rows":600,"sampled":86,"found":8,...},
 #    "best":{"metric":"f1","cut":0.5578,"margin":0.2323,"margin_lo":-1.8226,"margin_hi":2.2872,
 #            "cut_exact":true,"value":0.8364,"confusion":{"tp":46,"fp":0,"tn":536,"fn":18,...}},
 #    "at_half":{...}, "brier":0.0292, "calibration":[...]}
 
 # then decide at the tuned cut, exactly
-curl -s localhost:8080/why -d '{"features":[[50,null]],"margin":0.2323055764813753}'
+curl -s 127.0.0.1:8080/why -d '{"features":[[50,null]],"margin":0.2323055764813753}'
 
 # conformal sets: calibrate on held-out rows (not training, not test), check on others
-curl -s localhost:8080/calibrate -d '{"features":[...calibration rows...],"labels":[...],"alpha":0.1}'
+curl -s 127.0.0.1:8080/calibrate -d '{"features":[...calibration rows...],"labels":[...],"alpha":0.1}'
 # → {"calibration":{"alpha":0.1,"mode":"class","rows":1500,"data_hash":"d013...",
 #      "thresholds":[{"n":1362,"q":0.0493},{"n":138,"q":0.9835}]},
 #    "min_rows":9,"hash":"7d01...","previous_hash":"0f8c...","overlap":{...}}
-curl -s localhost:8080/coverage -d '{"features":[...test rows...],"labels":[...]}'
+curl -s 127.0.0.1:8080/coverage -d '{"features":[...test rows...],"labels":[...]}'
 # → {"alpha":0.1,"mode":"class","rows":1500,"covered":1362,"coverage":0.908,
 #    "per_class":[{"label":"benign","rows":1378,"coverage":0.9049,"alone":199,"right":192,...},
 #                 {"label":"bad","rows":122,"coverage":0.9426,"alone":226,"right":95,...}],
 #    "empty":0,"single":425,"multi":1075,"mean_size":1.7167,"calibration_rows":false,...}
-curl -s localhost:8080/predict -d '{"features":[[50,30],[700,3]],"set":true}'
+curl -s 127.0.0.1:8080/predict -d '{"features":[[50,30],[700,3]],"set":true}'
 # → {..., "probabilities":[[0.9801],[0.0210]], "sets":[[1],[0,1]], "set_labels":[["bad"],["benign","bad"]]}
 ```
 

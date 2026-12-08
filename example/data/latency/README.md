@@ -47,7 +47,7 @@ grove serve -dir models &        # loopback only; it has no authentication
 ```
 
 ```
-$ curl -s localhost:8080/train -d @train.json
+$ curl -s 127.0.0.1:8080/train -d @train.json
 {"objective":"regression","num_class":1,"trees":200,"importance":[38897079.834500894,15384418.692436017,15519988.966631405,22207287.3831003,1510184.8292583677],"hash":"983e28283a01cbed7d1fe2b41fb9bd4bf98a13c59616dce4f81ba2ced053da11"}
 ```
 
@@ -57,10 +57,10 @@ cache hit and concurrency; the hour adds 15 ms at most and comes last.
 ## Calibrate intervals, and check them
 
 ```
-$ curl -s localhost:8080/calibrate -d @calib.json | jq -c '{calibration, hash}'
+$ curl -s 127.0.0.1:8080/calibrate -d @calib.json | jq -c '{calibration, hash}'
 {"calibration":{"alpha":0.1,"mode":"marginal","thresholds":[{"n":1000,"q":51.69092470690806}],"rows":1000,"data_hash":"a9fec0d2b1ea7910149af87c3030d766e1ffcd460647bba53ed1e5d42aee7474"},"hash":"f6bbb83ec8a0ca4b4b29b04b9fb65769401d915f365fbc3b9f3d3edd59dce984"}
 
-$ curl -s localhost:8080/coverage -d @test.json | jq -c '{rows, covered, coverage, mean_size}'
+$ curl -s 127.0.0.1:8080/coverage -d @test.json | jq -c '{rows, covered, coverage, mean_size}'
 {"rows":1000,"covered":900,"coverage":0.9,"mean_size":103.38184941381475}
 ```
 
@@ -71,7 +71,7 @@ promised.
 ## Score rows
 
 ```
-$ curl -s localhost:8080/predict -d @rows.json
+$ curl -s 127.0.0.1:8080/predict -d @rows.json
 {"values":[20.898235439118544,497.9032844856438,180.06442010994547,198.32996061230142],"status":["determined","determined","determined","determined"],"intervals":[[-30.79268926778952,72.58916014602661],[446.21235977873573,549.5942091925518],[128.3734954030374,231.75534481685355],[146.63903590539337,250.02088531920947]]}
 ```
 
@@ -91,7 +91,7 @@ is twenty-five times larger.
 ## Coverage is on average: check it by band
 
 ```
-$ curl -s localhost:8080/predict -d "$(jq '{features, set: true}' test.json)" > pred.json
+$ curl -s 127.0.0.1:8080/predict -d "$(jq '{features, set: true}' test.json)" > pred.json
 $ jq -c -s -f bands.jq pred.json test.json
 {"band":"< 60 ms","rows":134,"covered":132,"mean_width":103}
 {"band":"60-200 ms","rows":583,"covered":558,"mean_width":103}
@@ -109,13 +109,13 @@ interval in log ms becomes a width proportional to the latency in ms.
 
 ```
 $ for f in train calib test; do jq '.labels |= map(log)' $f.json > log-$f.json; done
-$ curl -s localhost:8080/train -d @log-train.json | jq -c '{objective, trees}'
+$ curl -s 127.0.0.1:8080/train -d @log-train.json | jq -c '{objective, trees}'
 {"objective":"regression","trees":200}
-$ curl -s localhost:8080/calibrate -d @log-calib.json | jq -c '.calibration.thresholds'
+$ curl -s 127.0.0.1:8080/calibrate -d @log-calib.json | jq -c '.calibration.thresholds'
 [{"n":1000,"q":0.2864173059483539}]
-$ curl -s localhost:8080/coverage -d @log-test.json | jq -c '{coverage}'
+$ curl -s 127.0.0.1:8080/coverage -d @log-test.json | jq -c '{coverage}'
 {"coverage":0.915}
-$ curl -s localhost:8080/predict -d "$(jq '{features, set: true}' log-test.json)" | jq '.intervals |= map(map(exp))' > pred.json
+$ curl -s 127.0.0.1:8080/predict -d "$(jq '{features, set: true}' log-test.json)" | jq '.intervals |= map(map(exp))' > pred.json
 $ jq -c -s -f bands.jq pred.json test.json
 {"band":"< 60 ms","rows":134,"covered":116,"mean_width":24}
 {"band":"60-200 ms","rows":583,"covered":538,"mean_width":77}
@@ -128,7 +128,7 @@ perfect: the fast band now comes in a little short. The four rows, converted
 back to ms:
 
 ```
-$ curl -s localhost:8080/predict -d @rows.json | jq -c '{ms: [.values[] | exp], intervals_ms: [.intervals[] | map(exp)]}'
+$ curl -s 127.0.0.1:8080/predict -d @rows.json | jq -c '{ms: [.values[] | exp], intervals_ms: [.intervals[] | map(exp)]}'
 {"ms":[20.83932979282057,550.8131468209775,154.40931895767025,174.466806856202],"intervals_ms":[[15.649277515334227,27.750652756231357],[413.63267818073786,733.4892495564834],[115.95355068255698,205.6188675605443],[131.01570467239972,232.32838208755302]]}
 ```
 
@@ -142,10 +142,10 @@ so judge the two models by band, not by a few rows.
 
 ## Explain a prediction
 
-Back on the first (ms) model, retrained with `curl -s localhost:8080/train -d @train.json`:
+Back on the first (ms) model, retrained with `curl -s 127.0.0.1:8080/train -d @train.json`:
 
 ```
-$ curl -s localhost:8080/why -d '{"features":[[null,30,0,1,14]]}' | jq '.rows[0].explanation'
+$ curl -s 127.0.0.1:8080/why -d '{"features":[[null,30,0,1,14]]}' | jq '.rows[0].explanation'
 {
   "method": "shap",
   "class": 0,

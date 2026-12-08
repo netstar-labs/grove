@@ -109,7 +109,7 @@ func TestDocumentedBodiesDecode(t *testing.T) {
 			t.Errorf("%s: POST %s %s: %d %s", src, path, body, w.Code, msg)
 		}
 	}
-	cmd := regexp.MustCompile(`(?s)curl[^\n']*?localhost:8080(/[a-z]+)[^\n']*? -d '(.*?)'`)
+	cmd := regexp.MustCompile(`(?s)curl[^\n']*?127\.0\.0\.1:8080(/[a-z]+)[^\n']*? -d '(.*?)'`)
 	elided := regexp.MustCompile(`\[\.\.\.[^\]]*\]`)
 	n := 0
 	for _, f := range []string{"docs/howto.md", "example/data/phishing/README.md", "example/data/latency/README.md"} {
