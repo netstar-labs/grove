@@ -5,7 +5,7 @@
 | Tree | 9bb7be7 (scope: diff f4ea8fb..51ab51f as merged at 9bb7be7: the 28 commits `main` gained after the [2026-12-06 A1](../2026-12-06-A1/audit-findings.md) snapshot ce8b011, released in v0.6.0) · fixes on `audit/2026-12-07-w1` |
 | Tier · budget | L · diff-scoped A1 under the "any other pass" row: 4 lenses / 25 skeptics / 4.5 h allowed · 4 lenses / 7 skeptics / about 45 min used |
 | Model | Opus 5.5 for orchestration · Sonnet for lenses, skeptics and fixers |
-| Result | 28 candidates: 23 confirmed (all LOW), 1 plausible, 1 deliberate, 3 refuted. 25 commits: 4 behaviour fixes and 2 CLI fixes, each with a test that failed first (one granted exception, A1-68); 7 byte-identical simplifications; 12 doc and test commits. 1 owner hold (D8). Full gate green on d2aef00 (gofmt, vet, staticcheck 2026.2.2, deadcode, build, race, tidy, govulncheck v1.9.0: no vulnerabilities, 8 fuzz targets × 30 s, `./build/test`); byte oracle identical to the pre-fix tree. A1-74 (7977fad) came after: viz tests and the byte oracle pass on it; the A6 gate covers it. |
+| Result | 28 candidates: 23 confirmed (all LOW), 1 plausible, 1 deliberate, 3 refuted. 25 commits: 4 behaviour fixes and 2 CLI fixes, each with a test that failed first (one granted exception, A1-68); 7 byte-identical simplifications; 12 doc and test commits. 1 owner hold (D8, decided 2026-12-08: refusal added 6e66b21). Full gate green on d2aef00 (gofmt, vet, staticcheck 2026.2.2, deadcode, build, race, tidy, govulncheck v1.9.0: no vulnerabilities, 8 fuzz targets × 30 s, `./build/test`); byte oracle identical to the pre-fix tree. A1-74 (7977fad) came after: viz tests and the byte oracle pass on it; the A6 gate covers it. |
 
 IDs continue from the 2026-12-06 record (A1-1 to A1-67), so they stay unique across the A1 records.
 
@@ -28,8 +28,7 @@ IDs continue from the 2026-12-06 record (A1-1 to A1-67), so they stay unique acr
   - **A1-68:** `-o` was the only non-atomic file write in the CLI.
   - **A1-75:** some flags were ignored without a word.
   - **A1-71, A1-77 to A1-84:** ten doc and comment drifts.
-- **What is open.** D8 (should every CLI command refuse to write over its own input file?). The importance
-  and Shapley bar axis (`rankedBars`) was not given A1-73's overflow refusal; no input reaching it was found.
+- **What is open.** The importance and Shapley bar axis (`rankedBars`) was not given A1-73's overflow refusal; no input reaching it was found.
 
 ## Findings
 
@@ -37,7 +36,7 @@ Severity is the skeptic-checked value. Lens IDs: CL (library), CV (viz), AB (lea
 
 | ID | lens | title | sev | verdict | disposition | anchor |
 |---|---|---|---|---|---|---|
-| A1-68 | CV-1 | `viz -o` wrote the page in place, not atomically; it also overwrites its own `-model`/`-in` | LOW | CONFIRMED | atomic write fixed 59f85b1 · same-file refusal held D8 | app/grove/viz.go writePage |
+| A1-68 | CV-1 | `viz -o` wrote the page in place, not atomically; it also overwrites its own `-model`/`-in` | LOW | CONFIRMED | atomic write fixed 59f85b1 · same-file refusal 6e66b21 (D8) | app/grove/viz.go writePage |
 | A1-69 | CV-2 | `ticks` never ended on an axis at 1e16+ spanning a few ulps: unbounded memory | LOW | CONFIRMED | fixed 5287a3e | pkg/viz/viz.go ticks |
 | A1-70 | D-1 | viz guide misquotes the url_length dependence | LOW | CONFIRMED (residue) | url_length numbers refuted (they are right); `ip_count` 0.11 → 0.10 fixed 8dae432 | docs/viz/README.md |
 | A1-71 | CL-1, D-6 | `PartialDependence` merge tolerance is relative, documented as absolute | LOW | CONFIRMED | doc fixed ffc4ef4 (code kept: the relative form matches summation rounding) | pdp.go sameMeans |
