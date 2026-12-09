@@ -202,7 +202,8 @@ grove tune -model model.json -in heldout.csv -target type [-metric f1] \
     [-fp-cost 1 -fn-cost 1] [-min-precision 0.95] [-bins 10]
 
 # calibrate — conformal calibration on held-out labelled rows, stored in the
-# model (-out, default: overwrite -model); prints each class's threshold
+# model (-out, default: overwrite -model; never the -in file); prints each
+# class's threshold
 grove calibrate -model model.json -in calib.csv -target type [-alpha 0.1] [-mode class|marginal] [-out m2.json]
 
 # coverage — check the calibration on rows used for neither training nor
@@ -219,7 +220,8 @@ to open; this section is the reference.
 
 `grove viz` draws one row: it needs exactly one (`-row` or a unique `-source`, with
 `-in`) unless it is drawing the model (below). It writes one self-contained HTML
-page to `-o`, or to stdout for `-o -`; it writes no file if anything fails. The
+page to `-o`, or to stdout for `-o -`; it writes no file if anything fails, and
+refuses an `-o` that is its `-model` or `-in` file (a link to one counts). The
 page has:
 
 - **What moved this score**: a waterfall from the bias, through one bar per
@@ -350,7 +352,7 @@ and goes on; with `-row N` it refuses.
 | `-in` | — | input CSV with a header (required) |
 | `-target` | — | label column name (required) |
 | `-ignore` | `source,rule_score` | comma list of columns to drop before training. A name you give that is not in the header is an error; the default list is not checked |
-| `-out` | `model.json` | model output path |
+| `-out` | `model.json` | model output path; refused if it is the `-in` file |
 | `-rounds` / `-depth` / `-lr` | 100 / 6 / 0.1 | boosting rounds (1 or more) / max depth (1 to 64) / learning rate (above 0) |
 | `-subsample` / `-seed` | 1.0 / 1 | row subsample fraction (above 0, at most 1) / RNG seed (0 takes the default, 1) |
 | `-earlystop` / `-valfrac` | 0 / 0.1 | stop after N rounds w/o val-loss gain (0=off, below 0 is an error) / hold-out fraction (0 to 0.5) |

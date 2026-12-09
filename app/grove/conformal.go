@@ -30,6 +30,10 @@ func calibrate(args []string) error {
 	if *in == "" || *target == "" {
 		return fmt.Errorf("calibrate needs -in and -target")
 	}
+	// -out may be -model: writing over it is the default.
+	if err := notInput("-out", *out, "-in", *in); err != nil {
+		return err
+	}
 	m, header, rows, lines, cols, err := loadModelAndRows(*modelPath, *in)
 	if err != nil {
 		return err

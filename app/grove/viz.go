@@ -49,6 +49,9 @@ func vizCmd(args []string) error {
 	if *out == "" {
 		return fmt.Errorf("viz needs -o: a file to write, or - for stdout")
 	}
+	if err := notInput("-o", *out, "-model", *modelPath, "-in", *in); err != nil {
+		return err
+	}
 	if *sweeps < 0 || *top < 1 || *splits < 0 || *treeN < -1 || *nrows < 0 || *dependence < 0 {
 		return fmt.Errorf("-sweeps, -splits, -rows and -dependence must be 0 or more, -top 1 or more, and -tree -1 or more")
 	}

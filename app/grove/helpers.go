@@ -40,6 +40,29 @@ func trimLabels(rows [][]string, lines []int, tCol int, target string) error {
 
 func flagset(name string) *flag.FlagSet { return flag.NewFlagSet(name, flag.ExitOnError) }
 
+// notInput refuses an output path that is the same file as one of the
+// command's inputs (by os.SameFile, so a link to the input counts too):
+// writing it would replace the input. ins alternates an input's flag and its
+// path. An output that does not exist yet, or -, is never an input.
+func notInput(outFlag, out string, ins ...string) error {
+	if out == "" || out == "-" {
+		return nil
+	}
+	o, err := os.Stat(out)
+	if err != nil {
+		return nil
+	}
+	for i := 0; i+1 < len(ins); i += 2 {
+		if ins[i+1] == "" {
+			continue
+		}
+		if fi, err := os.Stat(ins[i+1]); err == nil && os.SameFile(o, fi) {
+			return fmt.Errorf("%s %q is the %s file: writing it would replace that input; give another path", outFlag, out, ins[i])
+		}
+	}
+	return nil
+}
+
 // parseFlags parses args and refuses any left over. Go stops reading flags at
 // the first word that is not one, so a stray word would silently drop every
 // flag after it.

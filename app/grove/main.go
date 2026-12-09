@@ -202,6 +202,9 @@ func train(args []string) error {
 	if *in == "" || *target == "" {
 		return fmt.Errorf("train needs -in and -target")
 	}
+	if err := notInput("-out", *out, "-in", *in); err != nil {
+		return err
+	}
 	// grove.Params swaps an out-of-range value for its default without an
 	// error, so refuse them here. A NaN passes and is rejected by the library.
 	switch {
