@@ -19,7 +19,7 @@ import (
 func calibrate(args []string) error {
 	fs := flagset("calibrate")
 	modelPath := fs.String("model", "model.json", "model path")
-	in := fs.String("in", "", "labelled CSV with header (required); rows the model was not trained on, kept apart from any test rows")
+	in := fs.String("in", "", "labelled CSV with header (required); rows the model was not trained on, kept apart from any test rows; an empty cell is a missing value")
 	target := fs.String("target", "", "label column (required)")
 	alpha := fs.Float64("alpha", 0.1, "miscoverage: a set misses the true class at most this often (0.1 = 90% coverage)")
 	mode := fs.String("mode", grove.ConformalByClass, "class: coverage holds for every class; marginal: only on average over all rows")
@@ -128,7 +128,7 @@ func pct(f float64) string { return fmt.Sprintf("%.4g%%", 100*f) }
 func coverage(args []string) error {
 	fs := flagset("coverage")
 	modelPath := fs.String("model", "model.json", "calibrated model path")
-	in := fs.String("in", "", "labelled CSV with header (required); rows used for neither training nor calibration")
+	in := fs.String("in", "", "labelled CSV with header (required); rows used for neither training nor calibration; an empty cell is a missing value")
 	target := fs.String("target", "", "label column (required)")
 	if err := parseFlags(fs, args); err != nil {
 		return err

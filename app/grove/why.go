@@ -136,7 +136,7 @@ func why(args []string) error {
 		if k > 0 {
 			fmt.Println()
 		}
-		x, err := featuresMissing(header, rows[ri], cols)
+		x, err := features(header, rows[ri], cols)
 		if err != nil {
 			return fmt.Errorf("row %d: %w", ri+1, err)
 		}
@@ -321,7 +321,7 @@ func sweep(args []string) error {
 	if f < 0 {
 		return fmt.Errorf("model has no feature %q", *feature)
 	}
-	x, err := featuresMissing(header, rows[sel[0]], cols)
+	x, err := features(header, rows[sel[0]], cols)
 	if err != nil {
 		return err
 	}
@@ -379,7 +379,7 @@ func sweep(args []string) error {
 func tune(args []string) error {
 	fs := flagset("tune")
 	modelPath := fs.String("model", "model.json", "binary model path")
-	in := fs.String("in", "", "labelled CSV with header (required); use rows the model was not trained on")
+	in := fs.String("in", "", "labelled CSV with header (required); use rows the model was not trained on; an empty cell is a missing value")
 	target := fs.String("target", "", "label column (required)")
 	metric := fs.String("metric", "f1", "what to maximize: f1, youden, accuracy, cost or precision")
 	fpCost := fs.Float64("fp-cost", 1, "cost of a false positive (metric cost)")
@@ -556,24 +556,6 @@ func selectRows(header []string, rows [][]string, row int, source string) ([]int
 		out[i] = i
 	}
 	return out, nil
-}
-
-// featuresMissing is features, except that an empty cell is a missing value
-// (NaN), so a reviewer can ask what the model does without a feature.
-func featuresMissing(header, row []string, cols []int) ([]float64, error) {
-	x := make([]float64, len(cols))
-	for j, c := range cols {
-		if strings.TrimSpace(row[c]) == "" {
-			x[j] = math.NaN()
-			continue
-		}
-		v, err := features(header, row, cols[j:j+1])
-		if err != nil {
-			return nil, err
-		}
-		x[j] = v[0]
-	}
-	return x, nil
 }
 
 // featName names feature f for output, safe to print.

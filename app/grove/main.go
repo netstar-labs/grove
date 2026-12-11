@@ -181,7 +181,7 @@ func mcpCmd(args []string) error {
 
 func train(args []string) error {
 	fs := flagset("train")
-	in := fs.String("in", "", "input CSV with header (required)")
+	in := fs.String("in", "", "input CSV with header (required); an empty cell is a missing value")
 	target := fs.String("target", "", "name of the label column (required)")
 	ignore := fs.String("ignore", "source,rule_score", "comma list of columns to drop (a name you give that is not in the header is an error)")
 	out := fs.String("out", "model.json", "output model path")
@@ -385,6 +385,11 @@ func train(args []string) error {
 			fmt.Println("WARNING: no tree split; each side of a split needs a summed weighted hessian of at least 1, so weights far below 1 can stop every split: scale them up")
 		}
 	}
+	for j, r := range m.Ranges {
+		if r.Seen == 0 { // an empty column, likely a bad export: it can never split
+			fmt.Printf("WARNING: column %q is empty in every training row, so the model cannot use it: fix the data or drop it with -ignore\n", termSafe(featNames[j]))
+		}
+	}
 	printImportance(m)
 	return nil
 }
@@ -450,7 +455,7 @@ func printImportance(m *grove.Model) {
 func predict(args []string) error {
 	fs := flagset("predict")
 	modelPath := fs.String("model", "model.json", "model path")
-	in := fs.String("in", "", "input CSV with header (required)")
+	in := fs.String("in", "", "input CSV with header (required); an empty cell is a missing value")
 	assess := fs.Bool("assess", false, "add a status column: determined, unresolved or outsideScope, with reasons")
 	set := fs.Bool("set", false, "add a set column: the conformal prediction set, {a|b}; {} is empty; a regression model's interval [lo, hi] (needs a calibrated model)")
 	if err := parseFlags(fs, args); err != nil {
@@ -533,7 +538,7 @@ func predict(args []string) error {
 func eval(args []string) error {
 	fs := flagset("eval")
 	modelPath := fs.String("model", "model.json", "model path")
-	in := fs.String("in", "", "input CSV with header (required)")
+	in := fs.String("in", "", "input CSV with header (required); an empty cell is a missing value")
 	target := fs.String("target", "", "label column to score against (required)")
 	if err := parseFlags(fs, args); err != nil {
 		return err

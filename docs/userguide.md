@@ -152,7 +152,8 @@ Multiclass fit.
 The CLI operates on any CSV feature matrix with a header row. Non-feature columns
 (an id, a leaky score) are dropped with `-ignore`; a name you give it that is not in
 the header is an error, but the default list may name columns a file lacks. Every remaining column must be
-numeric, and `-target` names the label column; its cells are trimmed and may not
+numeric or empty (an empty cell is a missing value; train warns about a column empty in every
+training row), and `-target` names the label column; its cells are trimmed and may not
 be empty. A byte-order mark at the start of the file (Excel's "CSV UTF-8") is
 ignored. Two columns may not share a name, and a line may hold at most 65536 fields (commas inside quotes count). A word left over after the flags is
 an error, and a boolean flag is turned off with `-flag=false`, not `-flag false`.
@@ -362,8 +363,8 @@ and goes on; with `-row N` it refuses.
 
 `predict`, `eval`, `why`, `sweep`, `tune`, `calibrate` and `coverage` align input columns to the model's
 stored feature names by name, so column order in the input need not match
-training. `train`, `predict`, `eval`, `tune`, `calibrate` and `coverage` refuse empty or non-numeric
-cells; `why`, `sweep` and `counterfactual` read an empty cell as a missing value.
+training. Every command reads an empty cell as a missing value (NaN), in training rows and in rows
+to score, and refuses a non-numeric cell, `NaN` and `Inf` included.
 
 ## Model format
 

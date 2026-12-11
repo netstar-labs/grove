@@ -71,7 +71,7 @@ func counterfactual(args []string) error {
 		if k > 0 {
 			fmt.Println()
 		}
-		x, err := featuresMissing(header, rows[ri], cols)
+		x, err := features(header, rows[ri], cols)
 		if err != nil {
 			return fmt.Errorf("row %d: %w", ri+1, err)
 		}

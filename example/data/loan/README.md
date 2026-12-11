@@ -133,8 +133,9 @@ From here on every `why` and `counterfactual` takes this cut as `-margin
 
 ## 3. Why the four applicants were declined
 
-[`review.csv`](review.csv) holds four applicants. `predict` refuses its empty
-cells (see [Missing values](../README.md#csv-for-the-cli)), so ask `why`:
+[`review.csv`](review.csv) holds four applicants. `selfemployed` has no
+`employment_years`, a missing value (see
+[Missing values](../README.md#csv-for-the-cli)). Ask `why`:
 
 ```
 $ grove why -model model.json -in review.csv -margin 1.65569 -top 3

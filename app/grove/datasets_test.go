@@ -1186,6 +1186,114 @@ func mustRead(t *testing.T, path string) []byte {
 	return b
 }
 
+// An empty cell is a missing value in every command: train learns where a
+// missing ip_count goes, predict scores it as the library scores a NaN, and
+// eval, tune, calibrate and coverage run. A model trained without one still
+// scores it, and -assess flags the row.
+func TestEmptyCellIsMissing(t *testing.T) {
+	dir := t.TempDir()
+	d := datasetDir("phishing")
+	blanked := map[int]bool{} // data rows (from 0) of test.csv with ip_count empty
+	blank := func(name string) string {
+		lines := strings.Split(strings.TrimRight(string(mustRead(t, filepath.Join(d, name))), "\n"), "\n")
+		for i := 1; i < len(lines); i += 7 {
+			f := strings.Split(lines[i], ",")
+			f[4] = ""
+			lines[i] = strings.Join(f, ",")
+			if name == "test.csv" {
+				blanked[i-1] = true
+			}
+		}
+		out := filepath.Join(dir, name)
+		if err := os.WriteFile(out, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	trainF, calibF, testF := blank("train.csv"), blank("calib.csv"), blank("test.csv")
+	model := filepath.Join(dir, "model.json")
+	if out := run(t, train, "-in", trainF, "-target", "label", "-ignore", "source,url", "-rounds", "20", "-out", model); strings.Contains(out, "WARNING") {
+		t.Errorf("train warned on a column only partly empty:\n%s", out)
+	}
+	plain := filepath.Join(dir, "plain.json")
+	run(t, train, "-in", filepath.Join(d, "train.csv"), "-target", "label", "-ignore", "source,url", "-rounds", "20", "-out", plain)
+
+	header, rows, _, err := readCSV(testF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		model   string
+		flagged bool // some blanked rows' status names ip_count (only when their path reads it)
+	}{{model, false}, {plain, true}} {
+		m, err := grove.LoadFile(c.model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cols, err := alignFeatures(header, m.FeatureNames)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// training recorded the blanks as missing, not as some number
+		if r := m.Ranges[slices.Index(m.FeatureNames, "ip_count")]; (r.Missing > 0) == c.flagged || r.Seen == 0 {
+			t.Errorf("%s: ip_count range %+v", c.model, r)
+		}
+		recs, err := csv.NewReader(strings.NewReader(run(t, predict, "-model", c.model, "-in", testF, "-assess"))).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		nFlagged := 0
+		if len(recs) != len(rows)+1 {
+			t.Fatalf("%s: %d predict rows, want %d", c.model, len(recs)-1, len(rows))
+		}
+		for i, r := range rows {
+			x := make([]float64, len(cols))
+			for j, col := range cols {
+				if x[j] = math.NaN(); r[col] != "" {
+					if x[j], err = strconv.ParseFloat(r[col], 64); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			_, p := m.PredictClassProba(x)
+			if got, want := recs[i+1][2], strconv.FormatFloat(p, 'f', 4, 64); got != want {
+				t.Errorf("%s row %d: P %s, want %s", c.model, i, got, want)
+			}
+			if strings.Contains(recs[i+1][3], "ip_count") {
+				nFlagged++
+				if !c.flagged || !blanked[i] {
+					t.Errorf("%s row %d (ip_count %q): status %q", c.model, i, r[cols[slices.Index(m.FeatureNames, "ip_count")]], recs[i+1][3])
+				}
+			}
+		}
+		if c.flagged && nFlagged == 0 {
+			t.Errorf("%s: no row with ip_count missing is flagged", c.model)
+		}
+		t.Logf("%s: %d of %d rows with ip_count missing flagged", filepath.Base(c.model), nFlagged, len(blanked))
+	}
+	run(t, eval, "-model", model, "-in", testF, "-target", "label")
+	run(t, tune, "-model", model, "-in", testF, "-target", "label")
+	calibrated := filepath.Join(dir, "calibrated.json")
+	run(t, calibrate, "-model", model, "-in", calibF, "-target", "label", "-out", calibrated)
+	run(t, coverage, "-model", calibrated, "-in", testF, "-target", "label")
+
+	// a column empty in every row is more likely a bad export: train says so
+	lines := strings.Split(strings.TrimRight(string(mustRead(t, filepath.Join(d, "train.csv"))), "\n"), "\n")
+	for i := 1; i < len(lines); i++ {
+		f := strings.Split(lines[i], ",")
+		f[4] = ""
+		lines[i] = strings.Join(f, ",")
+	}
+	empty := filepath.Join(dir, "empty.csv")
+	if err := os.WriteFile(empty, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := run(t, train, "-in", empty, "-target", "label", "-ignore", "source,url", "-rounds", "5", "-out", filepath.Join(dir, "empty.json"))
+	if want := `WARNING: column "ip_count" is empty in every training row`; !strings.Contains(out, want) {
+		t.Errorf("train on an empty column: no %q in\n%s", want, out)
+	}
+}
+
 // Every command that refuses a bad cell says where it is the same way: the
 // line of the file and the column's name, as example/data/README.md shows.
 func TestBadCellMessages(t *testing.T) {
@@ -1201,7 +1309,6 @@ func TestBadCellMessages(t *testing.T) {
 	lines := strings.Split(string(b), "\n")
 	f := strings.Split(lines[4], ",") // file line 5
 	for _, c := range []struct{ cell, want string }{
-		{"", `line 5: column "ip_count": "" is not numeric`},
 		{"NaN", `line 5: column "ip_count": "NaN" is not finite`},
 	} {
 		f[4] = c.cell
@@ -1229,7 +1336,7 @@ func TestBadCellMessages(t *testing.T) {
 			}
 		}
 	}
-	// why reads an empty cell as missing, and names a bad one by row and column
+	// why names a bad cell by row and column
 	if _, err := capture(t, func() error { return why([]string{"-model", model, "-in", filepath.Join(dir, "bad.csv"), "-row", "4"}) }); err == nil || err.Error() != `row 4: column "ip_count": "NaN" is not finite` || !strings.Contains(guide, err.Error()) {
 		t.Errorf("why: %v", err)
 	}

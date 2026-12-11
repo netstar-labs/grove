@@ -7,7 +7,8 @@ published with 0.7.0 as the patched version, and
 [GHSA-96pg-j2gq-3j35](https://github.com/netstar-labs/grove/security/advisories/GHSA-96pg-j2gq-3j35) carries an
 update pointing to it. The owner holds are decided and released in v0.8.0: A3-16 (a log line, 541713b) and D8 (the CLI refuses to
 write over its own input, 6e66b21). Build with Go 1.27.5 or later: govulncheck on 1.27.4 reports GO-2026-7038
-and GO-2026-7052, both fixed in the toolchain. Records:
+and GO-2026-7052, both fixed in the toolchain. Unreleased on `main`: every CLI command reads an empty CSV
+cell as a missing value, and `train` warns about a column empty in every training row. Records:
 [2026-12-07-A1](2026-12-07-A1/audit-findings.md), [2026-12-07-A6](2026-12-07-A6/format-compatibility.md),
 [2026-12-07-A3](2026-12-07-A3/threat-model.md).
 

@@ -99,7 +99,7 @@ func vizCmd(args []string) error {
 		return fmt.Errorf("viz needs exactly one row: give -row or a unique -source (%d rows selected)", len(sel))
 	}
 	ri := sel[0]
-	x, err := featuresMissing(header, rows[ri], cols)
+	x, err := features(header, rows[ri], cols)
 	if err != nil {
 		return fmt.Errorf("row %d: %w", ri+1, err)
 	}
@@ -286,7 +286,7 @@ func vizModel(a vizModelArgs) error {
 			return fmt.Errorf("-in has no data rows")
 		}
 		for _, i := range sampleRows(nall, a.rows) {
-			xi, err := featuresMissing(header, rows[i], cols)
+			xi, err := features(header, rows[i], cols)
 			if err != nil {
 				return fmt.Errorf("row %d: %w", i+1, err)
 			}

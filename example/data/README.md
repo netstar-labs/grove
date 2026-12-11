@@ -85,11 +85,12 @@ train-00001,https://update.media994.example/itln6n81eywbwwqo49-ky700,190,68,1,56
   positive class: `P(phish)` with labels `legit`/`phish`. With `bad`/`benign`,
   `P` and every cut would be about `benign`. Name labels so the class you want to
   catch sorts second, or use `0`/`1`.
-- **Missing values**: an empty cell. Only `why`, `sweep` and `counterfactual`
-  accept one. `train`, `predict`, `eval`, `tune`, `calibrate` and `coverage`
-  refuse it, so to train on data with missing values use the HTTP server, MCP or
-  the library, where a missing value is `null` (see `latency/`). A model that
-  never saw a feature missing reports a row missing it as `unresolved`.
+- **Missing values**: an empty cell, in every command, in training rows and in
+  rows to score. It is the CLI's `null` (see `latency/`). `NaN` or `Inf`
+  written in a cell is refused, not read as missing. A model that never saw a
+  feature missing still scores a row missing it, by each split's default
+  direction, so score with `predict -assess`: such a row's status is
+  `unresolved`.
 - **Column order does not matter after training**: `predict` and the rest match
   columns to the model's features by name, and ignore extra columns.
 - **The CLI trains classifiers only.** A numeric label column is read as text,
@@ -103,7 +104,6 @@ several lines:
 | Mistake | Message |
 |---|---|
 | A text column not dropped | `grove: line 2: column "url": "https://update.media994.example/itln6n81eywbwwqo49-ky700" is not numeric` |
-| An empty cell in `train`, `predict`, `eval`, `tune`, `calibrate` or `coverage` | `grove: line 5: column "ip_count": "" is not numeric` |
 | `NaN` or `Inf` in a cell | `grove: line 5: column "ip_count": "NaN" is not finite` |
 | A row with an extra field (an unquoted comma) | `grove: record on line 5: wrong number of fields` |
 | A misspelled target, or a header with a stray space (`label `) | `grove: target column "label" not in header` |
@@ -111,11 +111,10 @@ several lines:
 | A feature column missing at prediction time | `grove: model feature "ip_count" missing from input header` |
 | A numeric label (Regression): `-target url_length` | no error, and a useless model: `trained multiclass model: 3000 rows, 6 features, 128 classes [100 101 102 103 ...` (the list of 128 is cut here) |
 
-`why`, `sweep` and `counterfactual` read an empty cell as missing, and report
-any other bad cell by the row number their `-row` flag uses:
+`why`, `sweep` and `counterfactual` report a bad cell by the row number their `-row` flag uses:
 `row 4: column "ip_count": "NaN" is not finite`.
 
-`predict` writes rows as it reads them, so on an empty cell it prints the rows
+`predict` writes rows as it reads them, so on a bad cell it prints the rows
 before it and then stops with the error.
 
 ### JSON, for HTTP and MCP

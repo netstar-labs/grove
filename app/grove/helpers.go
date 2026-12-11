@@ -184,13 +184,20 @@ func alignFeatures(header, featNames []string) ([]int, error) {
 	return cols, nil
 }
 
-// features extracts a numeric feature vector from a row at the given columns,
-// rejecting non-numeric and non-finite cells (a NaN/Inf would route silently).
-// Errors name the column by its header.
+// features extracts a numeric feature vector from a row at the given columns.
+// An empty cell is a missing value (NaN), as null is over HTTP and MCP. A
+// non-numeric cell is refused, and so is NaN or Inf written out: text that
+// names a value the CSV would otherwise carry is more likely a bad export
+// than a deliberate missing value. Errors name the column by its header.
 func features(header, row []string, cols []int) ([]float64, error) {
 	x := make([]float64, len(cols))
 	for j, c := range cols {
-		v, err := strconv.ParseFloat(strings.TrimSpace(row[c]), 64)
+		cell := strings.TrimSpace(row[c])
+		if cell == "" {
+			x[j] = math.NaN()
+			continue
+		}
+		v, err := strconv.ParseFloat(cell, 64)
 		if err != nil {
 			return nil, fmt.Errorf("column %q: %q is not numeric", header[c], row[c])
 		}
