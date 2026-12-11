@@ -197,7 +197,7 @@ func (s *Server) handle(req *rpcReq) (rpcResp, bool) {
 		return result(req.ID, map[string]any{
 			"protocolVersion": "2024-11-05",
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "grove", "version": "0.7.0"},
+			"serverInfo":      map[string]any{"name": "grove", "version": "0.8.0"},
 		}), false
 	case "notifications/initialized":
 		return rpcResp{}, true

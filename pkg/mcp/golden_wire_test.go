@@ -23,7 +23,7 @@ const mcpWhy = "the MCP wire format changed: a client written against the old se
 // goldenInitialize pins serverInfo.version. When this fails only on the
 // version, a release has been tagged: bump the version in mcp.go with each
 // release tag, and update this golden only then, in the same commit.
-const goldenInitialize = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2024-11-05\",\"serverInfo\":{\"name\":\"grove\",\"version\":\"0.7.0\"}}}\n"
+const goldenInitialize = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"tools\":{}},\"protocolVersion\":\"2024-11-05\",\"serverInfo\":{\"name\":\"grove\",\"version\":\"0.8.0\"}}}\n"
 
 const goldenToolError = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"error: serve: no model loaded\",\"type\":\"text\"}],\"isError\":true}}\n"
 
