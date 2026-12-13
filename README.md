@@ -1,4 +1,23 @@
-# grove
+<!-- markframe:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/hero.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/hero-light.svg"/><img src="./brand/readme/hero.svg" width="100%" alt="grove -- Gradient-boosted trees, with inline explanations."/></picture>
+</p>
+
+<p align="center">
+  <a href="#documentation"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-documentation.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-documentation-light.svg"/><img src="./brand/readme/nav-documentation.svg" alt="Documentation"/></picture></a>&nbsp;
+  <a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-quick-start.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-quick-start-light.svg"/><img src="./brand/readme/nav-quick-start.svg" alt="Quick Start"/></picture></a>&nbsp;
+  <a href="#layout"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-layout.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-layout-light.svg"/><img src="./brand/readme/nav-layout.svg" alt="Layout"/></picture></a>&nbsp;
+  <a href="docs/viz/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-visuals-viz.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-visuals-viz-light.svg"/><img src="./brand/readme/nav-visuals-viz.svg" alt="Visuals (viz)"/></picture></a>&nbsp;
+  <a href="docs/why.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-why-shap.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-why-shap-light.svg"/><img src="./brand/readme/nav-why-shap.svg" alt="Why &amp; SHAP"/></picture></a>
+</p>
+
+<p align="center">
+  <a href="docs/architecture.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-one-toolchain-zero-deps.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-one-toolchain-zero-deps-light.svg"/><img src="./brand/readme/card-one-toolchain-zero-deps.svg" width="48.8%" alt="One Toolchain, Zero Deps"/></picture></a>&nbsp;
+  <a href="docs/why.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-every-verdict-accounted-for.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-every-verdict-accounted-for-light.svg"/><img src="./brand/readme/card-every-verdict-accounted-for.svg" width="48.8%" alt="Every Verdict Accounted For"/></picture></a>
+</p>
+
+---
+<!-- markframe:end -->
 
 A small, dependency-free **gradient-boosted decision tree** library in pure Go —
 train binary/multiclass/regression models offline, score them inline anywhere Go runs,
@@ -6,23 +25,23 @@ and explain each verdict: Shapley-value contributions, an evidence check, exact
 what-ifs, the cheapest changes that flip it, and conformal prediction sets with a
 coverage guarantee.
 
-```
-  features (n×d) ─▶ quantile bins ─▶ ┌──────────── boosting rounds ────────────┐
-                                     │  gradients/hessians ─▶ histogram split   │
-                                     │  ▲                         │            │
-                                     │  └── residual ◀── grow tree ─┘  × Rounds │
-                                     └──────────────────────────────────────────┘
-                                                     │
-                              Model {Base, Rounds[][]tree} ─▶ Predict(x) ─▶ prob / class
-                                                     └─▶ Importance() ─▶ feature gains
-```
+<!-- markframe:block:grove-pipeline:start -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/diagram-grove-pipeline.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/diagram-grove-pipeline-light.svg"/><img src="./brand/readme/diagram-grove-pipeline.svg" width="100%" alt="TRAINING, SCORING &amp; EXPLANATION FLOW -- FEATURES → BOOST LOOP → MODEL JSON → VERDICT"/></picture>
+</p>
+<!-- markframe:block:grove-pipeline:end -->
 
 The library is the core; `app/grove` is a thin CLI over any CSV feature matrix
 (numeric columns + a categorical or numeric target). Training and inference share
 one toolchain and zero third-party deps — a model fit offline scores inline on any
 host, no Python, no native library.
 
-## Documentation
+<!-- markframe:block:sec-docs:start -->
+<a id="documentation"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-docs.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-docs-light.svg"/><img src="./brand/readme/section-sec-docs.svg" width="100%" alt="01 -- Documentation"/></picture>
+</p>
+<!-- markframe:block:sec-docs:end -->
 
 - **Start here** — [docs/introduction.md](docs/introduction.md) (what it is and
   what the name means) · [docs/executive-summary.md](docs/executive-summary.md)
@@ -47,7 +66,12 @@ host, no Python, no native library.
   format data, and the whole process walked through on each).
 - **How-to** — [docs/howto.md](docs/howto.md) (step-by-step: library, CLI, and the HTTP/unix/MCP connectors).
 
-## Quick start
+<!-- markframe:block:sec-quickstart:start -->
+<a id="quick-start"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-quickstart.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-quickstart-light.svg"/><img src="./brand/readme/section-sec-quickstart.svg" width="100%" alt="02 -- Quick Start"/></picture>
+</p>
+<!-- markframe:block:sec-quickstart:end -->
 
 ```go
 m, _ := grove.Fit(X, y, grove.Params{Objective: grove.Binary, Rounds: 120, MaxDepth: 4})
@@ -78,7 +102,12 @@ grove calibrate -model model.json -in calib.csv -target type -alpha 0.1   # conf
 grove coverage  -model model.json -in test.csv -target type
 ```
 
-## Layout
+<!-- markframe:block:sec-layout:start -->
+<a id="layout"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-layout.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-layout-light.svg"/><img src="./brand/readme/section-sec-layout.svg" width="100%" alt="03 -- Layout"/></picture>
+</p>
+<!-- markframe:block:sec-layout:end -->
 
 | File | Purpose |
 |------|---------|
@@ -102,7 +131,12 @@ grove coverage  -model model.json -in test.csv -target type
 | [`example/`](example) | runnable demos (library embed, validation harness, model roundtrip, drawing a row with `pkg/viz`) and [six example datasets](example/data/README.md) walked through end to end |
 | [`build/grove`](build/grove) | cross-compile + package the CLI |
 
-## Notes
+<!-- markframe:block:sec-notes:start -->
+<a id="notes"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-notes.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-notes-light.svg"/><img src="./brand/readme/section-sec-notes.svg" width="100%" alt="04 -- Notes"/></picture>
+</p>
+<!-- markframe:block:sec-notes:end -->
 
 - Go module `github.com/netstar-labs/grove` (Go 1.26), **standard library only**.
 - Deterministic: a fit with a fixed `Seed` reproduces exactly on the same
@@ -117,3 +151,11 @@ grove coverage  -model model.json -in test.csv -target type
 ## License
 
 Licensed under the Apache License, Version 2.0 — see [LICENSE](LICENSE).
+
+---
+
+<div align="center">
+
+<sub>Visual modules rendered with [markframe](https://github.com/grassclaw/markframe)</sub>
+
+</div>

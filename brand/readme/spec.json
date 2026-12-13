@@ -1,0 +1,140 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grassclaw/markframe/main/spec.schema.json",
+  "extends": "../theme.json",
+  "attribution": false,
+  "divider": true,
+  "hero": {
+    "wordmark": "grove",
+    "eyebrow": "NETSTAR LABS  ·  PURE GO GBDT",
+    "headline": [
+      "Gradient-boosted trees,",
+      "with inline explanations."
+    ],
+    "headline_second_accent": "cyan",
+    "subtitle": "Dependency-free GBDT library and CLI in pure Go. Train offline, score inline, and explain verdicts with TreeSHAP, flips, and conformal sets.",
+    "chips": [
+      { "label": "Go 1.26", "accent": "cyan" },
+      { "label": "0 External Deps", "accent": "teal" },
+      { "label": "TreeSHAP", "accent": "blue" },
+      { "label": "Apache-2.0", "accent": "violet" }
+    ],
+    "schematic": {
+      "title": "BOOSTING + WHY",
+      "left": { "title": "BINS", "sub": "quantile" },
+      "center": { "title": "HIST SPLIT", "sub1": "rounds x tree", "sub2": "monotone" },
+      "right": { "title": "VERDICT", "sub": "TreeSHAP" },
+      "status": "fit offline · score inline · 0 cgo",
+      "status_accent": "teal"
+    }
+  },
+  "nav": [
+    { "label": "Documentation", "url": "#documentation", "accent": "cyan" },
+    { "label": "Quick Start", "url": "#quick-start", "accent": "blue" },
+    { "label": "Layout", "url": "#layout", "accent": "teal" },
+    { "label": "Visuals (viz)", "url": "docs/viz/README.md", "accent": "violet" },
+    { "label": "Why & SHAP", "url": "docs/why.md", "accent": "amber" }
+  ],
+  "cards": [
+    {
+      "eyebrow": "TRAIN & SCORE  ·  STDLIB ONLY",
+      "title": "One Toolchain, Zero Deps",
+      "accent": "cyan",
+      "url": "docs/architecture.md",
+      "lines": "Quantile binning, histogram splits, monotone constraints, and versioned JSON models that score identically on any host.",
+      "footer": "GO 1.26  ·  DOCS/ARCHITECTURE.MD"
+    },
+    {
+      "eyebrow": "EXPLAINABILITY  ·  CONFORMAL",
+      "title": "Every Verdict Accounted For",
+      "accent": "teal",
+      "url": "docs/why.md",
+      "lines": "Path-dependent TreeSHAP, Assess evidence checks, exact sweeps, cheapest flips, counterfactuals, and coverage sets.",
+      "footer": "GROVE WHY + VIZ  ·  DOCS/WHY.MD"
+    }
+  ],
+  "blocks": {
+    "grove-pipeline": {
+      "type": "diagram",
+      "variant": "schematic",
+      "title": "TRAINING, SCORING & EXPLANATION FLOW",
+      "meta": "BINARY · MULTICLASS · REGRESSION",
+      "caption": "FIG 1 — ONE STDLIB TOOLCHAIN FROM QUANTILE FEATURE BINS TO INLINE PREDICTIONS AND SHAPLEY CONTRIBUTIONS",
+      "nodes": [
+        {
+          "title": "FEATURES",
+          "sub1": "matrix (n x d)",
+          "sub2": "quantile bins",
+          "accent": "cyan",
+          "arrow_label": "BIN"
+        },
+        {
+          "title": "BOOST LOOP",
+          "sub1": "grad/hess split",
+          "sub2": "grow x Rounds",
+          "accent": "blue",
+          "highlight": true,
+          "arrow_label": "FIT"
+        },
+        {
+          "title": "MODEL JSON",
+          "sub1": "Base + Rounds",
+          "sub2": "content hash",
+          "accent": "violet",
+          "arrow_label": "SCORE"
+        },
+        {
+          "title": "VERDICT",
+          "sub1": "Predict + Gain",
+          "sub2": "SHAP + Sets",
+          "accent": "teal"
+        }
+      ],
+      "status": "library core + app/grove CLI + pkg/serve (HTTP/unix) + pkg/mcp (stdio)",
+      "status_accent": "teal"
+    },
+    "sec-docs": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "documentation",
+      "index": "01",
+      "eyebrow": "GUIDES & EXAMPLES",
+      "title": "Documentation",
+      "meta": "DOCS/ + EXAMPLE/",
+      "accent": "cyan"
+    },
+    "sec-quickstart": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "quick-start",
+      "index": "02",
+      "eyebrow": "GO LIBRARY & CLI",
+      "title": "Quick Start",
+      "meta": "FIT · PREDICT · WHY · VIZ",
+      "accent": "blue"
+    },
+    "sec-layout": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "layout",
+      "index": "03",
+      "eyebrow": "SOURCE MAP",
+      "title": "Layout",
+      "meta": "ROOT PKG + APP + CONNECTORS",
+      "accent": "teal"
+    },
+    "sec-notes": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "notes",
+      "index": "04",
+      "eyebrow": "DETERMINISM & BUILD",
+      "title": "Notes",
+      "meta": "GOWORK=OFF · APACHE-2.0",
+      "accent": "violet"
+    }
+  }
+}
